@@ -1,0 +1,7 @@
+# Cloudflare Pages: this repo is a static site (root index.html) plus Pages
+# Functions in functions/. There is NO build step.
+# Dashboard build settings must match: Build command = (empty),
+# Build output directory = /  (the repo root).
+name = "studylab-board-assist"
+pages_build_output_dir = "."
+compatibility_date = "2025-01-01"

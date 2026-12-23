@@ -14,7 +14,8 @@ const OPEN = [
   /^\/(?:careers|explore|try)\/?(?:index\.html)?$/, // the public careers page, the Explore demo and the Animave AI trial
   /^\/home\/(?:home\.css|home\.js|try\.css|try\.js)$/,
   /^\/api\/try$/, // the trial's own API (functions/api/try.js): its own limits per visitor, IP and day, no site data
-  /^\/study\/login(?:\.html)?$/,
+  /^\/(?:public\/)?study\/login(?:\.html)?$/,
+  /^\/public\/study\/(?:theme\.js|tokens\.css|toast\.css|login\.css|toast\.js|sync\.js|login\.js)$/,
   /^\/study\/(?:theme\.js|tokens\.css|toast\.css|login\.css|toast\.js|sync\.js|login\.js)$/,
   /^\/api\/auth\/(?:login|me|logout|password)$/, // password: a new user sets theirs before getting the site cookie
   /^\/lab-deploy\//,
@@ -23,6 +24,11 @@ const OPEN = [
 const deny = (msg, extra) => new Response(JSON.stringify(Object.assign({ error: msg }, extra || {})), { status: 403, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export async function onRequest({ request, env, next, data }) {
+  // Standalone board-assist deployment with no database/auth configured yet:
+  // serve the board like the GitHub Pages preview instead of redirecting to a
+  // login that cannot work. Binding D1 (DB) or setting AUTH_SECRET turns the
+  // full login gate below back on. API routes still check auth themselves.
+  if (!env.DB && !env.AUTH_SECRET) return next()
   // the Netlify copy proxies here, signed (lib/netlify.js): then it is this site's own request
   const nf = await fromNetlify(request, env)
   if (nf && nf.bad) return deny('Netlify proxy: ' + nf.bad)
@@ -35,7 +41,7 @@ export async function onRequest({ request, env, next, data }) {
     if (!acc) return deny('Please log in again.')
     if (acc.u && Date.now() / 1000 > acc.u && !/^\/api\/auth\//.test(url.pathname)) { // access ended: only the account API answers (it logs out)
       const page = request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html')
-      if (page) return new Response(null, { status: 302, headers: { Location: '/study/login.html?ended=1', 'Cache-Control': 'no-store' } })
+      if (page) return new Response(null, { status: 302, headers: { Location: '/public/study/login.html?ended=1', 'Cache-Control': 'no-store' } })
       return deny('Your access has ended.', { access: 'ended' })
     }
     const b = blockedBy(url.pathname, acc)
@@ -48,6 +54,6 @@ export async function onRequest({ request, env, next, data }) {
     return out
   }
   const page = request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html')
-  if (page) return new Response(null, { status: 302, headers: { Location: '/study/login.html', 'Cache-Control': 'no-store' } })
+  if (page) return new Response(null, { status: 302, headers: { Location: '/public/study/login.html', 'Cache-Control': 'no-store' } })
   return new Response(JSON.stringify({ error: 'Please log in.' }), { status: 401, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 }
