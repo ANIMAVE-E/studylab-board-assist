@@ -1,0 +1,37 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study Lab Board + AI Assist — Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#16130f;color:#f6f2e9}
+header{display:flex;gap:12px;align-items:center;padding:14px 18px;border-bottom:2px solid #3a332a}
+.logo{width:34px;height:34px;border:2px solid #f6f2e9;display:grid;place-items:center;font-weight:800;background:#d65a31;color:#fff}
+.badge{border:2px solid #d65a31;color:#ffb59d;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+main{display:grid;grid-template-columns:1fr 360px;gap:0;height:calc(100dvh - 65px)}
+.board{position:relative;background:radial-gradient(circle,#3a332a 1px,transparent 1px) 0 0/24px 24px,#1e1a15;overflow:hidden}
+.tools{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:6px;background:#26211b;border:2px solid #453b30;border-radius:12px;padding:6px}
+.tools span{padding:7px 10px;border-radius:8px;font-size:18px}.tools .on{background:#d65a31}
+.node{position:absolute;border:2px solid #f6f2e9;background:#26211b;padding:14px 18px;border-radius:10px;font-weight:700;box-shadow:4px 4px 0 #000}
+.arrow{position:absolute;color:#ffb59d;font-size:28px}
+aside{border-left:2px solid #3a332a;background:#1e1a15;display:flex;flex-direction:column}
+aside h2{margin:0;padding:16px;font-size:16px}aside h2 small{color:#b8ab98;font-weight:400}
+.chat{flex:1;padding:0 16px;display:flex;flex-direction:column;gap:12px}
+.msg{background:#26211b;border:2px solid #453b30;border-radius:12px;padding:12px;line-height:1.5;font-size:14px}
+.msg.me{align-self:flex-end;background:#d65a31;border-color:#d65a31;color:#fff}
+.composer{margin:16px;border:2px solid #453b30;border-radius:14px;padding:12px;color:#b8ab98;display:flex;justify-content:space-between}
+.send{background:#d65a31;color:#fff;border-radius:50%;width:32px;height:32px;display:grid;place-items:center}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:1fr 46dvh}aside{border-left:0;border-top:2px solid #3a332a}}
+</style></head><body>
+<header><div class="logo">S</div><strong>Study Lab — Board + AI Assist</strong><span class="badge">Preview — backend not connected</span></header>
+<main>
+<section class="board" aria-label="Board preview">
+<div class="tools"><span>✋</span><span class="on">▭</span><span>◇</span><span>◯</span><span>↗</span><span>✎</span><span>T</span><span>⌫</span></div>
+<div class="node" style="left:12%;top:34%">Student asks</div><div class="arrow" style="left:34%;top:38%">→</div>
+<div class="node" style="left:42%;top:34%">AI Assist teaches<br><small style="color:#b8ab98">one concept</small></div><div class="arrow" style="left:68%;top:38%">→</div>
+<div class="node" style="left:76%;top:34%">Board draws</div>
+<div class="node" style="left:42%;top:62%;border-color:#d65a31">Verify → explain → wait</div>
+</section>
+<aside><h2>✦ AI Assist <small>teacher · any model = brain</small></h2>
+<div class="chat"><div class="msg me">Teach me DNS, simple first</div>
+<div class="msg">One concept at a time. First: DNS turns a name like <b>neotechco.in</b> into an IP address — like a phonebook. I drew it on the board. Continue, go deeper, or stop?</div>
+<div class="msg" style="color:#b8ab98">Preview only: chat, models and Excalidraw bundle are not wired in this deploy yet.</div></div>
+<div class="composer"><span>+ &nbsp;Ask Assist…</span><span class="send">↑</span></div></aside>
+</main></body></html>
