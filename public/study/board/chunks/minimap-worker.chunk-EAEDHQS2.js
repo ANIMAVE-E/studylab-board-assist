@@ -1,0 +1,1 @@
+import{f as o}from"./chunk-BICZZXF4.js";import"./chunk-WHL64BQL.js";import"./chunk-NETZICBG.js";import"./chunk-EMBIDUMY.js";var i=import.meta.url?new URL(import.meta.url):void 0;if(typeof window>"u"&&typeof self<"u"){let r=o(e=>self.postMessage(e));self.onmessage=e=>{r.handle(e.data)}}export{i as WorkerUrl};
