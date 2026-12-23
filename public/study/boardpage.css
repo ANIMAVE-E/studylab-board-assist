@@ -1813,3 +1813,9 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 .bd-teacher, .bd-player, .bd-status { font-family: var(--font-sans); }
 .bd-teacher .bd-btn, .bd-teacher .bd-answer-in { font-family: var(--font-sans); }
 .bd-teacher .bd-active-question { flex: 1 1 160px; font-size: 14px; line-height: 20px; color: var(--ink); }
+
+.bd-log__pre { max-height: 220px; overflow: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y; margin: 0 0 8px;
+  padding: 8px; border: 1px solid var(--border-soft); border-radius: var(--r-ctl);
+  background: var(--surface, transparent); color: var(--ink);
+  font: 11px/1.5 var(--font-mono, monospace); white-space: pre-wrap; word-break: break-word; }

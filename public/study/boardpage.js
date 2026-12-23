@@ -1442,7 +1442,7 @@
       (S.store?.legacyRecovery?.() ? '<button type="button" class="bd-chip" data-bd="export-legacy">Export verified older chats</button>' : '') +
       '</div>' + (S.store?.quarantineExists?.() ? '<p>Older local boards without verified ownership are retained on this device. Import an export you can verify belongs to you.</p>' : '') + '</div>';
     list.innerHTML = h;
-    paintMetaSettings();
+    paintMetaSettings(); paintLog();
     var rep = S.el.querySelector(".bd-pane__replay");
     if (rep) rep.hidden = !S.replayMode;
     var nb = S.el.querySelector('.bd-pane__new');
@@ -2620,6 +2620,7 @@
     var n = S.el.querySelector(".bd-status"); if (n) n.textContent = t || "";
     var note = S.el.querySelector(".bd-sheet__note");
     if (note) { note.textContent = t || ""; note.hidden = !t; }
+    if (t) blog("status", t);
   }
 
   // ---- dashboard panel (left rail on desktop, bottom sheet on phones) ---
@@ -4426,6 +4427,7 @@
     paintChats();
   }
   function pushMsg(r, t, extra) {
+    blog(r === "u" ? "user" : "ai", t);
     S.msgs.push(Object.assign({ r: r, t: r === "a" ? stripMarkers(t) : t }, extra || {}));
     paintMsgs(); save();
   }
@@ -4640,6 +4642,69 @@
       verifier: S.lastGeoIssues && S.lastGeoIssues.length
         ? S.lastGeoIssues.map(function (g) { return g.message; }).join("; ") : "",
       at: new Date().toLocaleTimeString() };
+    blog("state", stage + (error ? " | error: " + error : "") +
+      " | model=" + S.lastDiag.model + " effort=" + S.lastDiag.effort +
+      (S.lastDiag.verifier ? " | verifier: " + S.lastDiag.verifier : ""));
+  }
+  // ---- live log: every tap/action/tab/chat/AI reply/error/state ----
+  // Stored only in this browser (localStorage), exportable as a file.
+  // API keys are never logged: key fields log name only, values redacted.
+  var BOARD_LOG_KEY = "studylab:board-log-v1";
+  function blogRedact(t) {
+    t = String(t == null ? "" : t);
+    var lm = null; try { lm = localMeta(); } catch (e) {}
+    if (lm && lm.key) t = t.split(lm.key).join("[REDACTED-KEY]");
+    return t.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
+      .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
+      .slice(0, 4000);
+  }
+  function blogRead() {
+    try { var v = JSON.parse(localStorage.getItem(BOARD_LOG_KEY) || "[]");
+      return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function blog(kind, text) {
+    try {
+      text = blogRedact(text); if (!text.trim()) return;
+      var rows = blogRead(), last = rows[rows.length - 1];
+      if (last && last.k === kind && last.t === text) return; // dedupe repeats
+      rows.push({ at: new Date().toISOString(), k: kind, t: text,
+        chat: S && S.chatId ? String(S.chatId).slice(0, 40) : "",
+        phase: S && S.teacherSession ? S.teacherSession.phase || "" : "",
+        pendingCheck: !!(S && S.teacherSession && S.teacherSession.pendingCheck),
+        awaiting: S && S.agenda ? (S.agenda.awaitingCheck != null ? S.agenda.awaitingCheck
+          : S.agenda.conceptWait != null ? S.agenda.conceptWait : null) : null,
+        busy: !!(S && S.busy) });
+      if (rows.length > 800) rows = rows.slice(-800);
+      localStorage.setItem(BOARD_LOG_KEY, JSON.stringify(rows));
+      paintLog();
+    } catch (e) {}
+  }
+  function blogText() {
+    return blogRead().map(function (r) {
+      return r.at + " [" + r.k + "]" +
+        (r.phase ? " phase=" + r.phase : "") +
+        (r.pendingCheck ? " pendingCheck=1" : "") +
+        (r.awaiting != null ? " awaiting=" + r.awaiting : "") +
+        (r.busy ? " busy=1" : "") + " " + r.t;
+    }).join("\n");
+  }
+  function paintLog() {
+    var box = S && S.el && S.el.querySelector("#bdLogBox");
+    if (!box) return;
+    var rows = blogRead();
+    box.innerHTML = '<p class="bd-pane__sec">Live log</p>' +
+      '<div class="bd-pane__storage bd-log"><p>Recording every tap, tab, chat, AI reply, error and state in this browser. No API key is recorded.</p>' +
+      '<pre class="bd-log__pre" aria-label="Live log">' +
+      E(rows.slice(-40).map(function (r) {
+        return r.at.slice(11, 19) + " [" + r.k + "] " + r.t.slice(0, 300);
+      }).join("\n") || "Nothing logged yet.") + '</pre>' +
+      '<div class="bd-pane__storage-acts">' +
+      '<button type="button" class="bd-chip" data-bd="log-export">Export log file</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-copy">Copy log</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-clear">Clear log</button>' +
+      '</div><p>' + rows.length + ' entries saved.</p></div>';
+    var pre = box.querySelector(".bd-log__pre");
+    if (pre) pre.scrollTop = pre.scrollHeight;
   }
   function openMetaLocalDialog() {
     var mine = S; if (!mine || mine.busy || mine.metaProviderDialog) return;
@@ -5944,6 +6009,11 @@
     function cleanup() { clearTimeout(idleT); clearTimeout(overallT); clearInterval(tickT); }
     var onText = function (text) {
       if (!boardOwnerCurrent() || S !== mine || seq !== S.askSeq) return;
+      if (!live._firstTextAt && String(text || "").trim()) {
+        live._firstTextAt = Date.now();
+        blog("timing", "thinking/first-response " +
+          ((live._firstTextAt - started) / 1000).toFixed(1) + "s");
+      }
       partial = text; gotText = true; armIdle();
       var ex = window.SLBoardDSL.extract(text);
       // Transport success is provisional until the host inspects the board.
@@ -5968,6 +6038,12 @@
         paintMsgs();
       }
     };
+    live._sentAt = started; live._firstTextAt = 0;
+    blog("ai-input", "model=" + ((localMeta() && localMeta().model) ||
+      (body.pick && body.pick.model) || "auto") +
+      " effort=" + ((body.pick && body.pick.effort) || (localMeta() && localMeta().effort) || "low") +
+      " history=" + ((body.history || []).length) +
+      " input: " + String(body.question || "").slice(0, 1500));
     var req, lm = localMeta();
     if (lm) {
       var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
@@ -6431,7 +6507,7 @@
         setTurnState(S.teacherSession && S.teacherSession.topic || ctx.q, q, ch);
         return commitSessionPending(q, ch, verified, opts);
       }
-      S.busy = false; ctx.live.busy = false; ctx.live.retry = false; ctx.live.t = bodyText;
+      S.busy = false; ctx.live.busy = false; ctx.live.retry = false; ctx.live.t = bodyText; blog("ai-teacher", bodyText);
       ctx.serverGrade = terminal && terminal.grade; ctx.checkQ = q || ctx.checkQ;
       // Bound grade is applied only after the native terminal question. A
       // non-grade terminal does not alter an earlier active Check silently.
@@ -6480,6 +6556,15 @@
     var incomplete = pr && (pr.complete === false || pr.truncated || pr.blocked ||
       /^(length|blocked|empty|error|unknown|aborted|interrupted)$/i.test(String(pr.finishReason || "")));
     var failed = !j || j._status !== 200 || !!j.error || !!(j.toolResult && !j.toolResult.ok) || incomplete;
+    blog("timing", "response total " +
+      (((Date.now() - (ctx.live._sentAt || ctx.turnStartedAt || Date.now())) / 1000).toFixed(1)) + "s" +
+      (ctx.live._firstTextAt && ctx.live._sentAt
+        ? ", thinking " + ((ctx.live._firstTextAt - ctx.live._sentAt) / 1000).toFixed(1) + "s" : ", no streamed text"));
+    blog(failed ? "ai-error" : "ai-reply",
+      (ctx.checkGrade ? "[grading] " : "") +
+      (j && j.grade ? "grade=" + (j.grade.outcome || "?") + " " : "") +
+      (j && j.error ? "error=" + j.error + " " : "") +
+      (stripMarkers(text) || "(no text)"));
     if (!failed) captureEcho(j, ctx);
     if (failed) {
       if (ctx.checkGrade && !(j && j.error === "aborted")) {
@@ -6757,6 +6842,10 @@
     if (!boardOwnerCurrent() || !String(q || "").trim()) return false;
     if (String(q).length > 10000) { setStatus("Keep your question and attachments under 10,000 characters."); return false; }
     q = String(q).trim();
+    blog(opts.noUser ? "ask-internal" : "ask", q +
+      (opts.checkGrade ? " [checkGrade]" : "") +
+      (opts.fromAnswer ? " [fromAnswerBar]" : "") +
+      (typeof opts.chapter === "number" ? " [chapter " + (opts.chapter + 1) + "]" : ""));
     var entryKind = agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
     if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
     if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
@@ -7309,7 +7398,7 @@
             '<nav class="bd-apps" aria-label="Teacher apps">' + appBtns("bd-apps__b") + "</nav>" +
             '<p class="bd-pane__sec">Chats</p>' +
             '<div class="bd-pane__list" id="bdChatList"></div>' +
-            '<div id="bdMetaSettings"></div>' +
+            '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
             '<button type="button" class="bd-pane__replay" data-bd="replay" hidden>' + ico("play") + "<span>Replay lesson</span></button>" +
             '<div class="bd-pane__foot">' +
               '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + ico("board") + "<span>Board</span></button>" +
@@ -7424,6 +7513,35 @@
       var setVvh = function () { document.documentElement.style.setProperty("--bd-vvh", window.visualViewport.height + "px"); };
       window.visualViewport.addEventListener("resize", setVvh); setVvh(); }
     if (!elInner.dataset.bdBound) { elInner.dataset.bdBound = "1";
+    elInner.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("button,a,[role=tab],[role=button],input,select,textarea,label");
+      if (!t) { blog("tap", "board/canvas at " + Math.round(e.clientX) + "," + Math.round(e.clientY)); return; }
+      var label = (t.getAttribute("aria-label") || t.getAttribute("title") ||
+        (t.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) || t.tagName);
+      var act = t.getAttribute("data-bd") || t.getAttribute("data-bd-agenda") ||
+        t.getAttribute("data-bd-app") || t.getAttribute("data-bd-mode") ||
+        t.getAttribute("data-bd-model") || t.getAttribute("data-bd-effort-value") || "";
+      blog(t.getAttribute("role") === "tab" ? "tab" : "tap",
+        label + (act ? " [" + act + "]" : "") +
+        (t.getAttribute("href") ? " -> " + t.getAttribute("href") : ""));
+    }, true);
+    elInner.addEventListener("change", function (e) {
+      var t = e.target; if (!t || !t.tagName) return;
+      var name = t.getAttribute("data-meta-set") || t.id || t.tagName;
+      var secret = t.type === "password" || /key/i.test(name);
+      blog("change", name + (secret ? " (value not logged)"
+        : " = " + String(t.type === "checkbox" ? t.checked : t.value).slice(0, 120)));
+    }, true);
+    if (!window.__bdLogBound) { window.__bdLogBound = 1;
+      window.addEventListener("hashchange", function () { blog("tab", "route " + location.hash); });
+      document.addEventListener("visibilitychange", function () {
+        blog("tab", document.hidden ? "tab hidden" : "tab visible"); });
+      window.addEventListener("error", function (e) {
+        blog("error", (e.message || "window error") + " @ " + (e.filename || "") + ":" + (e.lineno || "")); });
+      window.addEventListener("unhandledrejection", function (e) {
+        blog("error", "unhandled: " + String(e.reason && e.reason.message || e.reason || "")); });
+    }
+    blog("tab", "board opened " + location.hash);
     elInner.addEventListener("click", function (e) {
       var a = e.target.closest && e.target.closest("a[href]");
       if (!a) return;
@@ -7666,7 +7784,20 @@
       }
       var b = e.target.closest("[data-bd]"); if (!b) return;
       var act = b.getAttribute("data-bd");
-      if (act === "jump-check") {
+      if (act === "log-export") {
+        download("studylab-board-log-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".log",
+          new Blob([blogText() + "\n"], { type: "text/plain" }));
+        setStatus("Log file exported."); return;
+      }
+      else if (act === "log-copy") {
+        if (navigator.clipboard) navigator.clipboard.writeText(blogText());
+        setStatus("Log copied."); return;
+      }
+      else if (act === "log-clear") {
+        try { localStorage.removeItem(BOARD_LOG_KEY); } catch (err) {}
+        paintLog(); blog("action", "log cleared by user"); setStatus("Log cleared."); return;
+      }
+      else if (act === "jump-check") {
         var pc = S.teacherSession && S.teacherSession.pendingCheck;
         if (pc && geomOf(pc.visibleElementId)) fitCamera([pc.visibleElementId], { focusIds: [pc.visibleElementId], instant: true });
         else setStatus("This Check is no longer on the board. Ask to restore it before answering.");
