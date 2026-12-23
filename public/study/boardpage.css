@@ -1774,3 +1774,7 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   .bd-chat .bd-sheet__head .bd-iconbtn { width: 40px; height: 40px; min-height: 40px; }
   .bd-chat .bd-sheet__head .bd-iconbtn .ico { width: 18px; height: 18px; }
 }
+
+/* Agent + Default/effort pinned to right corner of composer shelf */
+.bd-form .bd-extra-shelf { justify-content: flex-end; }
+.bd-form .bd-extra-shelf .bd-shelf__sp { display: block; flex: 1 1 0; min-width: 0; }

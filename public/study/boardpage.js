@@ -7092,8 +7092,8 @@
                 '<button type="button" class="bd-shelf__chip bd-modelbtn" data-bd="model" aria-haspopup="listbox" aria-expanded="false" aria-label="Model" title="Model"><span class="bd-model-name">Auto</span><span class="bd-model-brand" hidden>' + metaModelMark() + '</span>' + composerIcon("down") + "</button>" +
                 '<div class="bd-packbar" id="bdPackBar" hidden></div>' +
               "</div>" +
-              '<div class="bd-extra-shelf"><button type="button" class="bd-shelf__chip" data-bd-app="agent" title="Agent activity" aria-pressed="false">' + ico("bot") + '<span>Agent</span></button><span class="bd-shelf__sp"></span>' +
-                '<span class="bd-ctx" id="bdCtx" title="Context used (estimate)"><span class="bd-ctx__bar"><i></i></span><span class="bd-ctx__pct">0%</span></span>' +
+              '<div class="bd-extra-shelf"><span class="bd-ctx" id="bdCtx" title="Context used (estimate)"><span class="bd-ctx__bar"><i></i></span><span class="bd-ctx__pct">0%</span></span><span class="bd-shelf__sp"></span>' +
+                '<button type="button" class="bd-shelf__chip" data-bd-app="agent" title="Agent activity" aria-pressed="false">' + ico("bot") + '<span>Agent</span></button>' +
                 '<div class="bd-effort-chip" hidden><button type="button" class="kc-effort-trigger" id="bdEffortBtn" data-bd="effort-open" aria-haspopup="listbox" aria-expanded="false" aria-controls="bdEffortMenu" aria-label="Reasoning effort">' + composerIcon("spark") + '<span class="kc-effort-label">Low</span>' + composerIcon("down") + '</button><div class="kc-effort-menu" id="bdEffortMenu" role="listbox" aria-label="Reasoning effort" hidden></div></div>' +
               "</div>" +
               '<div class="bd-modelpop" id="bdModelPop" hidden role="listbox" aria-label="Model"></div>' +
