@@ -1786,3 +1786,30 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 /* Agent + Default/effort pinned to right corner of composer shelf */
 .bd-form .bd-extra-shelf { justify-content: flex-end; }
 .bd-form .bd-extra-shelf .bd-shelf__sp { display: block; flex: 1 1 0; min-width: 0; }
+
+/* Left pane: whole pane scrolls by touch on phone (settings/apps/foot
+   were outside the only scroller, .bd-pane__list, so unreachable). */
+.bd-pane > nav { overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  scrollbar-width: thin; min-height: 0; }
+.bd-pane > nav > * { flex: none; }
+.bd-pane .bd-pane__list { flex: none; min-height: 0; overflow: visible; }
+.bd-pane button, .bd-pane a, .bd-pane label { touch-action: pan-y; }
+.bd-pane > nav::-webkit-scrollbar { width: 6px; }
+.bd-pane > nav::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+/* Teaching card: same card language as Assist (surface/border-soft/16px,
+   8px controls, 44px targets, token typography — no foreign beige). */
+.bd-teacher { border-color: var(--border-soft); border-radius: 16px;
+  padding: 12px; gap: 8px; font: inherit; color: var(--ink); }
+.bd-teacher .bd-btn { min-height: 44px; padding: 8px 12px; border-radius: 8px;
+  border-color: var(--border-soft); background: var(--paper);
+  font-size: 13px; font-weight: 600; }
+.bd-teacher .bd-btn:hover { background: var(--hover); }
+.bd-teacher .bd-checkbar { padding: 12px; border-radius: 12px;
+  border-color: var(--border-soft); background: var(--accent-tint); }
+.bd-teacher .bd-checkbar p { font-size: 14px; line-height: 20px; }
+.bd-teacher .bd-answer-in { min-height: 44px; border-radius: 8px;
+  border-color: var(--border-soft); background: var(--surface); }
+.bd-teacher, .bd-player, .bd-status { font-family: var(--font-sans); }
+.bd-teacher .bd-btn, .bd-teacher .bd-answer-in { font-family: var(--font-sans); }
+.bd-teacher .bd-active-question { flex: 1 1 160px; font-size: 14px; line-height: 20px; color: var(--ink); }
