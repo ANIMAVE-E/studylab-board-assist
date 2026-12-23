@@ -1,0 +1,357 @@
+/* Study Lab — design tokens: "02 Neo-Brutalist".
+   Canonical tokens first (--bg, --surface, --border, --accent ...), then aliases so every
+   older component (--paper, --coral, --line ...) recolours from this one file.
+   Hard 2px borders + hard offset shadows; warm paper in light, warm charcoal in dark. */
+
+:root{
+  color-scheme: light;
+
+  /* ---- canonical ---- */
+  --bg:#F6F2E9;
+  --surface:#FFFFFF;
+  --surface-tint:#EEE9E0;
+  --ink:#141312;
+  --ink-muted:#5E5850;
+  --border:#D3C9B9;            /* hard 2px frame colour */
+  --border-soft:#E4DCCF;       /* secondary dividers */
+  --shadow-color:rgba(20,19,18,.10);
+  --shadow-edge:transparent;       /* thin ring around the shadow (visible in dark mode) */
+  --accent:#D65A31;
+  --accent-hover:#C04E28;
+  --highlight:var(--accent-tint);
+  --green:#2F8F63;
+  --blue:#2F6EA6;
+  --rose:#C84B4B;
+  --canvas:#FCFBF8;            /* diagram inner canvas: stays light in both themes */
+
+  /* ---- aliases used by existing components ---- */
+  --page:var(--bg);
+  --paper:var(--bg);
+  --paper-raised:var(--surface);
+  --paper-sunk:var(--surface-tint);
+  --paper-sunk-strong:#E2D9C6;
+  --sheet:var(--surface);
+
+  --line-soft:#E4DCCB;
+  --line:var(--border-soft);
+  --line-strong:#B9AFA0;
+  --edge:var(--border);
+
+  --ink-2:#2B2825;
+  --ink-3:var(--ink-muted);
+  --ink-4:#5E574F;
+
+  --coral:var(--accent);
+  --coral-deep:var(--accent-hover);   /* accent used as TEXT: darker for contrast on paper */
+  --coral-300:#E8A68D;
+  --coral-200:#F2C2AF;
+  --coral-100:#F8D8CB;
+  --coral-50:#FBEAE2;
+  --coral-ink:#7E2D12;
+  --rust:var(--accent);
+  --rust-2:var(--accent-hover);
+  --on-coral:var(--on-accent);                 /* dark text on terracotta: 5:1, white would be 3.9:1 */
+  --yellow-50:#F2EEE6;
+
+  /* category tiles used by the lesson visuals */
+  --green-2:#B2D491;
+  --green-3:#7fc278;
+  --green-tile:#E1EDD0;
+  --green-tile-line:#9DB87D;
+  --green-ink:#1F5A3E;
+  --violet:#E7DDF5;
+  --violet-tile:#EBE3F1;
+  --violet-tile-line:#B7A5CF;
+  --violet-ink:#523A99;
+  --orange:#FCDCBD;
+  --orange-tile:#FBE5BD;
+  --orange-tile-line:#D9B97F;
+  --orange-ink:#6D4A0C;
+  --mint:#DFF0DE;
+  --mint-tile:#E1EDD0;
+  --mint-tile-line:#9DB87D;
+  --mint-ink:#1D7066;
+
+  /* code slab */
+  --code-bg:#1d1b18;
+  --code-fg:#efe6d6;
+  --code-dim:#a39a8b;
+  --code-gutter:#7d746a;
+  --code-kw:#e8834d;
+  --code-str:#e3ae3c;
+  --code-type:#7fc278;
+
+  --hover:#14131312;
+  --veil:#F6F2E9d9;
+  --grid-line:#D8CFBD;
+
+  /* ---- type ---- */
+  --font-head:"Space Grotesk","Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --font:var(--font-sans);
+
+  /* ---- shape ---- */
+  --radius:10px;
+  --r-card:16px;     /* cards, modals (rounded, like the left pane's progress card) */
+  --r-content:10px;  /* code blocks, pictures and tables inside a lesson keep their old corners */
+  --r-ctl:6px;       /* buttons, inputs, tabs */
+  --r-chip:6px;
+  --r-pill:9999px;   /* non-interactive status pills only */
+
+  /* ---- hard offset shadows ---- */
+  --drop:var(--shadow-color);
+  --shadow-card:0 1px 2px rgba(20,19,18,.06);
+  --shadow-ctl:none;
+  --shadow-press:1px 1px 0 var(--shadow-color);
+  --pop-shadow:var(--shadow-ctl);
+  --pop-shadow-lg:var(--shadow-card);
+  --shadow-coral:var(--shadow-ctl);
+  --shadow-pop:0 12px 32px rgba(20,19,18,.16);
+
+  /* ---- frosted cards (cards.css): see-through surface, light blur, a soft edge ---- */
+  --card-glass-mix:78%;   /* how much of the surface colour shows; the rest is the blurred page behind */
+  --card-blur:blur(14px) saturate(140%);
+  --card-edge:inset 0 1px 0 rgba(255,255,255,.55);
+  --card-lift:0 1px 2px rgba(20,19,18,.05), 0 8px 24px rgba(20,19,18,.06);
+
+  /* ---- motion ---- */
+  --ease-out:cubic-bezier(.2,.7,.2,1);
+  --ease-pop:cubic-bezier(.34,1.56,.64,1);
+  --ease-in-out:cubic-bezier(.65,0,.35,1);
+  --t-instant:.12s; --t-quick:.2s; --t-normal:.3s; --t-watch:.4s;
+
+  /* the paper grain is retired in this system */
+  --grain:0; --grain-blend:normal;
+
+  /* ---- layout ---- */
+  --rail-w:300px; --reader-max:740px; --topbar-h:60px; --toc-w:220px;
+  /* ---- semantic tokens (single source: change a colour here, it changes everywhere) ---- */
+  --accent-fill:#B9481F;        /* buttons/pills that carry text: white on it = 5.2:1 */
+  --accent-fill-hover:#A63F1A;
+  --on-accent:#FFFFFF;
+  --accent-text:#B5461F;        /* accent-coloured text on the page: 4.9:1 */
+  --accent-tint:#F7E6DC;        /* soft "you are here" background */
+  --card-sunk:#F6F2E9;          /* card sitting inside a white column */
+  --prose-size:17.5px;
+  /* role workspaces (text-safe: >= 4.8:1 on --bg) */
+  --role-ai:#7A4B8C; --role-devops:#2F6EA6; --role-sde:#23714D; --on-role:#FFFFFF;
+  /* note boxes */
+  --nt-story:#F6EDE7; --nt-problem:#F5EFE2; --nt-why:#EAF0F4; --nt-warn:#F6EAEA;
+  /* difficulty badges */
+  --diff-easy:#256A49; --diff-medium:#8A5C0E; --diff-hard:#B23A3A;
+  /* interview importance bars (module pages; Temp INTERVIEW-IMPORTANCE.md); the word uses the difficulty colours above */
+  --imp-high:#EF4444; --imp-medium:#F59E0B; --imp-low:#9CA3AF; --imp-off:#E5E7EB;
+  /* Real Backend workspace (solve.css; Temp SITE-REPORT.md §3.7). Buttons with white text are darkened from the report's
+     colours to reach 4.5:1; the difficulty words use the --diff-* colours for the same reason */
+  /* SQL Lab (sqllab-page.js, Temp SQL-LAB-BUILD-GUIDE.md §19; text colours darkened where the guide's fail 4.5:1) */
+  --sq-page:#F0F0F0; --sq-card:#FFFFFF; --sq-focus:#D4D4D4; --sq-tabbar:#FAFAFA; --sq-tabline:#E8E8E8;
+  --sq-ink:#262626; --sq-body:#262626; --sq-muted:#5F5F66; --sq-soft:#000A200D; --sq-soft2:#0000000A;
+  --sq-run:#000A200D; --sq-run-hover:#000A2014; --sq-submit:#0062CC; --sq-submit-hover:#0052AB; --sq-on-submit:#FFFFFF;
+  --sq-blue:#007AFF; --sq-blue-text:#0062CC; --sq-green:#02B128; --sq-ok:#1A7D3E; --sq-bad:#D42F2B; --sq-bad-box:#EF47431A;
+  --sq-l1:#00AF9B; --sq-l2:#FFB800; --sq-l3:#FF2D55; --sq-l1-text:#00806F; --sq-l2-text:#8A6400; --sq-l3-text:#C81538;
+  --sq-drawer:#FAFAF8; --sq-drawer-line:#E4E4E0; --sq-drawer-row:#EDEDEA; --sq-accent:#327CF6;
+  --sq-tline:#0000001A; --sq-tline2:#0000000F; --sq-code-bg:#000A200D; --sq-code-line:#0000000D; --sq-code-ink:#262626BF;
+  --sq-ed-bg:#FFFFFF; --sq-ed-ln:#A8A8A8; --sq-ed-caret:#262626;
+  --sq-c-com:#8A6700; --sq-c-kw:#0000FF; --sq-c-str:#A31515; --sq-c-num:#098658; --sq-c-fn:#795E26; --sq-c-id:#001080; --sq-c-op:#000000;
+  --rb-font:"Nunito",var(--font-sans); --rb-mono:Consolas,Monaco,"JetBrains Mono","Courier New",monospace;
+  --rb-page:#F2F2F2; --rb-panel:#F7F7F7; --rb-editor:#FAFAFA; --rb-strip:#ECECEC; --rb-tab:#FFFFFF; --rb-line:#E2E2E2;
+  --rb-ink:#1A1A1A; --rb-muted:#6B6B6B; --rb-dim:#9A9A9A; --rb-hover:#ECECEC; --rb-accent:#687DF7; --rb-card:#FFFFFF; --rb-card-line:#DEDEDE;
+  --rb-pre:#F0F0F0; --rb-chip:#ECECEC; --rb-chip-ink:#4A4A4A; --rb-run:#E2E2E2; --rb-run-hover:#D6D6D6;
+  --rb-submit:#2E7D46; --rb-submit-hover:#276B3C; --rb-exit:#A3423F; --rb-exit-hover:#8F3936; --rb-on-fill:#FFFFFF;
+  --rb-fix:#B83228; --rb-hid:#4558D6; --hl-blue-text:#3A4CC4; --rb-ok:#256A49; --rb-bad:#B23A3A; --rb-on-diff:#FFFFFF; --rb-easy:#10B981;
+  --rb-gut:#9A9A9A; --rb-curline:rgba(0,0,0,.04); --rb-caret:#1A1A1A; --rb-sel:rgba(104,125,247,.22);
+  --rb-c-fg:#1A1A1A; --rb-c-kw:#C2185B; --rb-c-type:#00838F; --rb-c-num:#7B1FA2; --rb-c-str:#8A6A00; --rb-c-com:#8A8A8A;
+  --rb-java:#E8833A; --rb-python:#3572A5; --rb-cpp:#00599C; --rb-js:#C9A800; --rb-folder:#E2B340;
+  /* pop-up messages (toast.css): white text on these in both themes, contrast over 5:1 */
+  --toast-ok:#1E7048; --toast-err:#B42F2F; --toast-ink:#FFFFFF;
+  /* five quiet card tones (rgb triplets, used as rgba(var(--tone-n), a)) */
+  --tone-1:214,90,49; --tone-2:64,112,154; --tone-3:118,92,148; --tone-4:62,126,88; --tone-5:168,118,42;
+  --tone-border-a:.26; --tone-y:6px; --tone-blur:16px; --tone-a:.22; --tone-edge-a:.16;
+  --selection:#E9CDBD; --on-selection:#141312;
+  --scrim:rgba(20,19,18,.18);
+  /* DevOps Lab console (lab.css .lab-list--cloud): AWS navy bar + orange, Azure blue. White on navy 15:1, ink on orange 10:1,
+     Azure blue text on the page 5.6:1 */
+  --g-blue:#4285F4; --g-red:#EA4335; --g-yellow:#FBBC05; --g-green:#34A853;
+  --cl-nav:#232F3E; --cl-nav-2:#37475A; --cl-nav-ink:#FFFFFF; --cl-nav-muted:#C7CED8; --cl-orange:#FF9900; --cl-on-orange:#141312; --cl-azure:#0F6CBD;
+
+}
+
+[data-theme="dark"]{
+  color-scheme: dark;
+
+  --bg:#151413;
+  --surface:#1F1D1B;
+  --surface-tint:#2A2826;
+  --ink:#F4EFE6;
+  --ink-muted:#A39B8F;
+  --border:#3A3733;
+  --border-soft:#2F2C29;
+  --shadow-color:rgba(0,0,0,.35);
+  --shadow-edge:transparent;       /* keeps the black shadow visible on a near-black page */
+  --accent:#E27852;
+  --accent-hover:#EC8A66;
+  --highlight:var(--accent-tint);
+  --green:#52B788;
+  --blue:#6AA5D9;
+  --rose:#E07A7A;
+  --canvas:#FCFBF8;
+
+  --paper-sunk-strong:#38342F;
+  --line-soft:#2E2B27;
+  --line-strong:#57514A;
+  --ink-2:#E3DCCD;
+  --ink-4:#968E80;
+
+  --coral-300:#7A4630;
+  --coral-200:#5C3526;
+  --coral-100:#442A1F;
+  --coral-50:#2E1F19;
+  --coral-ink:#F2B79E;
+  --on-coral:var(--on-accent);
+  --yellow-50:#262421;
+
+  --green-2:#2e3b22;
+  --green-3:#5fae57;
+  --green-tile:#2E3A27;
+  --green-tile-line:#4F6B43;
+  --green-ink:#BDE1B7;
+  --violet:#493563;
+  --violet-tile:#3A2F4A;
+  --violet-tile-line:#5E4C78;
+  --violet-ink:#D5C8E2;
+  --orange:#5a4531;
+  --orange-tile:#4A3A27;
+  --orange-tile-line:#7A6040;
+  --orange-ink:#FBE5BD;
+  --mint:#3c5c3a;
+  --mint-tile:#2E3A27;
+  --mint-tile-line:#4F6B43;
+  --mint-ink:#AEEAE3;
+
+  --code-bg:#0F0E0D;
+  --hover:#ffffff12;
+  --veil:#161514d9;
+  --grid-line:#38342F;
+  --shadow-card:0 1px 2px rgba(0,0,0,.3);
+  --shadow-ctl:none;
+  --shadow-pop:0 12px 32px rgba(0,0,0,.5);
+  --card-glass-mix:72%;
+  --card-edge:inset 0 1px 0 rgba(255,255,255,.05);
+  --card-lift:0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.28);
+
+  --accent-fill:#E27852; --accent-fill-hover:#EC8A66; --on-accent:#141312;
+  --accent-text:#E27852; --accent-tint:#33271F; --card-sunk:#151413;
+  --role-ai:#B98BCB; --role-devops:#7DB2E0; --role-sde:#6CC49A; --on-role:#141312;
+  --nt-story:#2A221E; --nt-problem:#28241C; --nt-why:#1F252B; --nt-warn:#2B2122;
+  --diff-easy:#7FD0A4; --diff-medium:#E2B55C; --diff-hard:#F08A8A;
+  --imp-off:#374151;
+  --hl-blue-text:#9AA8FF;
+  --sq-page:#0F0F0F; --sq-card:#262626; --sq-focus:#565656; --sq-tabbar:#333333; --sq-tabline:#FFFFFF14;
+  --sq-ink:#EFF1F6; --sq-body:#EFF1F6BF; --sq-muted:#EFF2F699; --sq-soft:#FFFFFF1A; --sq-soft2:#FFFFFF12;
+  --sq-run:#222222; --sq-run-hover:#2C2C2C; --sq-submit:#0A6FD6; --sq-submit-hover:#1B7FE6; --sq-on-submit:#FFFFFF;
+  --sq-blue:#0A84FF; --sq-blue-text:#4DA3FF; --sq-green:#02B128; --sq-ok:#2AC245; --sq-bad:#F8615C; --sq-bad-box:#F8615C1A;
+  --sq-l1:#46C6C2; --sq-l2:#FAC31D; --sq-l3:#F8615C; --sq-l1-text:#46C6C2; --sq-l2-text:#FAC31D; --sq-l3-text:#F8615C;
+  --sq-drawer:#131316; --sq-drawer-line:#1E2128; --sq-drawer-row:#1A1A1E; --sq-accent:#327CF6;
+  --sq-tline:#FFFFFF1A; --sq-tline2:#FFFFFF12; --sq-code-bg:#FFFFFF12; --sq-code-line:#F7FAFF1F; --sq-code-ink:#EFF1F6BF;
+  --sq-ed-bg:#262626; --sq-ed-ln:#6E6E6E; --sq-ed-caret:#EFF1F6;
+  --sq-c-com:#E5C07B; --sq-c-kw:#569CD6; --sq-c-str:#CE9178; --sq-c-num:#B5CEA8; --sq-c-fn:#DCDCAA; --sq-c-id:#9CDCFE; --sq-c-op:#D4D4D4;
+  --rb-page:#0A0A0A; --rb-panel:#262626; --rb-editor:#1E1E1E; --rb-strip:#1B1B1B; --rb-tab:#262626; --rb-line:#383838;
+  --rb-ink:#F4F4F4; --rb-muted:#B7B7B7; --rb-dim:#737373; --rb-hover:#2E2E2E; --rb-card:#292929; --rb-card-line:#4A4A4A;
+  --rb-pre:#1B1B1B; --rb-chip:#303030; --rb-chip-ink:#CECECE; --rb-run:#383838; --rb-run-hover:#424242;
+  --rb-ok:#7FD0A4; --rb-bad:#F08A8A; --rb-on-diff:#141312;
+  --rb-gut:#C5C5C5; --rb-curline:rgba(255,255,255,.05); --rb-caret:#F8F8F2; --rb-sel:rgba(104,125,247,.35);
+  --rb-c-fg:#F8F8F2; --rb-c-kw:#F92672; --rb-c-type:#66D9EF; --rb-c-num:#AE81FF; --rb-c-str:#E6DB74; --rb-c-com:#88846F;
+  --tone-1:214,122,88; --tone-2:112,146,176; --tone-3:154,126,174; --tone-4:108,158,126; --tone-5:188,148,86;
+  --tone-border-a:.22; --tone-y:8px; --tone-blur:20px; --tone-a:.34; --tone-edge-a:.18;
+  --selection:#5C3526; --on-selection:#F4EFE6;
+  --scrim:rgba(0,0,0,.4);
+  --cl-nav:#161E2A; --cl-nav-2:#263241; --cl-nav-ink:#F4F6F9; --cl-nav-muted:#AEB8C6; --cl-orange:#FF9900; --cl-on-orange:#141312; --cl-azure:#479EF5;
+
+}
+
+/* ---------- Night mode > AMOLED black (Settings > AMOLED black, html.amoled, studylab:amoled) ----------
+   Only in dark mode: the page is true black (#000) so OLED screens switch those pixels off for reading at night.
+   Panels step up in tiny grey steps so cards still read as cards. Text is a soft off-white (less glare on black);
+   body text is 15:1 and muted text 7.7:1 on #000. */
+[data-theme="dark"].amoled{
+  --bg:#000000;
+  --surface:#0A0A0A;
+  --surface-tint:#141414;
+  --ink:#E8E4DC;
+  --ink-2:#D6D1C7;
+  --ink-muted:#A39B8F;
+  --border:#262422;
+  --border-soft:#1A1918;
+  --paper-sunk-strong:#1F1E1C;
+  --line-soft:#1A1918;
+  --line-strong:#3A3733;
+  --card-sunk:#000000;
+  --code-bg:#050505;
+  --hover:#ffffff0f;
+  --veil:#000000e0;
+  --grid-line:#1C1B1A;
+  --accent-tint:#21150F;
+  --yellow-50:#0F0E0D;
+  --coral-50:#1A110D;
+  --nt-story:#150F0C; --nt-problem:#14110B; --nt-why:#0D1115; --nt-warn:#160E0F;
+  --card-glass-mix:90%;
+  --card-edge:inset 0 1px 0 rgba(255,255,255,.04);
+  --card-lift:0 0 0 1px rgba(255,255,255,.02);
+  --shadow-card:none;
+  --sq-page:#000000; --sq-card:#111111; --sq-drawer:#050505;
+  --rb-page:#000000; --rb-strip:#0A0A0A;
+  --selection:#4A2A1E;
+}
+
+/* ---------- Ultra Mode command center (Routine page only) ----------
+   routine.js puts .rt--ultra on the Routine page root when an Ultra plan is active. Every token the page uses is re-set
+   inside that scope (aliases like --paper too, because custom properties resolve where they are declared), so the
+   command center is a deep ink panel and nothing outside the Routine page changes. Text contrast stays above 4.5:1. */
+.rt--ultra{
+  color-scheme: dark;
+  --bg:#0D1117; --surface:#151C26; --surface-tint:#1B2330; --ink:#E9EEF6; --ink-muted:#93A0B5; --border:#263141; --border-soft:#1E2734;
+  --page:#0D1117; --paper:#0F141C; --paper-raised:#151C26; --paper-sunk:#1B2330; --paper-sunk-strong:#2C3748; --sheet:#151C26; --card-sunk:#0B0F15;
+  --line:#1E2734; --line-soft:#1A222E; --line-strong:#334155; --ink-2:#CDD6E4; --ink-3:#93A0B5; --ink-4:#6E7A90;
+  --accent:#3FD0E6; --accent-hover:#6BDDEE; --accent-fill:#3FD0E6; --accent-fill-hover:#6BDDEE; --on-accent:#061018; --accent-text:#72E4F3; --accent-tint:#0F2A33; --highlight:#0F2A33;
+  --coral-200:#164552; --coral-300:#1F6B7D; --hover:#ffffff10; --code-bg:#080B10; --scrim:rgba(0,0,0,.55);
+  --shadow-card:0 1px 0 rgba(255,255,255,.03),0 8px 24px rgba(0,0,0,.35); --shadow-pop:0 16px 40px rgba(0,0,0,.6); --shadow-ctl:none;
+  --diff-easy:#5EE0A0; --diff-medium:#F5C15A; --diff-hard:#FF8A8A;
+  --ux-good:#5EE0A0; --ux-warn:#F5B84B; --ux-bad:#FF8080; --ux-violet:#B49BFF; --ux-grid:rgba(148,163,184,.07);
+  --ux-glow:0 0 0 1px rgba(63,208,230,.38),0 0 28px rgba(63,208,230,.14);
+}
+[data-theme="dark"] .rt--ultra{
+  --bg:#05070A; --page:#05070A; --paper:#080B10; --paper-raised:#0E131A; --surface:#0E131A; --sheet:#0E131A; --paper-sunk:#141B25; --surface-tint:#141B25; --border:#22406A;
+}
+
+/* ---------- the Animave AI trial chat (public/try/, home/try.css) ----------
+   The layout of the Kiro web app in Animave's own colours: the Study Lab dark theme (warm near-black, cream text) with the
+   NeoTechCo orange as the AI accent, as Animave and AI Assist use it. Only the .kc scope uses these. Text contrast stays
+   above 4.5:1 (muted #A39B8F on #151413 is 6.9:1, faint #8E8678 is 5.2:1, the orange #E27852 is 5.6:1). */
+.kc{
+  color-scheme: dark;
+  --kc-bg:#151413; --kc-bar:#100F0E; --kc-raise:#1F1D1B; --kc-raise-2:#2A2826; --kc-pop:#1F1D1B;
+  --kc-line:#2F2C29; --kc-line-2:#3A3733; --kc-ink:#F4EFE6; --kc-ink-2:#E3DCCD; --kc-muted:#A39B8F; --kc-faint:#8E8678;
+  --kc-user:#2A2826; --kc-acc:#E27852; --kc-acc-2:#EC8A66; --kc-send:#E27852; --kc-send-hover:#EC8A66; --kc-on-send:#141312;
+  --kc-send-off:#3A2A22; --kc-on-send-off:#B8957F; --kc-code-ink:#F2A584; --kc-code-bg:#33271F; --kc-pre:#0F0E0D;
+  --kc-bad:#F08C8C; --kc-ok:#52B788; --kc-shadow:rgba(0,0,0,.5);
+}
+/* the admin's Animave (#/animave, animave.css): in the light theme the site's own cream palette (its message card is AI Assist's,
+   the same colours); in the dark theme the public trial's dark palette with the orange accent. The site tokens are redefined
+   inside .an only, so everything in Animave follows. */
+.an{ --an-bar:var(--surface); --an-code-ink:var(--accent-text); --an-pre:var(--code-bg); }
+[data-theme="dark"] .an{
+  color-scheme: dark; --paper:#1F1D1B; --line-strong:#3A3733;
+  --bg:#151413; --surface:#1F1D1B; --surface-tint:#2A2826; --ink:#F4EFE6; --ink-2:#E3DCCD; --ink-muted:#A39B8F; --ink-4:#968E80;
+  --border:#3A3733; --border-soft:#2F2C29; --line:#2F2C29; --highlight:#33271F; --card-sunk:#151413;
+  --accent:#E27852; --accent-hover:#EC8A66; --accent-fill:#E27852; --accent-fill-hover:#EC8A66; --on-accent:#141312; --accent-text:#E27852; --accent-tint:#33271F;
+  --code-bg:#0F0E0D; --code-fg:#E3DCCD; --rose:#E07A7A; --green:#52B788;
+  --shadow-color:rgba(0,0,0,.5); --shadow-pop:0 18px 48px rgba(0,0,0,.5); --shadow-card:0 1px 2px rgba(0,0,0,.4);
+  --an-bar:#100F0E; --an-code-ink:#F2A584; --an-pre:#0F0E0D;
+}
+
+/* ---------- touch: no browser tap flash ----------
+   Android Chrome paints a blue box over anything you tap (buttons, tabs, the role picker, links). Turn it off everywhere;
+   our own pressed and hover fills (and the focus outline for keyboards) show what was tapped instead. */
+html { -webkit-tap-highlight-color: transparent; }
+*, *::before, *::after { -webkit-tap-highlight-color: transparent; }
