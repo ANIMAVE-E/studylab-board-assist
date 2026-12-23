@@ -5878,17 +5878,26 @@
     };
     var req, lm = localMeta();
     if (lm) {
-      var effort = (body.pick && body.pick.effort) || "low";
-      var msgs = [{ role: "system", content: "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. For a greeting or simple chat, reply in prose only, no draw block." }]
-        .concat((body.history || []).slice(-8).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
+      var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || "low";
+      var sys = body.textOnly
+        ? "You are AI Assist. Reply in short prose only. Never output a [[draw]] block, diagram, Check question or lesson unless the user explicitly asked for a quiz/critique in this turn."
+        : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. For a greeting or simple chat, reply in prose only, no draw block.";
+      var msgs = [{ role: "system", content: sys }]
+        .concat(body.smallChat ? [] : (body.history || []).slice(-8).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
         .concat([{ role: "user", content: String(body.question || "").slice(0, 6000) }]);
       req = fetch(META_API_BASE + "/chat/completions", { method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + lm.key },
-        body: JSON.stringify({ model: lm.model, messages: msgs, reasoning_effort: ["low","medium","high","max"].indexOf(effort) >= 0 ? effort : "low", max_completion_tokens: 2500 }),
+        body: JSON.stringify({ model: lm.model, messages: msgs, reasoning_effort: ["low","medium","high","max"].indexOf(effort) >= 0 ? effort : "low", max_completion_tokens: body.smallChat ? 300 : 2500 }),
         signal: ctrl ? ctrl.signal : undefined })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
           var t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-          if (r.ok && t) { onText(String(t)); return { _status: 200, text: String(t) }; }
+          if (r.ok && t) {
+            t = String(t);
+            if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
+            if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
+              "Hi! What would you like to learn today?";
+            onText(t); return { _status: 200, text: t };
+          }
           return { _status: r.status || 502, error: "model_failed", reason: (j && j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 200) : "Meta API request failed. Check the saved key and model." };
         }); });
     } else if (window.SL && SL.agent && SL.agent.json) {
@@ -6321,7 +6330,7 @@
       failAsk(ctx.live, j || { _status: 502, error: "incomplete-provider-response" }, "", ctx);
       return;
     }
-    if (!ctx.textOnly && j.boardDecision && agentCore() && agentCore().runBoardTeacher) {
+    if (!ctx.textOnly && !ctx.smallChat && j.boardDecision && agentCore() && agentCore().runBoardTeacher) {
       runTeacherDecision(j, ctx); return;
     }
     if (ctx.entryBody && ctx.entryBody.teacherLoop && !String(text).trim()) {
@@ -6370,7 +6379,9 @@
     }
     var got = compileBlocks(text, ctx);
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
-    if (ctx.textOnly) { // critique/quiz/feedback: words only, board untouched
+    if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
+      "Hi! What would you like to learn today?";
+    if (ctx.textOnly || ctx.smallChat) { // greeting/critique/quiz: words only, board untouched, no verifier
       if (ctx.checkGrade) { finishCheckGrade(ctx, prose || stripMarkers(text), false); return; }
       if (ctx.proposeMemory) ctx.proposeMemory(); // accepted text turn
       S.busy = false; stepEnd(false);
@@ -6469,10 +6480,11 @@
     // No usable drawing. One repair round (same qid, assist_data) when a
     // drawing was expected: teach/deep mode, a [[draw]] that did not parse,
     // or a teach/draw question. Quiz/small follow-ups may answer in text.
-    var wantDraw = typeof ctx.chapter === "number" || ctx.continuation || ctx.checkGrade ||
+    var wantDraw = !ctx.smallChat && !ctx.textOnly &&
+      (typeof ctx.chapter === "number" || ctx.continuation || ctx.checkGrade ||
       (S.mode !== "quiz" &&
       (got.ex.blocks.length > 0 || S.deep || S.mode === "teach" ||
-       /\b(teach|draw|diagram|explain|show me|walk me through)\b/i.test(ctx.q)));
+       /\b(teach|draw|diagram|explain|show me|walk me through)\b/i.test(ctx.q))));
     if (wantDraw && !ctx.repaired) {
       var why = got.ex.blocks.length
         ? "draw parse error: " + (got.errors.join("; ") || "no elements parsed") +
@@ -6572,6 +6584,12 @@
       });
     void label;
   }
+  // Bare greetings/small chat are chat only: never a drawing, Check,
+  // grade, repair or verifier turn, whatever mode/model is selected.
+  function isSmallChat(q) {
+    return /^(?:hi+|hello+|hey+|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
+      .test(String(q || "").trim());
+  }
   function ask(q, instruction, opts) {
     opts = opts || {};
     if (!boardOwnerCurrent() || !String(q || "").trim()) return false;
@@ -6581,6 +6599,11 @@
     if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
     if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
     if (S.busy) return false;
+    if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
+        !opts.quiz && !opts.critique && isSmallChat(q)) {
+      opts = Object.assign({}, opts, { smallChat: true, textOnly: true, notCheckAnswer: true });
+      instruction = "Greeting/small chat only. Reply briefly in prose. No drawing, no diagram, no Check question, no lesson.";
+    }
     if (!opts.noUser && entryKind === "resume" && S.teacherSession && ["paused", "stopped"].indexOf(S.teacherSession.phase) >= 0) { pushMsg("u", q); resumeAgenda(); return true; }
     if (!opts.noUser && S.teacherSession && S.teacherSession.phase === "stopped" && ["resume", "new-topic"].indexOf(entryKind) < 0) {
       S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle" });
@@ -6857,13 +6880,13 @@
       while (history.length && history[history.length - 1].role !== "user") history.pop();
     }
     var body = { mode: "assist", surface: "board", route: "#/board", stream: true,
-      qid: qid, pick: pick, textOnly: !!opts.textOnly, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
+      qid: qid, pick: pick, textOnly: !!opts.textOnly, smallChat: !!opts.smallChat, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
       question: q + (instruction ? "\n[" + instruction + "]" : "") +
-        (q.length < 40 && !opts.quiz && !opts.critique
+        (q.length < 40 && !opts.quiz && !opts.critique && !opts.smallChat
           ? "\n[Short request: infer the goal from the board state, pending question" +
             (S.turnState && S.turnState.goal ? " (" + S.turnState.goal + ")" : "") +
             " and history; select the teaching approach and actions that serve the learner.]" : "") +
-        (S.deep && typeof opts.chapter !== "number" ? "\n[Deep mode: explain thoroughly at the learner's preferred pace; questions are optional.]" : ""),
+        (S.deep && !opts.smallChat && typeof opts.chapter !== "number" ? "\n[Deep mode: explain thoroughly at the learner's preferred pace; questions are optional.]" : ""),
       history: history, depth: depth, memory: memoryLines(q), prefs: boardPrefs(depth),
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
       boardState: obsA || boardStateText(),
@@ -6898,7 +6921,7 @@
       finishAsk(j, { seq: seq, mine: mine, chatGen: askChatGen, chatId: askChatId,
         qid: qid, q: q, displayQ: shownQ, live: live, entryBody: body,
         history: history, repaired: false, slash: slash, depth: depth,
-        textOnly: !!opts.textOnly, annotate: !!opts.annotate, citePs: opts.citePs || null,
+        textOnly: !!opts.textOnly, smallChat: !!opts.smallChat, annotate: !!opts.annotate, citePs: opts.citePs || null,
         chapter: typeof opts.chapter === "number" ? opts.chapter : undefined,
         retryAttempt: opts.retryAttempt || 0,
         quiz: !!opts.quiz, critique: !!opts.critique, agendaBody: sentAgenda,
