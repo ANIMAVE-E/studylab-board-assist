@@ -4585,6 +4585,52 @@
     if (existing) body.id = providerId;
     return body;
   }
+
+  var META_LOCAL_KEY = "studylab:meta-local-v1";
+  function localMeta() { try { var v = JSON.parse(localStorage.getItem(META_LOCAL_KEY) || "null"); return v && v.key && v.model ? v : null; } catch (e) { return null; } }
+  function openMetaLocalDialog() {
+    var mine = S; if (!mine || mine.busy || mine.metaProviderDialog) return;
+    var cur = localMeta(), trigger = mine.el.querySelector(".bd-modelbtn");
+    mine.modelpop = false; paintModel();
+    var dlg = document.createElement("dialog");
+    dlg.className = "bd-meta-provider"; dlg.setAttribute("aria-labelledby", "bdMetaLocalTitle");
+    var models = ["muse-ember-1.0", "muse-spark-1.3", "muse-wonder-1.0"];
+    if (cur && models.indexOf(cur.model) < 0) models.unshift(cur.model);
+    dlg.innerHTML = '<header class="bd-meta-provider__header"><div class="bd-meta-provider__title">' + metaModelMark() + '<h2 id="bdMetaLocalTitle">Add Meta API key</h2></div>' +
+      '<button type="button" class="bd-meta-close" data-meta-close aria-label="Close Meta connection" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
+      '<p id="bdMetaLocalHint">Saved only in this browser. Used directly for Assist when no backend is connected. Never sent to Study Lab servers.</p></header>' +
+      '<div class="bd-meta-provider__body">' +
+      '<label class="bd-meta-field">API key<input data-meta-key type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="500" placeholder="' + (cur ? "Saved — paste to replace" : "Paste your API key") + '"></label>' +
+      '<label class="bd-meta-field">Model<select data-meta-model-select>' + models.map(function (m) { return '<option value="' + E(m) + '"' + (cur && cur.model === m ? " selected" : "") + '>' + E(m) + '</option>'; }).join("") + '</select></label>' +
+      '<label class="bd-meta-field">Optional manual model ID<input data-meta-model maxlength="100" spellcheck="false" placeholder="Overrides the model above"></label></div>' +
+      '<footer class="bd-meta-provider__footer"><p data-meta-status data-state="neutral" role="status" aria-live="polite">' + (cur ? "A key is saved in this browser for " + E(cur.model) + "." : "Paste your Meta API key.") + '</p>' +
+      '<div class="bd-meta-provider__actions">' + (cur ? '<button type="button" class="bd-btn" data-meta-clear>Clear saved key</button>' : "") +
+      '<button type="button" class="bd-btn" data-meta-cancel>Cancel</button><button type="button" class="bd-btn bd-btn--main" data-meta-save>Save in this browser</button></div></footer>';
+    dlg.setAttribute("aria-describedby", "bdMetaLocalHint");
+    var key = dlg.querySelector("[data-meta-key]"), sel = dlg.querySelector("[data-meta-model-select]"),
+      manual = dlg.querySelector("[data-meta-model]"), status = dlg.querySelector("[data-meta-status]"), closed = false;
+    function dispose() { if (closed) return; closed = true; key.value = "";
+      if (mine.metaProviderDialog === dispose) mine.metaProviderDialog = null;
+      if (dlg.open) dlg.close(); dlg.remove(); if (S === mine && trigger) trigger.focus(); }
+    mine.metaProviderDialog = dispose;
+    dlg.addEventListener("cancel", function (ev) { ev.preventDefault(); dispose(); });
+    dlg.addEventListener("close", dispose);
+    dlg.querySelector("[data-meta-close]").addEventListener("click", dispose);
+    dlg.querySelector("[data-meta-cancel]").addEventListener("click", dispose);
+    var clearBtn = dlg.querySelector("[data-meta-clear]");
+    if (clearBtn) clearBtn.addEventListener("click", function () {
+      try { localStorage.removeItem(META_LOCAL_KEY); } catch (e) {}
+      dispose(); paintModel(); setStatus("Meta API key cleared from this browser."); });
+    dlg.querySelector("[data-meta-save]").addEventListener("click", function () {
+      var value = key.value.trim() || (cur && cur.key) || "", model = manual.value.trim() || sel.value;
+      if (!/^[^\s]{8,500}$/.test(value)) { status.textContent = "Enter a valid API key."; status.setAttribute("data-state", "error"); return; }
+      if (!validMetaModel(model)) { status.textContent = "Enter a valid model ID."; status.setAttribute("data-state", "error"); return; }
+      try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify({ key: value, model: model })); }
+      catch (e) { status.textContent = "This browser could not save the key."; status.setAttribute("data-state", "error"); return; }
+      dispose(); paintModel(); setStatus("Meta API key saved in this browser. Assist will use " + model + "."); });
+    mine.el.appendChild(dlg);
+    try { dlg.showModal(); key.focus(); } catch (e) { dispose(); setStatus("This browser could not open the API key form."); }
+  }
   function openMetaProviderDialog() {
     var owner = metaProviderOwner(), mine = S;
     if (!owner || !mine || mine.busy || mine.metaProviderDialog) return;
@@ -4756,6 +4802,7 @@
       }
     }
     var name = pick && (pick.model || pick.provider) ? "Model unavailable" : "Auto";
+    if (name === "Auto" && localMeta() && !(info && info.choices && (info.choices.models || []).length)) name = localMeta().model;
     if (pick && pick.provider && info) { var pv = (info.providers || []).filter(function (x) { return x.id === pick.provider; })[0]; name = pv && pv.available ? (pv.label || pv.id) : "Model unavailable"; }
     else if (pick && pick.model && info) { var m = (info.choices.models || []).filter(function (x) { return x.id === pick.model; })[0]; name = m ? (m.name || m.id) : "Model unavailable"; }
     btn.querySelector(".bd-model-name").textContent = name;
@@ -4787,7 +4834,8 @@
       .map(function (r) { var on = r.prov ? !!(pick && pick.provider === r.prov) : !(pick && pick.provider) && ((pick && pick.model) || "") === r.id;
         return '<button type="button" role="option" aria-selected="' + on + '"' + (r.dis ? " disabled" : "") + ' class="bd-modelopt' + (on ? " is-on" : "") + '" ' + (r.prov ? 'data-bd-provider="' + E(r.prov) + '"' : 'data-bd-model="' + E(r.id) + '"') + '><b>' + E(r.name) + "</b><small>" + E(r.sub) + "</small></button>"; }).join("") +
       (models.length || provs.length ? "" : '<p class="bd-modelpop__none">No other models assigned by the admin.</p>') +
-      (metaProviderOwner() ? '<button type="button" class="bd-modelopt bd-meta-add" data-bd-meta-provider' + (S.busy ? " disabled" : "") + '><b>Add Meta API key</b><small>Connect or manage models</small></button>' : "");
+      '<button type="button" class="bd-modelopt bd-meta-add" data-bd-meta-local' + (S.busy ? " disabled" : "") + '><b>' + (localMeta() ? "Meta API key saved" : "Add Meta API key") + '</b><small>' + (localMeta() ? E(localMeta().model) + " · saved in this browser" : "Paste a key, saved only in this browser") + '</small></button>' +
+      (metaProviderOwner() ? '<button type="button" class="bd-modelopt bd-meta-add" data-bd-meta-provider' + (S.busy ? " disabled" : "") + '><b>Connect Meta on server</b><small>Admin registry models</small></button>' : "");
   }
   function errorText(j) { // plain words for every failure shape; never a raw code
     if (!j) return "AI Assist could not answer just now. Check your connection, then Retry.";
@@ -5828,8 +5876,22 @@
         paintMsgs();
       }
     };
-    var req;
-    if (window.SL && SL.agent && SL.agent.json) {
+    var req, lm = localMeta();
+    if (lm) {
+      var effort = (body.pick && body.pick.effort) || "low";
+      var msgs = [{ role: "system", content: "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. For a greeting or simple chat, reply in prose only, no draw block." }]
+        .concat((body.history || []).slice(-8).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
+        .concat([{ role: "user", content: String(body.question || "").slice(0, 6000) }]);
+      req = fetch(META_API_BASE + "/chat/completions", { method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + lm.key },
+        body: JSON.stringify({ model: lm.model, messages: msgs, reasoning_effort: ["low","medium","high","max"].indexOf(effort) >= 0 ? effort : "low", max_completion_tokens: 2500 }),
+        signal: ctrl ? ctrl.signal : undefined })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+          var t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+          if (r.ok && t) { onText(String(t)); return { _status: 200, text: String(t) }; }
+          return { _status: r.status || 502, error: "model_failed", reason: (j && j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 200) : "Meta API request failed. Check the saved key and model." };
+        }); });
+    } else if (window.SL && SL.agent && SL.agent.json) {
       req = SL.agent.json(body, ctrl ? ctrl.signal : undefined, onHeaders, onText, onProgress);
     } else {
       req = fetch("/api/tutor", { method: "POST", credentials: "same-origin",
@@ -7346,6 +7408,8 @@
       if (pace) { var v=+pace.getAttribute("data-bd-pace");if([4400,2600,1500].includes(v)){S.pace=v;save();}paintPanel();setPacePop(false,true);return; }
       if (e.target.closest(".sidebar")) { var libGen = captureGen();
         setTimeout(function () { if (genCurrent(libGen)) syncLibrary(); }, 700); } // manual library edits persist
+      var metaLocal = e.target.closest("[data-bd-meta-local]");
+      if (metaLocal && !metaLocal.disabled) { openMetaLocalDialog(); return; }
       var meta = e.target.closest("[data-bd-meta-provider]");
       if (meta && !meta.disabled) { openMetaProviderDialog(); return; }
       var eo = e.target.closest("[data-bd-effort-value]");
