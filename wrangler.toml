@@ -1,7 +1,15 @@
-# Cloudflare Pages: this repo is a static site (root index.html) plus Pages
-# Functions in functions/. There is NO build step.
-# Dashboard build settings must match: Build command = (empty),
-# Build output directory = /  (the repo root).
+# Cloudflare Workers (Workers Builds) — NOT Pages.
+# Dashboard build settings: Build command = (empty),
+# Deploy command = npx wrangler deploy, Root directory = (empty).
+# The board is served as Workers Static Assets from the repo root;
+# worker.js handles POST /api/meta (Meta proxy, META_API_KEY secret)
+# and passes everything else to the assets. .assetsignore keeps
+# server/docs code out of the public asset upload.
+# GitHub Pages is unaffected: it serves index.html directly.
 name = "studylab-board-assist"
-pages_build_output_dir = "."
+main = "worker.js"
 compatibility_date = "2025-01-01"
+
+[assets]
+directory = "."
+binding = "ASSETS"

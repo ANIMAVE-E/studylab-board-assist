@@ -1,0 +1,23 @@
+# Keep non-public code/docs out of the Workers Static Assets upload.
+# The board only needs: index.html, favicon.svg, public/**, preview/**
+.git
+.git/**
+.github
+.github/**
+.wrangler
+.wrangler/**
+functions
+functions/**
+lib
+lib/**
+brain
+brain/**
+tutor-server
+tutor-server/**
+scripts
+scripts/**
+worker.js
+wrangler.toml
+.assetsignore
+ARCHITECTURE.md
+*.md
