@@ -434,6 +434,14 @@ body:has(.bd) .as-fab { display: none; }
 .bd-pane__storage p { margin: 0 0 8px; font-size: 0.82rem; line-height: 1.45; }
 .bd-pane__storage-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .bd-pane__storage-acts .bd-chip { min-height: 40px; }
+.bd-meta-settings { display: flex; flex-direction: column; gap: 8px; }
+.bd-meta-settings label { display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.78rem; font-weight: 600; color: var(--ink); }
+.bd-meta-settings input[type="number"] { min-height: 40px; padding: 6px 10px;
+  border: 1px solid var(--border-soft); border-radius: var(--r-ctl);
+  background: var(--surface, transparent); color: var(--ink); font: inherit; }
+.bd-meta-settings__row { flex-direction: row !important; align-items: center; gap: 8px !important; min-height: 40px; }
+.bd-meta-settings__row input { width: 20px; height: 20px; accent-color: var(--accent); }
 .bd-pane__i { display: flex; align-items: stretch; gap: 2px; min-height: 56px; border-radius: var(--r-ctl); }
 .bd-pane__i:hover, .bd-pane__i.is-on { background: var(--hover); }
 .bd-pane__i.is-on { box-shadow: inset 3px 0 0 var(--accent); }

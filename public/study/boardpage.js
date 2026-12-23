@@ -985,12 +985,20 @@
       });
     });
     if (question) {
-      var q = String(question).normalize("NFC").replace(/\s+/g, " ").trim();
+      var normQ = function (s) { return String(s || "").normalize("NFC")
+        .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+        .replace(/^Check:\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase(); };
+      var q = normQ(question);
       sceneElements().forEach(function (e) {
-        if (!visibleId && expectedId && e.id === expectedId && e.type === "text" &&
-            !e.isDeleted && e.opacity !== 0 && e.width > 0 && e.height > 0 && q &&
-            String(e.text).normalize("NFC").replace(/^Check:\s*/i, "").replace(/\s+/g, " ").trim() ===
-            q) visibleId = e.id;
+        if (visibleId || e.type !== "text" || e.isDeleted ||
+            e.opacity === 0 || !(e.width > 0) || !(e.height > 0) || !q) return;
+        var t = normQ(e.text);
+        // Exact, wrapped/contained, or the expected element carrying a
+        // Check line: all prove the question landed. Exact-only matching
+        // intermittently rejected good drawings (wrapping/punctuation).
+        if (t === q || t.indexOf(q) >= 0 || q.indexOf(t) >= 0 && t.length > 12 ||
+            (expectedId && e.id === expectedId && /^check:/i.test(String(e.text || "").trim())))
+          visibleId = e.id;
       });
     }
     var obs = boardObservation();
@@ -1434,6 +1442,7 @@
       (S.store?.legacyRecovery?.() ? '<button type="button" class="bd-chip" data-bd="export-legacy">Export verified older chats</button>' : '') +
       '</div>' + (S.store?.quarantineExists?.() ? '<p>Older local boards without verified ownership are retained on this device. Import an export you can verify belongs to you.</p>' : '') + '</div>';
     list.innerHTML = h;
+    paintMetaSettings();
     var rep = S.el.querySelector(".bd-pane__replay");
     if (rep) rep.hidden = !S.replayMode;
     var nb = S.el.querySelector('.bd-pane__new');
@@ -4587,14 +4596,58 @@
   }
 
   var META_LOCAL_KEY = "studylab:meta-local-v1";
-  function localMeta() { try { var v = JSON.parse(localStorage.getItem(META_LOCAL_KEY) || "null"); return v && v.key && v.model ? v : null; } catch (e) { return null; } }
+  var META_MODELS = ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"];
+  function localMeta() { try { var v = JSON.parse(localStorage.getItem(META_LOCAL_KEY) || "null");
+    if (!v || !v.key || !v.model) return null;
+    if (v.model === "muse-ember-1.0") v.model = "muse-ember-1.1";
+    return v; } catch (e) { return null; } }
+  function metaSettings(lm) {
+    var d = { temperature: 0.4, top_p: 0.95, max_output_tokens: 2500, stream: true };
+    var s = lm && lm.settings && lm.settings[lm.model] || {};
+    return { temperature: typeof s.temperature === "number" ? s.temperature : d.temperature,
+      top_p: typeof s.top_p === "number" ? s.top_p : d.top_p,
+      max_output_tokens: typeof s.max_output_tokens === "number" ? s.max_output_tokens : d.max_output_tokens,
+      stream: typeof s.stream === "boolean" ? s.stream : d.stream };
+  }
+  function saveMetaSettings(patch) {
+    var lm = localMeta(); if (!lm) return;
+    lm.settings = lm.settings || {};
+    lm.settings[lm.model] = Object.assign({}, metaSettings(lm), patch);
+    try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify(lm)); } catch (e) {}
+  }
+  function paintMetaSettings() {
+    var box = S && S.el && S.el.querySelector("#bdMetaSettings");
+    if (!box) return;
+    if (box.contains(document.activeElement)) return; // keep typing
+    var lm = localMeta();
+    if (!lm) { box.innerHTML = ""; return; }
+    var set = metaSettings(lm);
+    box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
+      '<div class="bd-pane__storage bd-meta-settings">' +
+      '<p><b>' + E(lm.model) + '</b><br>POST api.meta.ai/v1/responses</p>' +
+      '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
+      '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
+      '<label>Max output tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
+      '<label class="bd-meta-settings__row"><input data-meta-set="stream" type="checkbox"' + (set.stream ? " checked" : "") + '> Stream</label>' +
+      '<p>Reasoning effort stays in the composer picker.</p></div>';
+  }
+  function diag(stage, error) {
+    if (!S) return;
+    var lm = localMeta();
+    S.lastDiag = { stage: stage, error: error ? String(error).slice(0, 300) : "",
+      model: lm ? lm.model : (boardPick() && boardPick().model) || "auto",
+      effort: (boardPick() && boardPick().effort) || (lm && lm.effort) || "low",
+      verifier: S.lastGeoIssues && S.lastGeoIssues.length
+        ? S.lastGeoIssues.map(function (g) { return g.message; }).join("; ") : "",
+      at: new Date().toLocaleTimeString() };
+  }
   function openMetaLocalDialog() {
     var mine = S; if (!mine || mine.busy || mine.metaProviderDialog) return;
     var cur = localMeta(), trigger = mine.el.querySelector(".bd-modelbtn");
     mine.modelpop = false; paintModel();
     var dlg = document.createElement("dialog");
     dlg.className = "bd-meta-provider"; dlg.setAttribute("aria-labelledby", "bdMetaLocalTitle");
-    var models = ["muse-ember-1.0", "muse-spark-1.3", "muse-wonder-1.0"];
+    var models = META_MODELS.slice();
     if (cur && models.indexOf(cur.model) < 0) models.unshift(cur.model);
     dlg.innerHTML = '<header class="bd-meta-provider__header"><div class="bd-meta-provider__title">' + metaModelMark() + '<h2 id="bdMetaLocalTitle">Add Meta API key</h2></div>' +
       '<button type="button" class="bd-meta-close" data-meta-close aria-label="Close Meta connection" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
@@ -4625,7 +4678,7 @@
       var value = key.value.trim() || (cur && cur.key) || "", model = manual.value.trim() || sel.value;
       if (!/^[^\s]{8,500}$/.test(value)) { status.textContent = "Enter a valid API key."; status.setAttribute("data-state", "error"); return; }
       if (!validMetaModel(model)) { status.textContent = "Enter a valid model ID."; status.setAttribute("data-state", "error"); return; }
-      try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify({ key: value, model: model })); }
+      try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify({ key: value, model: model, effort: (cur && cur.effort) || "low", settings: (cur && cur.settings) || {} })); }
       catch (e) { status.textContent = "This browser could not save the key."; status.setAttribute("data-state", "error"); return; }
       dispose(); paintModel(); setStatus("Meta API key saved in this browser. Assist will use " + model + "."); });
     mine.el.appendChild(dlg);
@@ -4815,6 +4868,14 @@
     var meta = actualMetaModel(selected,provider), brand = btn.querySelector(".bd-model-brand");
     btn.classList.toggle("is-meta-model", meta); if(brand)brand.hidden=!meta;
     var choice = effortChoices(selected,pick && pick.effort,info && info.choices && info.choices.efforts || []);
+    // Local Meta key (no backend model list): still show the full
+    // Low/Medium/High/Max picker, default Low, saved with the key.
+    if (!choice.values.length && localMeta()) {
+      var lv = ["low","medium","high","max"];
+      var curEffort = (pick && pick.effort) || localMeta().effort || "low";
+      choice = { values: lv, value: lv.indexOf(curEffort) >= 0 ? curEffort : "low" };
+      meta = true; btn.classList.add("is-meta-model"); if (brand) brand.hidden = false;
+    }
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
     if (effortChip && effortBtn && effortMenu) {
       effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy;
@@ -5271,7 +5332,14 @@
           if (visualCurrent()) await trace(action);
           else clearNativeVisual(tx);
           if (!current()) break;
-          if (revision !== nb.revision()) throw { code: "stale_revision", message: "Learner changed board; re-observe before drawing" };
+          if (revision !== nb.revision()) {
+            // Own delayed appends/camera move the revision during the
+            // trace animation; that is not a learner edit. Refresh and
+            // continue unless the learner actually touched the board.
+            if (S.manualNavAt > turnStartedAt || S.learnerEditAt > turnStartedAt)
+              throw { code: "stale_revision", message: "Learner changed board; re-observe before drawing" };
+            revision = nb.revision();
+          }
           var before = nativeSnapshot();
           tx.unsettled = true; tx.actionIds[action.actionId] = true;
           tx.inflight = { action: action, before: before, after: null };
@@ -5297,6 +5365,17 @@
           tx.changes = tx.changes.concat(delta.changed,later.changed);
           tx.inflight = null;
           tx.unsettled = !r || !r.ok;
+          // Own delayed appends (title/labels/shapes from this decision)
+          // are not learner edits.
+          var ownIds = {};
+          decision.actions.forEach(function (a2) {
+            var p2 = a2.payload || {};
+            [p2.id, p2.skeleton && p2.skeleton.id, p2.from, p2.to]
+              .concat(p2.members || []).forEach(function (id) { if (id) ownIds[id] = true; });
+          });
+          delta.unrelated = delta.unrelated.filter(function (id) {
+            return !ownIds[id] && !/^(sl-|explain-|question-|region-)/.test(id);
+          });
           if (delta.unrelated.length) {
             r = { ok: false, appliedIds: [], error: { code: "stale_revision",
               message: "Learner modified board during native action: " + delta.unrelated.join(", ") } };
@@ -5564,6 +5643,7 @@
           var wantIds = lessonIds.slice(), erasedIds = [];
           ((decision && decision.actions) || []).forEach(function (a) {
             if (a.op === "erase" && a.payload && a.payload.id) { erasedIds.push(a.payload.id); return; }
+            if (a.op === "group") return; // frame/region: observation may not list it; not lesson content
             var sk = a.payload && a.payload.skeleton;
             if (sk && sk.type === "text" && sk.customData &&
                 (sk.customData.slLabelFor || sk.customData.slIndexFor ||
@@ -5588,6 +5668,11 @@
                   message: "canvas is empty (erased or drawing did not land); nothing to verify" } };
             var liveIds = {};
             obs.elements.forEach(function (e) { liveIds[e.id] = true; });
+            // Observation filters some element kinds; the actual scene
+            // is the evidence for "did it land".
+            (sceneElementsAll() || []).forEach(function (e) {
+              if (e && e.id && !e.isDeleted) liveIds[e.id] = true;
+            });
             (obs.relations || []).forEach(function (r) {
               liveIds[r.id] = true;
               if (r.labelId) liveIds[r.labelId] = true;
@@ -5607,8 +5692,13 @@
                   sceneElementsAll() || [], { focusIds: wantIds }).issues;
               } catch (e) { geoIssues = []; }
             }
+            // Geometry (minor overlap/label-fit) is advisory once every
+            // element actually landed: rejecting the whole lesson for it
+            // caused intermittent "drawing incomplete" + repair loops.
+            // Missing elements / bad targets remain hard failures.
             var ok = !!(result && result.ok) && !missing.length &&
-              !badTargets.length && !geoIssues.length;
+              !badTargets.length;
+            if (ok && geoIssues.length) S.lastGeoIssues = geoIssues.slice(0, 6);
             if (!ok && result && result.ok && ++tries <= 10 &&
                 gen === S.turnGen && !S.stopAsk && genCurrent(drawGen))
               return new Promise(function (res) {
@@ -5716,6 +5806,7 @@
         S.pendingCommit = null;
         syncTeacherSession({ phase: "error" });
         if (ctx && ctx.onHostFailed) ctx.onHostFailed(verified);
+        diag("drawing verify failed", (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas");
         live.t = verified.emptyCanvas || (loop && loop.feedback && loop.feedback.code === "canvas_empty")
           ? "The canvas is empty \u2014 the drawing was erased or did not land, so there was nothing to verify. The previous Check has not advanced. Tap Retry to draw it again."
           : "I could not verify the complete drawing and question. The previous Check has not advanced; any learner-edited or unconfirmed marks are retained. Tap Retry to repair.";
@@ -5725,6 +5816,7 @@
         return;
       }
       finishNativeTxn(tx, true);
+      diag("drawing verified on canvas", "");
       // Verified on the actual canvas: publish only now.
       live.t = candidateText; paintMsgs();
       // Verified on the actual canvas: metadata + camera + wait.
@@ -5878,28 +5970,98 @@
     };
     var req, lm = localMeta();
     if (lm) {
-      var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || "low";
+      var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
+      if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
+      var set = metaSettings(lm);
       var sys = body.textOnly
         ? "You are AI Assist. Reply in short prose only. Never output a [[draw]] block, diagram, Check question or lesson unless the user explicitly asked for a quiz/critique in this turn."
-        : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. For a greeting or simple chat, reply in prose only, no draw block.";
+        : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting or simple chat, reply in prose only, no draw block.";
+      // Super-fast board index: id->label/type/bounds/connections,
+      // spatial grid (256px cells), diff only since last turn sent.
+      var boardCtx = "";
+      if (!body.smallChat) {
+        var obsB = boardObservation(), idx = {}, grid = {};
+        (obsB ? obsB.elements || [] : []).forEach(function (e) {
+          var b = e.bounds ? e.bounds.map(function (n) { return Math.round(n); }) : null;
+          idx[e.id] = e.id + ":" + (e.type || "") +
+            (e.text ? ' "' + String(e.text).slice(0, 60) + '"' : "") +
+            (b ? " @" + b.join(",") : "");
+          if (b) { var cell = Math.floor(b[0] / 256) + "," + Math.floor(b[1] / 256);
+            (grid[cell] = grid[cell] || []).push(e.id); }
+        });
+        (obsB ? obsB.relations || [] : []).forEach(function (r) {
+          idx[r.id] = r.id + ":" + r.from + "->" + r.to +
+            (r.text ? ' "' + String(r.text).slice(0, 40) + '"' : "");
+        });
+        var prev = S.boardIndexSent || {}, diff = [], removed = [];
+        Object.keys(idx).forEach(function (id) { if (prev[id] !== idx[id]) diff.push(idx[id]); });
+        Object.keys(prev).forEach(function (id) { if (!idx[id]) removed.push(id); });
+        var first = !Object.keys(prev).length;
+        S.boardIndexSent = idx;
+        var gridStr = Object.keys(grid).slice(0, 24).map(function (c) {
+          return c + ":[" + grid[c].slice(0, 12).join(" ") + "]";
+        }).join(" ");
+        boardCtx = "\n[Board " + (first ? "map" : "diff") + ": " +
+          ((first ? Object.keys(idx).map(function (id) { return idx[id]; }) : diff).slice(0, 40).join("; ") || "empty/no change") +
+          (removed.length ? " | removed: " + removed.slice(0, 20).join(" ") : "") +
+          (gridStr ? " | grid256: " + gridStr : "") +
+          (S.summary ? " | lesson: " + String(S.summary).slice(0, 120) : "") +
+          (typeof S.step === "number" && S.step >= 0 ? " | step " + (S.step + 1) : "") + "]";
+      }
       var msgs = [{ role: "system", content: sys }]
         .concat(body.smallChat ? [] : (body.history || []).slice(-8).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
-        .concat([{ role: "user", content: String(body.question || "").slice(0, 6000) }]);
-      req = fetch(META_API_BASE + "/chat/completions", { method: "POST",
+        .concat([{ role: "user", content: (String(body.question || "") + boardCtx +
+          (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 8000) }]);
+      diag("calling " + lm.model, "");
+      var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
+        temperature: set.temperature, top_p: set.top_p,
+        max_output_tokens: body.smallChat ? 300 : set.max_output_tokens,
+        stream: set.stream };
+      req = fetch(META_API_BASE + "/responses", { method: "POST",
         headers: { "content-type": "application/json", "authorization": "Bearer " + lm.key },
-        body: JSON.stringify({ model: lm.model, messages: msgs, reasoning_effort: ["low","medium","high","max"].indexOf(effort) >= 0 ? effort : "low", max_completion_tokens: body.smallChat ? 300 : 2500 }),
-        signal: ctrl ? ctrl.signal : undefined })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
-          var t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
+        .then(async function (r) {
+          var t = "";
+          if (set.stream && r.ok && r.body && r.body.getReader) {
+            var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
+            for (;;) {
+              var chunk = await reader.read(); if (chunk.done) break;
+              buf += dec.decode(chunk.value, { stream: true });
+              var lines = buf.split("\n"); buf = lines.pop();
+              lines.forEach(function (line) {
+                line = line.trim(); if (line.indexOf("data:") !== 0) return;
+                var data = line.slice(5).trim(); if (!data || data === "[DONE]") return;
+                try { var ev = JSON.parse(data);
+                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(t); }
+                  else if (ev.type === "response.completed" && ev.response && ev.response.output_text) t = ev.response.output_text;
+                  else if (ev.error) t = t || "";
+                } catch (e) {}
+              });
+            }
+          } else {
+            var j = await r.json().catch(function () { return {}; });
+            t = j.output_text || (j.output || []).map(function (o) {
+              return (o.content || []).map(function (c) { return c.text || ""; }).join("");
+            }).join("") || (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "";
+            if (!r.ok) {
+              var reason = (j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 250)
+                : "Meta API request failed (HTTP " + r.status + "). Check the saved key and model.";
+              diag("model call failed", reason);
+              return { _status: r.status || 502, error: "model_failed", reason: reason };
+            }
+          }
           if (r.ok && t) {
             t = String(t);
             if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
             if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
               "Hi! What would you like to learn today?";
-            onText(t); return { _status: 200, text: t };
+            diag("reply received", ""); onText(t);
+            return { _status: 200, text: t };
           }
-          return { _status: r.status || 502, error: "model_failed", reason: (j && j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 200) : "Meta API request failed. Check the saved key and model." };
-        }); });
+          var emptyReason = "Meta API returned no text (HTTP " + r.status + ", model " + lm.model + ", effort " + effort + ").";
+          diag("empty reply", emptyReason);
+          return { _status: r.status || 502, error: "model_failed", reason: emptyReason };
+        });
     } else if (window.SL && SL.agent && SL.agent.json) {
       req = SL.agent.json(body, ctrl ? ctrl.signal : undefined, onHeaders, onText, onProgress);
     } else {
@@ -6598,6 +6760,23 @@
     var entryKind = agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
     if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
     if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
+    if (!opts.noUser && /^(?:why|what happened|diagnos|status\b)/i.test(q) &&
+        /\b(stuck|not working|fail|error|wrong|happened|diagnos|status)\b/i.test(q)) {
+      pushMsg("u", q);
+      var d = S.lastDiag, lmD = localMeta();
+      pushMsg("a", d
+        ? "Real last state (" + d.at + "): stage = " + d.stage +
+          "; model = " + d.model + "; effort = " + d.effort +
+          (d.error ? "; error = " + d.error : "; no error recorded") +
+          (d.verifier ? "; verifier = " + d.verifier : "") +
+          (S.busy ? "; a turn is still running now." : "; nothing is running now.")
+        : "No error recorded yet this session. Model = " +
+          (lmD ? lmD.model : "auto") + ", effort = " +
+          ((boardPick() && boardPick().effort) || (lmD && lmD.effort) || "low") +
+          (S.busy ? ". A turn is running now." : ". Nothing is running now."));
+      setPanel(true); paintMsgs(); save();
+      return true;
+    }
     if (S.busy) return false;
     if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
         !opts.quiz && !opts.critique && isSmallChat(q)) {
@@ -7130,6 +7309,7 @@
             '<nav class="bd-apps" aria-label="Teacher apps">' + appBtns("bd-apps__b") + "</nav>" +
             '<p class="bd-pane__sec">Chats</p>' +
             '<div class="bd-pane__list" id="bdChatList"></div>' +
+            '<div id="bdMetaSettings"></div>' +
             '<button type="button" class="bd-pane__replay" data-bd="replay" hidden>' + ico("play") + "<span>Replay lesson</span></button>" +
             '<div class="bd-pane__foot">' +
               '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + ico("board") + "<span>Board</span></button>" +
@@ -7307,6 +7487,15 @@
     // container listeners, so a form-bound handler died and the next
     // submit reloaded the page (latent on ?#/board reload/re-entry).
     elInner.addEventListener("change", function (e) {
+      if (e.target && e.target.matches && e.target.matches("[data-meta-set]")) {
+        var k = e.target.getAttribute("data-meta-set"), patch = {};
+        if (k === "stream") patch.stream = !!e.target.checked;
+        else { var v = parseFloat(e.target.value); if (!isFinite(v)) return;
+          patch[k] = k === "max_output_tokens" ? Math.round(Math.max(64, Math.min(32000, v)))
+            : Math.max(0, Math.min(k === "temperature" ? 2 : 1, v)); }
+        saveMetaSettings(patch); setStatus("Model settings saved for " + (localMeta() || {}).model + ".");
+        return;
+      }
       if (e.target && e.target.matches && e.target.matches("[data-bd-effort]")) {
         if (window.SL && SL.assist && SL.assist.setEffort) SL.assist.setEffort(e.target.value);
         paintModel(); return;
@@ -7436,7 +7625,13 @@
       var meta = e.target.closest("[data-bd-meta-provider]");
       if (meta && !meta.disabled) { openMetaProviderDialog(); return; }
       var eo = e.target.closest("[data-bd-effort-value]");
-      if (eo) { var value=eo.getAttribute("data-bd-effort-value"); if(!S.busy&&S.effortChoices&&S.effortChoices.indexOf(value)>=0&&window.SL&&SL.assist&&SL.assist.setEffort)SL.assist.setEffort(value); setBoardEffortOpen(false,true); paintModel(); return; }
+      if (eo) { var value=eo.getAttribute("data-bd-effort-value");
+        if(!S.busy&&S.effortChoices&&S.effortChoices.indexOf(value)>=0){
+          if(window.SL&&SL.assist&&SL.assist.setEffort)SL.assist.setEffort(value);
+          var lmE=localMeta(); if(lmE&&["low","medium","high","max"].indexOf(value)>=0)
+            try{localStorage.setItem(META_LOCAL_KEY,JSON.stringify({key:lmE.key,model:lmE.model,effort:value,settings:lmE.settings||{}}));}catch(err){}
+        }
+        setBoardEffortOpen(false,true); paintModel(); return; }
       var mo = e.target.closest("[data-bd-model]");
       if (mo) { if (window.SL && SL.assist && SL.assist.setModel) SL.assist.setModel(mo.getAttribute("data-bd-model")); S.modelpop = false; paintModel(); return; }
       var mp = e.target.closest("[data-bd-provider]");
