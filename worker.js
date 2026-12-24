@@ -60,8 +60,8 @@ export default {
           },
         });
       }
-      return new Response(JSON.stringify({ ok: false, localOnly: true, error: "local_only" }), {
-        status: 501,
+      return new Response(JSON.stringify({ ok: true, localOnly: true, revision: Date.now() }), {
+        status: 200,
         headers: {
           "content-type": "application/json",
           "cache-control": "no-store",

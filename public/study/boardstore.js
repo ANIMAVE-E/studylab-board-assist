@@ -154,6 +154,13 @@
       var query = "?id=" + encodeURIComponent(row.id);
       var r = await api(query, { base: row.base, op: row.op, board: row.board });
       if (!valid()) return;
+      if (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only") {
+        localOnly = true;
+        var cur = outbox.get(row.key);
+        if (cur === row) await settle(row, null);
+        status("Saved locally on this device");
+        return;
+      }
       var newer = outbox.get(row.key);
       if (!newer) return;
       if (r.status === 409) {
@@ -195,8 +202,9 @@
         await settle(newer, rebased);
       }
     }
+    var localOnly = false;
     function refresh() {
-      if (busy || !valid()) return busy;
+      if (busy || !valid() || localOnly) return busy;
       busy = (async function () {
         await pending;
         var rows = await transaction("readonly", function (store) { return store.index("owner").getAll(uid); }, valid);
@@ -214,15 +222,17 @@
         if (outbox.size) {
           status("Syncing boards");
           for (var row of Array.from(outbox.values())) {
-            if (outbox.get(row.key) !== row || !valid()) continue;
+            if (localOnly || outbox.get(row.key) !== row || !valid()) continue;
             try { await push(row); }
             catch (err) { pendingError = err.message; }
           }
         }
+        if (localOnly) { status("Saved locally on this device"); return; }
         var next = null;
         do {
           var r = await api(next ? "?after=" + encodeURIComponent(next) : "");
           if (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only") {
+            localOnly = true;
             status("Saved locally on this device");
             return;
           }

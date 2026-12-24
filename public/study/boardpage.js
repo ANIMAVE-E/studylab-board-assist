@@ -5724,9 +5724,17 @@
       if (!loop || !loop.ok || !verified.ok) {
         finishNativeTxn(tx, false);
         S.pendingCommit = null;
+        var verifyCode = (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas";
+        diag("drawing verify failed", verifyCode);
+        if (ctx && ctx.metaDirect && String(candidateText || "").trim()) {
+          syncTeacherSession({ phase: S.teacherSession && S.teacherSession.pendingCheck ? "waiting_answer" : "idle" });
+          live.t = String(candidateText).trim() + "\n\n(Note: I couldn't place the extra sketch cleanly on the board this turn.)";
+          live.retry = false; paintMsgs(); saveNow(); paintPlayer();
+          setStatus("Answered in chat — sketch skipped.");
+          return;
+        }
         syncTeacherSession({ phase: "error" });
         if (ctx && ctx.onHostFailed) ctx.onHostFailed(verified);
-        diag("drawing verify failed", (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas");
         live.t = verified.emptyCanvas || (loop && loop.feedback && loop.feedback.code === "canvas_empty")
           ? "The canvas is empty \u2014 the drawing was erased or did not land, so there was nothing to verify. The previous Check has not advanced. Tap Retry to draw it again."
           : "I could not verify the complete drawing and question. The previous Check has not advanced; any learner-edited or unconfirmed marks are retained. Tap Retry to repair.";

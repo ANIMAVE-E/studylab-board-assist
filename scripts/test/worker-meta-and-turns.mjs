@@ -44,8 +44,9 @@ assert.equal(res.headers.get('x-assist-boards-mode'), 'local-only')
 assert.deepEqual((await res.json()).boards, [])
 
 res = await worker.fetch(new Request('https://example.test/api/assist-boards', { method: 'PUT', body: '{}' }), envWithKey)
-assert.equal(res.status, 501)
+assert.equal(res.status, 200)
 assert.equal(res.headers.get('x-assist-boards-mode'), 'local-only')
+assert.equal((await res.json()).localOnly, true)
 
 // 4. Static asset passthrough
 res = await worker.fetch(new Request('https://example.test/public/study/'), envNoKey)
