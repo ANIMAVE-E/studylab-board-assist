@@ -525,7 +525,32 @@
       cur = { narration: cleanNarration(narration), stmts: [] };
       out.steps.push(cur); return cur;
     }
-    String(src == null ? "" : src).split("\n").forEach(function (rawLine, ln) {
+    // Join multi-line labels: models (Qwen) emit
+    //   sticky note[Line one
+    //   - bullet two]
+    // One statement per line is the contract, but a label spanning lines
+    // must not become unparsed fragments. Accumulate while brackets are
+    // unbalanced on a node-like opening line.
+    var logicalLines = [], pendingLine = null;
+    String(src == null ? "" : src).split("\n").forEach(function (raw) {
+      if (pendingLine != null) {
+        pendingLine += " " + raw.trim().replace(/^[\u2022-]\s*/, "");
+        var depth = 0;
+        for (var ci = 0; ci < pendingLine.length; ci++) {
+          if (pendingLine[ci] === "[") depth++;
+          else if (pendingLine[ci] === "]") depth--;
+        }
+        if (depth <= 0) { logicalLines.push(pendingLine); pendingLine = null; }
+        return;
+      }
+      var opens = (raw.match(/\[/g) || []).length, closes = (raw.match(/\]/g) || []).length;
+      if (opens > closes && /^\s*(?:sticky|text|image|frame|sketch|freedraw)?\s*[A-Za-z][\w-]*\s*\[/.test(raw)) {
+        pendingLine = raw.trim(); return;
+      }
+      logicalLines.push(raw);
+    });
+    if (pendingLine != null) logicalLines.push(pendingLine);
+    logicalLines.forEach(function (rawLine, ln) {
       var line = rawLine.replace(/^\s*[-*]\s+/, "").trim(); // tolerate markdown bullets
       if (!line || line.indexOf("//") === 0) return;
       var m;
@@ -2166,9 +2191,45 @@
     var prose = src.replace(/\[\[\s*draw\s*\]\]([\s\S]*?)\[\[\s*\/draw\s*\]\]/gi, function (_m, body) {
       blocks.push(body.trim()); return "\n";
     });
-    prose = prose.replace(/```\s*(?:draw|dsl|board)\s*\n([\s\S]*?)(?:```|$)/gi, function (_m, body) {
-      if (body.trim()) blocks.push(body.trim()); return "\n";
+    // Fenced drift: Qwen emits ```excalidraw with DSL inside (observed
+    // live 2026-12-24: firmware explanation landed in chat, no board
+    // action). Accept excalidraw-family fences, and any other fence whose
+    // body is plainly DSL statements (never code/JSON: those stay prose).
+    var dslLine = function (line) {
+      var t = line.trim();
+      return /^(?:title|layout|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|group|front|back)\b[^\n]*[:\[\{]/.test(t) ||
+        /^[A-Za-z][\w-]*\s*(?:\(\(|\[|\{|\()/.test(t) ||
+        /^(?:arrow|line)\s+[A-Za-z][\w-]*\s*(?:->|--|to)\s*[A-Za-z]/.test(t) ||
+        /^[A-Za-z][\w-]*\s*(?:->|~>|-.->|==>|<->|--)\s*[A-Za-z]/.test(t);
+    };
+    var looksDsl = function (body) {
+      var b = String(body || "").trim();
+      if (!b || /^[\{\[]/.test(b)) return false; // raw JSON is not DSL
+      if (/\b(?:function|const|let|var|return|import|class)\b|=>/.test(b)) return false;
+      var lines = b.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+      var hits = lines.filter(dslLine).length;
+      return hits >= 2 || (hits >= 1 && lines.length <= 2);
+    };
+    prose = prose.replace(/```\s*([A-Za-z][\w-]*)?\s*\n([\s\S]*?)(?:```|$)/gi, function (m, lang, body) {
+      var known = /^(?:draw|dsl|board|excalidraw|excalidraw-dsl|board-dsl|draw-dsl)$/i.test(lang || "");
+      if (body.trim() && (known || looksDsl(body))) { blocks.push(body.trim()); return "\n"; }
+      return m;
     });
+    // Bare DSL with no markers/fence at all: salvage a run of >=2 DSL
+    // statement lines so it draws instead of leaking into chat.
+    if (!blocks.length) {
+      var kept = [], run = [], flush = function () {
+        if (run.length >= 2) blocks.push(run.join("\n"));
+        else kept = kept.concat(run);
+        run = [];
+      };
+      prose.split("\n").forEach(function (line) {
+        if (dslLine(line)) run.push(line.trim());
+        else { flush(); kept.push(line); }
+      });
+      flush();
+      if (blocks.length) prose = kept.join("\n");
+    }
     var open = /\[\[\s*draw\s*\]\]|<\s*(?:draw|lesson)\s*>/i.exec(prose);
     if (open) {
       pending = true;
