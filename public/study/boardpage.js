@@ -5498,70 +5498,116 @@
           (boardState?"\n[Current board full state (native data):\n"+boardState+"]":"")+
           (body.data&&body.data.text?"\n"+String(body.data.text).slice(0,1400):"")}]);
       diag("calling " + lm.model, "");
-      blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,previousHostResult:body.history?.[body.history.length-1]?.boardFeedback||null,maxOutputTokens:set.max_output_tokens,stream:set.stream});
+      // Reasoning counts against max_output_tokens: floor the budget by
+      // effort so max effort cannot spend the whole 2500 default thinking
+      // and return HTTP 200 with no text (live 2026-12-24, Ember 1.1 max).
+      var budget=window.SLMetaPlayground.outputBudget(effort,set.max_output_tokens);
+      if(budget!==set.max_output_tokens)blog("model-settings",
+        "max_output_tokens raised "+set.max_output_tokens+" -> "+budget+" for effort "+effort+" (reasoning budget floor)");
+      blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,previousHostResult:body.history?.[body.history.length-1]?.boardFeedback||null,maxOutputTokens:budget,stream:set.stream});
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
-        max_output_tokens: set.max_output_tokens,
+        max_output_tokens: budget,
         stream: set.stream };
       var advanced=window.SLMetaPlayground.extras(payload,set,!!body.boardMode);
       advanced.notes.forEach(function(note){blog("model-settings",note);});
-      req = fetch("/api/meta", { method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
-        .then(async function (r) {
-          var collector=window.SLMetaPlayground.collector(),t="",j=null;
-          var contentType=r.headers&&r.headers.get?r.headers.get("content-type")||"":"",
-            streamed=set.stream&&r.ok&&r.body&&r.body.getReader&&!/\bapplication\/(?:[\w.+-]*\+)?json\b/i.test(contentType);
-          if (streamed) {
-            var reader=r.body.getReader(),dec=new TextDecoder(),buf="",dataLines=[];
-            function dispatchEvent(){
-              var dat=dataLines.join("\n").trim();dataLines=[];if(!dat||dat==="[DONE]")return;
-              try{var ev=JSON.parse(dat);collector.event(ev);
-                if(ev.type==="response.output_text.delta")onText(collector.result().text);
-                else if(ev.type==="response.in_progress")onProgress({stage:"thinking"});
-              }catch(e){collector.malformed();}
+      function metaAttempt(attemptPayload){
+        return fetch("/api/meta", { method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(attemptPayload), signal: ctrl ? ctrl.signal : undefined })
+          .then(async function (r) {
+            var collector=window.SLMetaPlayground.collector(),t="",j=null;
+            var contentType=r.headers&&r.headers.get?r.headers.get("content-type")||"":"",
+              streamed=set.stream&&r.ok&&r.body&&r.body.getReader&&!/\bapplication\/(?:[\w.+-]*\+)?json\b/i.test(contentType);
+            if (streamed) {
+              var reader=r.body.getReader(),dec=new TextDecoder(),buf="",dataLines=[];
+              function dispatchEvent(){
+                var dat=dataLines.join("\n").trim();dataLines=[];if(!dat||dat==="[DONE]")return;
+                try{var ev=JSON.parse(dat);collector.event(ev);
+                  if(ev.type==="response.output_text.delta")onText(collector.result().text);
+                  else if(ev.type==="response.in_progress"||ev.type==="response.reasoning_summary_text.delta"||ev.type==="response.reasoning_text.delta")onProgress({stage:"thinking"});
+                }catch(e){collector.malformed();}
+              }
+              function lineIn(line){
+                line=line.replace(/\r$/,"");if(!line){dispatchEvent();return;}
+                if(line.indexOf("data:")===0)dataLines.push(line.slice(5).replace(/^ /,""));
+              }
+              for(;;){var chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});var lines=buf.split("\n");buf=lines.pop();lines.forEach(lineIn);}
+              buf+=dec.decode();if(buf)buf.split("\n").forEach(lineIn);dispatchEvent();
+            } else {
+              j=await r.json().catch(function(){return {};});collector.response(j);
+              if(!r.ok){
+                var reason=j.error==="meta_key_not_configured"||r.status===501?"Meta API key not configured.":
+                  (j.error&&(j.error.message||j.error))?blogRedact(String(j.error.message||j.error),250):"Meta API request failed (HTTP "+r.status+").";
+                diag("model call failed",reason);
+                return {final:{_status:r.status||502,error:"model_failed",reason:reason}};
+              }
             }
-            function lineIn(line){
-              line=line.replace(/\r$/,"");if(!line){dispatchEvent();return;}
-              if(line.indexOf("data:")===0)dataLines.push(line.slice(5).replace(/^ /,""));
+            var result=collector.finish(!!streamed);t=result.text||"";
+            if(r.ok&&!String(t).trim()&&!result.calls.length)
+              return {empty:true,status:r.status,result:result};
+            if(result.failed||body.boardMode&&window.SLBoardDSL.extract(t).pending)
+              return {final:{_status:502,error:"incomplete-provider-response",
+                reason:"Model response did not finish"+(result.incompleteReason?" ("+result.incompleteReason+")":"")+"; no board action executed."}};
+            if(result.searches||result.citations.length)blogDetail("tool-result",{surface:"provider",op:"web_search",calls:result.searches,citations:result.citations.length,elapsedMs:Date.now()-started});
+            if(result.calls.length){
+              result.calls.forEach(function(c){
+                blogDetail("tool-call",{surface:"provider",name:c.name,argumentShape:c.argumentShape,status:"requested",providerElapsedMs:Date.now()-started});
+                blogDetail("tool-result",{surface:"provider",name:c.name,status:"not_executed",ok:false,reason:"No local function attached",executionMs:null});
+              });
+              t+=(t?"\n\n":"")+result.calls.map(function(c){return "Tool call requested: "+c.name+" (arguments omitted; no local function attached, not executed).";}).join("\n");
             }
-            for(;;){var chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});var lines=buf.split("\n");buf=lines.pop();lines.forEach(lineIn);}
-            buf+=dec.decode();if(buf)buf.split("\n").forEach(lineIn);dispatchEvent();
-          } else {
-            j=await r.json().catch(function(){return {};});collector.response(j);
-            if(!r.ok){
-              var reason=j.error==="meta_key_not_configured"||r.status===501?"Meta API key not configured.":
-                (j.error&&(j.error.message||j.error))?blogRedact(String(j.error.message||j.error),250):"Meta API request failed (HTTP "+r.status+").";
-              diag("model call failed",reason);return {_status:r.status||502,error:"model_failed",reason:reason};
+            if(result.citations.length&&t){
+              var fresh=result.citations.filter(function(c){return t.indexOf(c.url)<0;});
+              if(fresh.length)t+="\n\nSources:\n"+fresh.map(function(c,i){return (i+1)+". ["+c.title+"]("+c.url+")";}).join("\n");
             }
-          }
-          var result=collector.finish(!!streamed);t=result.text;
-          if(result.failed||body.boardMode&&window.SLBoardDSL.extract(t).pending)
-            return {_status:502,error:"incomplete-provider-response",reason:"Model response did not finish; no board action executed."};
-          if(result.searches||result.citations.length)blogDetail("tool-result",{surface:"provider",op:"web_search",calls:result.searches,citations:result.citations.length,elapsedMs:Date.now()-started});
-          if(result.calls.length){
-            result.calls.forEach(function(c){
-              blogDetail("tool-call",{surface:"provider",name:c.name,argumentShape:c.argumentShape,status:"requested",providerElapsedMs:Date.now()-started});
-              blogDetail("tool-result",{surface:"provider",name:c.name,status:"not_executed",ok:false,reason:"No local function attached",executionMs:null});
-            });
-            t+=(t?"\n\n":"")+result.calls.map(function(c){return "Tool call requested: "+c.name+" (arguments omitted; no local function attached, not executed).";}).join("\n");
-          }
-          if(result.citations.length&&t){
-            var fresh=result.citations.filter(function(c){return t.indexOf(c.url)<0;});
-            if(fresh.length)t+="\n\nSources:\n"+fresh.map(function(c,i){return (i+1)+". ["+c.title+"]("+c.url+")";}).join("\n");
-          }
-          if (r.ok && t) {
-            t = String(t);
-            if (body.textOnly && !body.boardMode) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
-            if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
-              "Hi! What would you like to learn today?";
-            diag("reply received", ""); onText(t);
-            return { _status: 200, text: t };
-          }
-          var emptyReason = "Meta API returned no text (HTTP " + r.status + ", model " + lm.model + ", effort " + effort + ").";
-          diag("empty reply", emptyReason);
-          return { _status: r.status || 502, error: "model_failed", reason: emptyReason };
-        });
+            if (r.ok && t) {
+              t = String(t);
+              if (body.textOnly && !body.boardMode) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
+              if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
+                "Hi! What would you like to learn today?";
+              diag("reply received", ""); onText(t);
+              return {final:{ _status: 200, text: t }};
+            }
+            return {empty:true,status:r.status,result:result};
+          });
+      }
+      req = (async function(){
+        var attempt=await metaAttempt(payload),tries=1;
+        if(!attempt.empty)return attempt.final;
+        // Empty HTTP 200: reasoning ate the budget or the model returned a
+        // reasoning-only/incomplete payload. Retry once at the same effort
+        // with a larger budget, then once at one effort level lower. Never
+        // loop; HTTP errors, aborts and timeouts do not reach here.
+        var bigger=Math.min(32000,Math.max(16000,payload.max_output_tokens*2));
+        if(bigger>payload.max_output_tokens){
+          tries++;
+          blog("model-retry","empty reply (status "+(attempt.result.status||attempt.status)+
+            (attempt.result.incompleteReason?", "+attempt.result.incompleteReason:"")+
+            "); retrying same effort "+effort+" with max_output_tokens "+bigger);
+          setStatus("AI Assist got an empty reply — retrying with a larger token budget…");
+          attempt=await metaAttempt(Object.assign({},payload,{max_output_tokens:bigger}));
+          if(!attempt.empty)return attempt.final;
+        }
+        var lower={max:"high",high:"medium",medium:"low"}[effort];
+        if(lower){
+          tries++;
+          blog("model-retry","still empty; retrying once at effort "+lower+" (was "+effort+")");
+          setStatus("AI Assist got an empty reply — retrying at "+lower+" effort…");
+          attempt=await metaAttempt(Object.assign({},payload,
+            {reasoning:{effort:lower},max_output_tokens:bigger}));
+          if(!attempt.empty)return attempt.final;
+        }
+        var res=attempt.result||{};
+        var emptyReason="Meta API returned no text after "+tries+" attempt(s) (HTTP "+attempt.status+
+          ", model "+lm.model+", effort "+effort+
+          (res.status?", response "+res.status:"")+
+          (res.incompleteReason?", "+res.incompleteReason:"")+
+          (res.usage&&res.usage.reasoning_tokens!=null?", reasoning tokens "+res.usage.reasoning_tokens:"")+
+          "). Tap Retry, or lower the reasoning effort / raise Max tokens in Model settings.";
+        diag("empty reply",emptyReason);
+        return {_status:attempt.status||502,error:"model_failed",reason:emptyReason};
+      })();
     } else if (window.SL && SL.agent && SL.agent.json) {
       req = SL.agent.json(body, ctrl ? ctrl.signal : undefined, onHeaders, onText, onProgress);
     } else {

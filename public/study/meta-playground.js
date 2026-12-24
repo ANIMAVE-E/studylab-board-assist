@@ -10,6 +10,15 @@ function settings(raw){
     examples:(Array.isArray(raw.examples)?raw.examples:[]).slice(0,8).map(e=>({role:["user","assistant","system","developer"].includes(e?.role)?e.role:"user",content:String(e?.content||"").slice(0,2000)})),
     tools:(Array.isArray(raw.tools)?raw.tools:[]).slice(0,8).map(t=>({name:String(t?.name||"").slice(0,64),description:String(t?.description||"").slice(0,500),parameters:String(t?.parameters||"").slice(0,4000)}))};
 }
+// Reasoning tokens count against max_output_tokens. At high/max effort the
+// 2500 default can be spent entirely on reasoning, returning HTTP 200 with
+// no message text (live 2026-12-24, muse-ember-1.1 effort max). Floor the
+// budget by effort; a larger user setting always wins.
+function outputBudget(effort,setTokens){
+  const floor={low:0,medium:4000,high:8000,max:16000}[effort]||0;
+  const n=typeof setTokens==="number"&&Number.isFinite(setTokens)?setTokens:2500;
+  return Math.max(64,Math.min(32000,Math.max(Math.round(n),floor)));
+}
 function extras(payload,set,boardMode){
   const tools=[],notes=[];
   if(set.web_search)tools.push({type:"web_search"});
@@ -48,8 +57,26 @@ function safeCitation(a){
     return {url,title};}catch{return null;}
 }
 function collector(){
-  let ids=new Set(),calls=[],searches=0,citations=[],failed=false,completed=false,text="";
+  let ids=new Set(),calls=[],searches=0,citations=[],failed=false,completed=false,text="",
+      status="",incompleteReason="",refusal="",usage=null;
   function cite(a){const x=safeCitation(a);if(x&&!citations.some(v=>v.url===x.url))citations.push(x);}
+  function partText(c){
+    if(!c)return "";
+    if(typeof c==="string")return c;
+    if(c.type==="refusal"&&typeof c.refusal==="string"){refusal+=c.refusal;return "";}
+    if(typeof c.text==="string")return c.text;
+    if(typeof c.output_text==="string")return c.output_text;
+    return "";
+  }
+  function itemsText(items){
+    if(!Array.isArray(items))return "";
+    let t="";
+    for(const o of items){if(!o||o.type==="reasoning")continue;
+      if(typeof o.text==="string"&&o.type!=="function_call")t+=o.text;
+      for(const c of (Array.isArray(o.content)?o.content:[]))t+=partText(c);
+    }
+    return t;
+  }
   function output(items,final){
     if(!Array.isArray(items))return;
     if(final&&items.length){ids.clear();calls=[];searches=0;}
@@ -59,31 +86,64 @@ function collector(){
       for(const c of o.content||[])for(const a of c.annotations||[])cite(a);
     }
   }
+  function noteResponse(r){
+    if(!r||typeof r!=="object")return;
+    if(typeof r.status==="string")status=r.status;
+    const reason=r.incomplete_details?.reason||r.error?.code||r.error?.type||"";
+    if(reason)incompleteReason=String(reason).slice(0,80);
+    if(r.usage&&typeof r.usage==="object")usage={
+      output_tokens:r.usage.output_tokens??null,
+      reasoning_tokens:r.usage.output_tokens_details?.reasoning_tokens??r.usage.reasoning_tokens??null};
+  }
   function event(ev){
     if(!ev)return;
-    if(ev.type==="response.output_text.delta"&&typeof ev.delta==="string")text+=ev.delta;
-    else if(ev.type==="response.output_text.annotation.added")cite(ev.annotation);
-    else if(ev.type==="response.output_item.done")output([ev.item],false);
-    else if(ev.type==="response.completed"){
-      if(ev.response&&typeof ev.response==="object"&&!Array.isArray(ev.response)){completed=true;response(ev.response);}
-      else failed=true;
+    if(ev.type==="response.output_text.delta"){
+      if(typeof ev.delta==="string")text+=ev.delta;
+      else if(ev.delta&&typeof ev.delta.text==="string")text+=ev.delta.text;
     }
-    if(ev.error||["response.failed","response.incomplete","response.cancelled","error"].includes(ev.type))failed=true;
+    else if(ev.type==="response.output_text.done"&&typeof ev.text==="string"&&ev.text.length>text.length)text=ev.text;
+    else if(ev.type==="response.content_part.done"){const t=partText(ev.part);if(t&&!text.includes(t))text+=t;}
+    else if(ev.type==="response.refusal.delta"&&typeof ev.delta==="string")refusal+=ev.delta;
+    else if(ev.type==="response.refusal.done"&&typeof ev.refusal==="string")refusal=ev.refusal;
+    else if(ev.type==="response.output_item.done"){
+      output([ev.item],false);
+      const t=itemsText([ev.item]);if(t&&!text)text=t;
+    }
+    else if(["response.completed","response.incomplete","response.failed"].includes(ev.type)){
+      if(ev.response&&typeof ev.response==="object"&&!Array.isArray(ev.response)){
+        if(ev.type==="response.completed")completed=true;
+        response(ev.response);
+      }else if(ev.type==="response.completed")failed=true;
+      if(ev.type!=="response.completed"){failed=true;if(!incompleteReason)incompleteReason=ev.type.replace("response.","");}
+    }
+    if(ev.error||["response.cancelled","error"].includes(ev.type)){failed=true;
+      if(!incompleteReason)incompleteReason=String(ev.error?.code||ev.type).slice(0,80);}
   }
   function response(r){
     if(!r)return;
+    noteResponse(r);
     if((r.status!=null&&r.status!=="completed")||r.incomplete_details||r.error||
       (Array.isArray(r.choices)&&r.choices.some(c=>c?.finish_reason&&["length","content_filter"].includes(c.finish_reason))))failed=true;
-    if(typeof r.output_text==="string"&&r.output_text.length)text=r.output_text;
-    else if(Array.isArray(r.output)){const t=r.output.flatMap(o=>o?.content||[]).map(c=>c?.text||"").join("");if(t)text=t;}
-    else if(r.choices?.[0]?.message?.content)text=String(r.choices[0].message.content);
+    if(Array.isArray(r.choices)&&r.choices.some(c=>c?.finish_reason==="length")&&!incompleteReason)incompleteReason="max_output_tokens";
+    let t="";
+    if(typeof r.output_text==="string"&&r.output_text.length)t=r.output_text;
+    if(!t)t=itemsText(r.output);
+    if(!t&&r.choices?.[0]?.message){
+      const m=r.choices[0].message;
+      t=typeof m.content==="string"?m.content:(Array.isArray(m.content)?m.content.map(partText).join(""):"");
+      if(!t&&typeof m.refusal==="string")refusal+=m.refusal;
+    }
+    // Streamed deltas win over an empty terminal payload; a fuller final
+    // text wins over partial deltas.
+    if(t&&(t.length>=text.length||!text))text=t;
     output(r.output,true);
   }
   // An SSE response is complete only after its terminal response.completed event.
   // A closed connection (even after a syntactically complete draw block) is not that event.
-  function finish(streamed){if(streamed&&!completed)failed=true;return result();}
-  function result(){return {text,failed,completed,calls,searches,citations};}
+  function finish(streamed){if(streamed&&!completed&&!failed)failed=true;return result();}
+  function result(){return {text:text||refusal,failed,completed,calls,searches,citations,
+    status,incompleteReason,refusal:!!refusal&&!text,usage};}
   return {event,response,finish,result,malformed:()=>{failed=true;}};
 }
-const api={settings,extras,collector,shape,safeCitation};if(typeof module!=="undefined"&&module.exports)module.exports=api;root.SLMetaPlayground=api;
+const api={settings,extras,collector,shape,safeCitation,outputBudget};if(typeof module!=="undefined"&&module.exports)module.exports=api;root.SLMetaPlayground=api;
 })(typeof window!=="undefined"?window:globalThis);

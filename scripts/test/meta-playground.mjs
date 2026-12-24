@@ -15,3 +15,22 @@ const r=c.result();assert.equal(r.calls.length,1);assert.equal(r.searches,1);ass
 const i=M.collector();i.event({type:'response.incomplete'});assert(i.result().failed);
 const html=fs.readFileSync(new URL('../../public/study/index.html',import.meta.url),'utf8');assert(html.includes('board-awareness.js'));assert(html.includes('meta-playground.js'));
 console.log('PASS default request unchanged, advanced settings, Board On native DSL compatibility, safe provider citations, deduped and redacted tool requests, explicit incomplete failure');
+// Empty-text fix: effort budget floor + all response text shapes.
+assert.equal(M.outputBudget('max',2500),16000);
+assert.equal(M.outputBudget('max',64),16000);
+assert.equal(M.outputBudget('high',2500),8000);
+assert.equal(M.outputBudget('medium',2500),4000);
+assert.equal(M.outputBudget('low',2500),2500);
+assert.equal(M.outputBudget('max',20000),20000);
+const empty=M.collector();
+empty.response({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+  output:[{type:'reasoning',summary:[]}],output_text:'',
+  usage:{output_tokens:2500,output_tokens_details:{reasoning_tokens:2500}}});
+assert.equal(empty.result().text,'');assert.equal(empty.result().failed,true);
+assert.equal(empty.result().incompleteReason,'max_output_tokens');
+assert.equal(empty.result().usage.reasoning_tokens,2500);
+const parts=M.collector();
+parts.response({status:'completed',output_text:'',output:[
+  {type:'message',content:[{type:'output_text',text:'Hello '},{type:'text',text:'board'}]}]});
+assert.equal(parts.result().text,'Hello board');assert(!parts.result().failed);
+console.log('PASS effort budget floor, reasoning-only incomplete reason/usage, content-parts text');
