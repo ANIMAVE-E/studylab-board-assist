@@ -5342,9 +5342,12 @@
     // The phone composer covers the whole board. Reveal native actions
     // and let the compact answer bar take the next turn.
     if (S.panel && window.innerWidth < 900) setPanel(false);
-    var candidateQ = ctx && ctx.noPendingCommit ? "" : (extractCheck(candidateText) || "");
-    if (!candidateQ && !(ctx && (ctx.noPendingCommit || ctx.full))) {
-      // A teaching turn always ends with a question on the canvas.
+    if (S.questionsDeferred) {
+      candidateText = String(candidateText || "").replace(/(?:\r?\n)+\s*Check:[^\n]*(?:\r?\n|$)/gi, "\n").trim();
+    }
+    var candidateQ = (ctx && ctx.noPendingCommit) || S.questionsDeferred ? "" : (extractCheck(candidateText) || "");
+    if (!candidateQ && !S.questionsDeferred && ctx && typeof ctx.chapter === "number" && !(ctx.noPendingCommit || ctx.full)) {
+      // Only explicit chapter-agenda turns require a Check fallback.
       candidateQ = "Can you explain " +
         stripMarkers(first0Title(lessons) || "this") +
         " back in your own words?";
@@ -5916,7 +5919,8 @@
         ? "You are AI Assist. Reply in short prose only. Never output a [[draw]] block, diagram, Check question or lesson unless the user explicitly asked for a quiz/critique in this turn."
         : isGrading
           ? "You are AI Assist, a warm and accurate teacher on an Excalidraw whiteboard. Respond directly to the learner's reply to the pending Check question (" + String(body.checkGrade.question || "").slice(0, 220) + "). Give clear, encouraging feedback first. If the learner is asking a side question, greeting you, or wants a different topic, answer that helpfully instead of forcing a grade. Only add ONE [[draw]] block if a correction or new concept diagram helps (drawing is optional during feedback). At the very end append exactly one marker: [[grade]]{\"outcome\":\"correct|incorrect|partly_correct|uncertain\",\"evidence\":\"short reason\"}[[/grade]]. Use uncertain if the learner asked a side question or said hi instead of answering."
-          : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block when teaching a concept:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting, meta-question, or simple chat, reply in prose only, no draw block.";
+          : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block when teaching a concept:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting, meta-question, or simple chat, reply in prose only, no draw block." +
+            (body.questionsDeferred ? "\nIMPORTANT: The learner asked you to explain first WITHOUT asking questions yet. Do NOT write any Check: line, quiz question, or follow-up question." : "");
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
@@ -6032,6 +6036,7 @@
             if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
             if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
               "Hi! What would you like to learn today?";
+            else if (body.questionsDeferred) t = t.replace(/(?:\r?\n)+\s*Check:.*$/gim, "").trim();
             diag("reply received", ""); onText(t);
             return { _status: 200, text: t, grade: gradeObj, metaDirect: true };
           }
@@ -6658,7 +6663,8 @@
         ? "draw parse error: " + (got.errors.join("; ") || "no elements parsed") +
           "\n" + got.ex.blocks.join("\n").slice(0, 900)
         : "no [[draw]] block in the reply. The learner asked to be taught on the board; " +
-          "resend with one [[draw]] block (steps + narration) and a Check question.";
+          "resend with one [[draw]] block (steps + narration)" +
+          (S.questionsDeferred ? " without any Check question." : " and a Check question.");
       ctx.live.t = "Drawing and checking the canvas…"; // repair is silent
       paintMsgs(); setStatus("Drawing on the board\u2026");
       repairAsk(ctx, "draw repair", { tool: "draw", scope: "board",
@@ -6835,6 +6841,11 @@
     if (!opts.noUser && !opts.checkGrade && preference) {
       S.questionsDeferred = preference === "defer";
       opts.notCheckAnswer = true;
+      if (preference === "defer") {
+        S.turnState = null;
+        if (S.agenda) { clearCheckGate(S.agenda); clearConceptGate(S.agenda); S.agenda.checkQ = ""; }
+        syncTeacherSession({ pendingCheck: null, phase: "idle" });
+      }
     }
     if (S.questionsDeferred && !opts.fromAnswer) opts.notCheckAnswer = true;
     if (entryKind === "clarification" && /\b(?:text[ -]only|only text|no diagrams?|just (?:write|use) text)\b|सिर्फ टेक्स्ट/iu.test(q)) opts.textOnly = true;
@@ -7040,10 +7051,11 @@
     var turnKind = agentCore() && agentCore().classifyLearnerTurn
       ? agentCore().classifyLearnerTurn(shownQ, S.teacherSession) : "message";
     if (turnKind === "new-topic" && typeof opts.chapter !== "number" &&
-        !opts.notCheckAnswer && !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda)
-      syncTeacherSession({ topic: shownQ.replace(/^(?:please\s+)?(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to)\s+/i, "").slice(0, 90),
+        !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda) {
+      S.turnState = null;
+      syncTeacherSession({ topic: shownQ.replace(/^(?:(?:actually|please|just|clean|clear|reset|wipe|mmm+|uh+|um+)\s+(?:the\s+(?:board|bord|canvas)\s+and\s+)?)*(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to)\s+/i, "").slice(0, 90),
         phase: "running", pendingCheck: null, conceptIndex: 0, turnId: qid });
-    else
+    } else
       syncTeacherSession({ phase: "running", turnId: qid });
     if (!opts.noUser) pushMsg("u", shownQ);
     // N5: the panel state is the user's choice. Composer asks already
