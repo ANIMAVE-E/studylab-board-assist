@@ -168,6 +168,55 @@ function qwenJsonReply(data, fallbackModel) {
     text: parts.text, thinking: parts.thinking.slice(0, 4000),
     finish_reason: choice.finish_reason || "" };
 }
+
+// Live 2026-12-24: upstream 500s fast when the total prompt grows past
+// ~25-30k chars (board system ~7k + full board state + history).
+// Cap the Qwen prompt, shrinking board state first, then oldest
+// history, then system middle — question and draw format survive.
+const QWEN_MAX_PROMPT_CHARS = 22000;
+function shrinkQwenMessages(messages, cap) {
+  let msgs = messages.map((m) => ({ role: m.role, content: m.content }));
+  const total = () => msgs.reduce((n, m) => n + m.content.length, 0);
+  if (total() <= cap) return msgs;
+  // 1. Truncate the board-state block in the last user message.
+  for (let i = msgs.length - 1; i >= 0 && total() > cap; i--) {
+    const at = msgs[i].content.indexOf("[Current board");
+    if (at < 0) continue;
+    const head = msgs[i].content.slice(0, at);
+    const keep = Math.max(0, cap - (total() - msgs[i].content.length) - head.length - 80);
+    msgs[i] = { role: msgs[i].role, content: head +
+      msgs[i].content.slice(at, at + keep) +
+      "\n...[board state truncated to fit Qwen context]]" };
+  }
+  // 2. Drop oldest history (keep system + last message).
+  while (total() > cap && msgs.length > 2) {
+    const idx = msgs.findIndex((m, i) => i < msgs.length - 1 && m.role !== "system");
+    if (idx < 0) break;
+    msgs.splice(idx, 1);
+  }
+  // 3. Truncate remaining non-system, non-last messages.
+  for (let i = 0; i < msgs.length - 1 && total() > cap; i++) {
+    if (msgs[i].role === "system") continue;
+    msgs[i] = { role: msgs[i].role, content: msgs[i].content.slice(0, 400) };
+  }
+  // 4. System middle out (head holds chat/board + draw format).
+  for (let i = 0; i < msgs.length && total() > cap; i++) {
+    if (msgs[i].role !== "system") continue;
+    const over = total() - cap, c = msgs[i].content;
+    const keep = Math.max(2000, c.length - over - 60);
+    msgs[i] = { role: "system", content: c.slice(0, Math.floor(keep * 0.8)) +
+      "\n...[tool knowledge truncated to fit Qwen context]...\n" +
+      c.slice(c.length - Math.ceil(keep * 0.2)) };
+  }
+  // 5. Last message head (the question comes first).
+  if (total() > cap) {
+    const last = msgs[msgs.length - 1];
+    const keep = Math.max(500, last.content.length - (total() - cap));
+    msgs[msgs.length - 1] = { role: last.role,
+      content: last.content.slice(0, keep) + "\n...[truncated]" };
+  }
+  return msgs;
+}
 async function proxyQwen(request, env) {
   if (request.method === "GET") {
     // Health/config probe for the UI and setup checks. Never the key.
@@ -228,7 +277,7 @@ async function proxyQwen(request, env) {
   }
   const payload = {
     model: env.QWEN_MODEL || QWEN_DEFAULT_MODEL,
-    messages: withEffort,
+    messages: shrinkQwenMessages(withEffort, QWEN_MAX_PROMPT_CHARS),
     temperature: num(body.temperature, 0.4, 0, 2),
     top_p: num(body.top_p, 0.95, 0, 1),
     max_tokens: Math.min(Math.round(num(body.max_tokens, effort.maxTokens, 64, 8000)),
@@ -253,13 +302,29 @@ async function proxyQwen(request, env) {
   let upstream;
   try {
     upstream = await callUpstream(payload);
-    if (upstream.status === 400 || upstream.status === 500) {
-      // Some OpenAI-compatible servers reject unknown optional params
-      // (400, or a bare 500 from a custom Kaggle server). Retry once
-      // without reasoning_effort/chat_template_kwargs; the
-      // max_tokens budget + effort instruction above still apply.
+    if ([400, 429, 500, 502, 503].includes(upstream.status)) {
+      // Retry ladder (live 2026-12-24): optional params can 400/500,
+      // and oversized board context 500s fast upstream. Plain first,
+      // then a much smaller context, then minimal — each step only
+      // if the previous still failed. Effort budget/instruction stay.
       const { reasoning_effort, chat_template_kwargs, ...plain } = payload;
       upstream = await callUpstream(plain);
+      if ([400, 500, 502, 503].includes(upstream.status)) {
+        upstream = await callUpstream({ ...plain,
+          messages: shrinkQwenMessages(plain.messages, 14000),
+          max_tokens: Math.min(plain.max_tokens, 800) });
+      }
+      if ([400, 500, 502, 503].includes(upstream.status)) {
+        const sys = plain.messages.find((m) => m.role === "system");
+        const lastUser = [...plain.messages].reverse()
+          .find((m) => m.role === "user") || plain.messages[plain.messages.length - 1];
+        const q = String(lastUser.content).split("[Current board")[0].slice(0, 1500);
+        upstream = await callUpstream({ ...plain,
+          messages: [...(sys ? [{ role: "system",
+            content: sys.content.slice(0, 2500) }] : []),
+            { role: "user", content: q }],
+          max_tokens: Math.min(plain.max_tokens, 512) });
+      }
     }
   } catch (err) {
     // Distinguish a slow/queued model (timeout) from a dead tunnel
@@ -303,8 +368,8 @@ async function proxyQwen(request, env) {
         ? "Qwen rejected the API key — update QWEN_API_KEY in Cloudflare (the key changes when the Kaggle session restarts), then Retry."
         : "Qwen server error (HTTP " + upstream.status + ")" +
           (detail ? ": " + detail : "") +
-          " — the Kaggle session may have stopped; check QWEN_BASE_URL/QWEN_API_KEY in Cloudflare, then Retry." },
-      auth ? 401 : 502);
+          " — retried with a smaller board context and it still failed; the Kaggle session may need restarting (then update QWEN_BASE_URL/QWEN_API_KEY in Cloudflare). Tap Retry.",
+      upstream_detail: detail || undefined }, auth ? 401 : 502);
   }
   if (payload.stream) {
     const upstreamType = upstream.headers.get("content-type") || "";
