@@ -55,8 +55,14 @@
       return "Qwen timed out — it runs at about 12 tokens/sec, one request at a time, so a long reply or a queued request can take minutes. Tap Retry, or lower the reasoning effort for a shorter reply.";
     if (e === "qwen_tunnel_blocked")
       return "Qwen tunnel blocked the request (HTTP 403 from Cloudflare, not the model) — the Kaggle session/tunnel needs restarting or a stable tunnel. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry.";
-    if (e === "qwen_upstream_unreachable" || e === "qwen_upstream_error" || status === 502 || status === 503)
+    if (e === "qwen_upstream_unreachable")
       return "Qwen server is unreachable — the Kaggle session may have stopped, so its tunnel URL/key changed. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry.";
+    if (e === "qwen_upstream_error" || status === 502 || status === 503)
+      // Upstream answered with an error (e.g. HTTP 500): do NOT call
+      // it unreachable — show the real status/detail for debugging.
+      return (j && typeof j.message === "string" && /\s/.test(j.message))
+        ? j.message.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]").slice(0, 300)
+        : "Qwen server error (HTTP " + ((j && j.upstream_status) || status || 0) + "). Tap Retry.";
     if (e === "qwen_key_rejected" || status === 401)
       return "Qwen rejected the API key — update QWEN_API_KEY in Cloudflare (the key changes when the Kaggle session restarts), then Retry.";
     if (status === 403)

@@ -53,8 +53,9 @@ assert.equal(sent.model, 'Qwen3.8-27B Q4_K_M')
 assert.equal(sent.max_tokens, 1200) // default effort low budget
 assert.equal(sent.reasoning_effort, 'low')
 assert.equal(sent.chat_template_kwargs.enable_thinking, false)
-assert.match(sent.messages.at(-1).content, /Reasoning effort: low/)
-assert.equal(sent.messages.length, 3) // + effort instruction
+assert.match(sent.messages[0].content, /Reasoning effort: low/)
+assert.equal(sent.messages[0].role, 'system')
+assert.equal(sent.messages.length, 2) // effort merged into first system, none appended after user
 
 // 3. Streaming passes SSE through untouched (client strips think).
 const sse = 'data: {"choices":[{"delta":{"content":"<think>a"}}]}\n\n' +
@@ -104,7 +105,7 @@ assert.equal(calls[0].max_tokens, 5000)
 assert.equal(calls[0].chat_template_kwargs.enable_thinking, true)
 assert.equal(calls[1].reasoning_effort, undefined)
 assert.equal(calls[1].max_tokens, 5000)
-assert.match(calls[1].messages.at(-1).content, /Reasoning effort: high/)
+assert.match(calls[1].messages[0].content, /Reasoning effort: high/)
 assert.equal(qwen.effort('max').maxTokens, 8000)
 assert.equal(qwen.effort('bogus').maxTokens, 1200)
 
@@ -189,3 +190,29 @@ assert.match(index, /qwen-client\.js\?v=[0-9a-f]+/)
 assert.ok(index.indexOf('qwen-client.js') < index.indexOf('boardpage.js'))
 
 console.log('qwen-api: passed (worker route, think-strip, SSE, errors, wiring)')
+
+// 9. Live-500 regressions: upstream 500 on optional params retries
+// plain once; base URL pasted as full endpoint is normalized; client
+// shows upstream 500 as server error, never "unreachable".
+calls = []
+globalThis.fetch = async (url, init) => {
+  calls.push({ url, body: JSON.parse(init.body) })
+  if (calls.length === 1) return new Response('Internal Server Error', { status: 500 })
+  return Response.json({ choices: [{ message: { content: 'ok after retry' } }] })
+}
+res = await worker.fetch(post({ messages: [{ role: 'user', content: 'Hi' }], effort: 'low' }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real',
+    QWEN_BASE_URL: 'https://tunnel.example/v1/chat/completions/' })
+assert.equal(res.status, 200)
+j = await res.json()
+assert.equal(j.text, 'ok after retry')
+assert.equal(calls.length, 2)
+assert.equal(calls[0].url, 'https://tunnel.example/v1/chat/completions')
+assert.equal(calls[0].body.messages[0].role, 'system') // prepended, not after user
+assert.equal(calls[1].body.reasoning_effort, undefined)
+assert.equal(calls[1].body.chat_template_kwargs, undefined)
+assert.match(qwen.errorReason(502, { error: 'qwen_upstream_error', upstream_status: 500,
+  message: 'Qwen server error (HTTP 500): Internal Server Error' }), /HTTP 500/)
+assert.doesNotMatch(qwen.errorReason(502, { error: 'qwen_upstream_error', upstream_status: 500,
+  message: 'Qwen server error (HTTP 500)' }), /unreachable/)
+console.log('qwen-api live-500 regressions: passed')
