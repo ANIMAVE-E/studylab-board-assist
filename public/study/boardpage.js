@@ -4934,7 +4934,8 @@
       return "On the board: " + (chapter && chapter.label
         ? chapter.label : stripMarkers(l.compiled.title || "diagram")) +
         (boxes.length ? " (" + boxes.join(" \u2192 ") + ")" : "") +
-        ". The explanation and question are written on the board.";
+        (check ? ". The explanation and question are written on the board."
+               : ". The explanation is written on the board.");
     }).join("\n");
     var parts = [];
     if (chapter && chapter.label)
@@ -5966,7 +5967,7 @@
       diag("calling " + lm.model, "");
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
-        max_output_tokens: body.smallChat ? 300 : set.max_output_tokens,
+        max_output_tokens: body.smallChat ? 800 : set.max_output_tokens,
         stream: set.stream };
       var stripGradeStream = function (s) {
         return String(s || "").replace(/\[\[\s*grade\s*\]\][\s\S]*?(?:\[\[\s*\/grade\s*\]\]|$)/gi, "").trim();
@@ -7056,6 +7057,12 @@
     S.turnGen = (S.turnGen || 0) + 1; // new turn owns the board; old callbacks stale
     var turnKind = agentCore() && agentCore().classifyLearnerTurn
       ? agentCore().classifyLearnerTurn(shownQ, S.teacherSession) : "message";
+    if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
+        /\b(?:clean|clear|reset|wipe)\b.{0,24}\b(?:the\s+)?(?:board|bord|canvas)\b/i.test(shownQ)) {
+      clearBoard();
+      S.dsl = ""; S.summary = ""; S.boardIndexSent = null; S.turnState = null;
+      syncTeacherSession({ pendingCheck: null });
+    }
     if (turnKind === "new-topic" && typeof opts.chapter !== "number" &&
         !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda) {
       S.turnState = null;
