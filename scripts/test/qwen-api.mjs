@@ -216,3 +216,41 @@ assert.match(qwen.errorReason(502, { error: 'qwen_upstream_error', upstream_stat
 assert.doesNotMatch(qwen.errorReason(502, { error: 'qwen_upstream_error', upstream_status: 500,
   message: 'Qwen server error (HTTP 500)' }), /unreachable/)
 console.log('qwen-api live-500 regressions: passed')
+
+// 10. No-answer regressions (live 2026-12-24): upstream ignores
+// stream:true, returns JSON whose content is reasoning with NO
+// opening <think>, then </think>, then the answer.
+assert.deepEqual(qwen.splitThink('greeting reasoning\n</think>\n\nHey!'),
+  { thinking: 'greeting reasoning\n', text: 'Hey!', pending: false })
+// Chunk-split tags: accumulate deltas, then split once.
+let acc = ''
+for (const d of ['<thi', 'nk>reas', 'oning</th', 'ink>Ans', 'wer']) acc += d
+assert.equal(qwen.splitThink(acc).text, 'Answer')
+acc = ''
+for (const d of ['reason', 'ing</th', 'ink>\n\nHey!']) acc += d
+assert.equal(qwen.splitThink(acc).text, 'Hey!')
+assert.equal(qwen.splitThink(acc).thinking, 'reasoning')
+// Only thinking arrived -> finalText shows it, never empty.
+assert.equal(qwen.finalText('<think>only this').text, 'only this')
+assert.equal(qwen.finalText('', 'reasoning field only').text, 'reasoning field only')
+assert.equal(qwen.finalText('reasoning</think>').text, 'reasoning')
+assert.equal(qwen.deltaText({ choices: [{ delta: { content: [{ type: 'text', text: 'Hi' }] } }] }), 'Hi')
+assert.equal(qwen.reasoningText({ choices: [{ delta: { reasoning_content: 'r' } }] }), 'r')
+// Worker: stream requested, upstream returns JSON completion.
+globalThis.fetch = async () => Response.json({ model: 'Qwen3.8-27B Q4_K_M',
+  choices: [{ finish_reason: 'stop', message: { role: 'assistant',
+    content: 'The user said Hii.\n</think>\n\nHey! How is it going?' } }] })
+res = await worker.fetch(post({ messages: msgs, stream: true, effort: 'low' }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+assert.equal(res.status, 200)
+j = await res.json()
+assert.equal(j.text, 'Hey! How is it going?')
+assert.match(j.thinking, /user said Hii/)
+// Worker non-stream: reasoning_content only -> text falls back.
+globalThis.fetch = async () => Response.json({ choices: [{ finish_reason: 'stop',
+  message: { content: '', reasoning_content: 'answer in reasoning' } }] })
+res = await worker.fetch(post({ messages: msgs }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+j = await res.json()
+assert.equal(j.text, 'answer in reasoning')
+console.log('qwen-api no-answer regressions: passed')

@@ -5437,7 +5437,7 @@
         var contentType = r.headers && r.headers.get ? r.headers.get("content-type") || "" : "";
         var streamed = set.stream && r.ok && r.body && r.body.getReader &&
           !/\bapplication\/(?:[\w.+-]*\+)?json\b/i.test(contentType);
-        var raw = "", finish = "";
+        var raw = "", reasoning = "", finish = "";
         if (streamed) {
           var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", dataLines = [];
           var dispatch = function () {
@@ -5446,9 +5446,10 @@
             try {
               var ev = JSON.parse(dat);
               raw += SLQwen.deltaText(ev);
+              reasoning += SLQwen.reasoningText(ev);
               finish = SLQwen.finishReason(ev) || finish;
               var parts = SLQwen.splitThink(raw);
-              if (parts.pending && !parts.text) onProgress({ stage: "thinking" });
+              if ((parts.pending || reasoning) && !parts.text) onProgress({ stage: "thinking" });
               else if (parts.text) onText(parts.text);
             } catch (e) { /* malformed SSE event: keep what we have */ }
           };
@@ -5470,20 +5471,17 @@
             diag("model call failed", reason);
             return { _status: r.status || 502, error: "model_failed", reason: reason };
           }
-          raw = String(j.text || "");
-          finish = j.finish_reason || "";
+          var choice0 = (j.choices && j.choices[0]) || {};
+          raw = String(j.text || SLQwen.deltaText(j) || "");
+          reasoning = String(j.thinking || SLQwen.reasoningText(j) || "");
+          finish = j.finish_reason || choice0.finish_reason || "";
           if (j.thinking) blogDetail("thinking", { surface: "qwen", chars: String(j.thinking).length,
             text: String(j.thinking).slice(0, 3000), elapsedMs: Date.now() - started });
-          // Worker already stripped <think> for non-streaming replies.
-          if (raw && !/<think>/.test(raw)) {
-            var t0 = raw;
-            if (body.textOnly && !body.boardMode) t0 = t0.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
-            if (body.smallChat) t0 = t0.replace(/^\s*Check:.*$/gim, "").trim() || "Hi! What would you like to learn today?";
-            diag("reply received", ""); onText(t0);
-            return { _status: 200, text: t0 };
-          }
+          // Fall through to the shared finalText below: it strips
+          // <think> and closing-tag-only reasoning, and never
+          // returns empty when any text/thinking arrived.
         }
-        var parts = SLQwen.splitThink(raw);
+        var parts = SLQwen.finalText(raw, reasoning);
         if (parts.thinking) blogDetail("thinking", { surface: "qwen", chars: parts.thinking.length,
           text: parts.thinking.slice(0, 3000), elapsedMs: Date.now() - started });
         var t = parts.text;

@@ -121,15 +121,52 @@ function qwenBaseUrl(env) {
     .replace(/\/v1\/chat\/completions$/, "")
     .replace(/\/v1$/, "");
 }
-function splitQwenThink(raw) {
+function qwenContentText(v) {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map((p) =>
+    typeof p === "string" ? p : String((p && (p.text || p.content)) || "")).join("");
+  return "";
+}
+function splitQwenThink(raw, reasoning) {
   const t = String(raw == null ? "" : raw);
   const open = t.indexOf("<think>");
-  if (open < 0) return { thinking: "", text: t };
-  const rest = t.slice(open + 7);
-  const close = rest.indexOf("</think>");
-  if (close < 0) return { thinking: rest, text: t.slice(0, open) };
-  return { thinking: rest.slice(0, close),
-    text: (t.slice(0, open) + rest.slice(close + 8)).replace(/^\s+/, "") };
+  const close = t.indexOf("</think>");
+  let thinking = String(reasoning || ""), text = "";
+  if (close >= 0 && (open < 0 || close < open)) {
+    // Live shape: reasoning with no opening tag, then </think>, answer.
+    const inner = splitQwenThink(t.slice(close + 8));
+    thinking += t.slice(0, close) + inner.thinking;
+    text = inner.text.replace(/^\s+/, "");
+  } else if (open < 0) {
+    text = t;
+  } else {
+    const rest = t.slice(open + 7);
+    const closeAt = rest.indexOf("</think>");
+    if (closeAt < 0) {
+      thinking += rest;
+      text = t.slice(0, open);
+    } else {
+      const tail = splitQwenThink(rest.slice(closeAt + 8));
+      thinking += rest.slice(0, closeAt) + tail.thinking;
+      text = (t.slice(0, open) + tail.text).replace(/^\s+/, "");
+    }
+  }
+  // Never return empty when the model sent anything: if only
+  // thinking arrived, surface it as the answer.
+  if (!text.trim() && thinking.trim()) text = thinking.trim();
+  return { thinking, text };
+}
+function qwenJsonReply(data, fallbackModel) {
+  const choice = (data.choices && data.choices[0]) || {};
+  const msg = choice.message || choice.delta || {};
+  const raw = qwenContentText(msg.content) || qwenContentText(choice.text) ||
+    qwenContentText(data.text);
+  const reasoning = qwenContentText(msg.reasoning_content) ||
+    qwenContentText(msg.reasoning) || qwenContentText(choice.reasoning_content);
+  const parts = splitQwenThink(raw, reasoning);
+  return { ok: true, model: data.model || fallbackModel,
+    text: parts.text, thinking: parts.thinking.slice(0, 4000),
+    finish_reason: choice.finish_reason || "" };
 }
 async function proxyQwen(request, env) {
   if (request.method === "GET") {
@@ -270,10 +307,22 @@ async function proxyQwen(request, env) {
       auth ? 401 : 502);
   }
   if (payload.stream) {
+    const upstreamType = upstream.headers.get("content-type") || "";
+    if (/application\/(?:[\w.+-]*\+)?json/i.test(upstreamType)) {
+      // Live upstream ignores stream:true and returns one JSON
+      // chat.completion. Passing it through made the client read
+      // j.text (absent) and report "no answer text" — normalize it
+      // to the same {text, thinking} shape as non-streaming.
+      let data;
+      try { data = await upstream.json(); } catch {
+        return json({ error: "qwen_upstream_error",
+          message: "Qwen returned an unreadable reply. Tap Retry." }, 502);
+      }
+      return json(qwenJsonReply(data, payload.model), 200);
+    }
     // OpenAI-style SSE straight through; the client strips <think>.
     const headers = new Headers();
-    headers.set("content-type",
-      upstream.headers.get("content-type") || "text/event-stream");
+    headers.set("content-type", upstreamType || "text/event-stream");
     headers.set("cache-control", "no-store");
     return new Response(upstream.body, { status: 200, headers });
   }
@@ -282,12 +331,7 @@ async function proxyQwen(request, env) {
     return json({ error: "qwen_upstream_error",
       message: "Qwen returned an unreadable reply. Tap Retry." }, 502);
   }
-  const choice = (data.choices && data.choices[0]) || {};
-  const raw = String((choice.message && choice.message.content) || choice.text || "");
-  const parts = splitQwenThink(raw);
-  return json({ ok: true, model: data.model || payload.model,
-    text: parts.text, thinking: parts.thinking.slice(0, 4000),
-    finish_reason: choice.finish_reason || "" }, 200);
+  return json(qwenJsonReply(data, payload.model), 200);
 }
 
 // ---- Live-log sync -------------------------------------------------
