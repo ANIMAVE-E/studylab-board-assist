@@ -264,3 +264,43 @@ console.log('qwen-api no-answer regressions: passed')
   assert.match(bp, /repaired: true/)
   console.log('qwen board-action wiring: passed')
 }
+
+// 11. Oversized-context 500 (live 2026-12-24): total prompt >~25-30k
+// chars 500s fast upstream. Worker caps prompt at 22k (board state
+// shrunk first, question kept) and retries plain -> 14k -> minimal.
+{
+  const big = 'element '.repeat(4000)
+  const seen = []
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body); seen.push(b)
+    const total = b.messages.reduce((n, m) => n + m.content.length, 0)
+    if (total > 22000) return new Response('Internal Server Error', { status: 500 })
+    return Response.json({ choices: [{ message: { content: 'shrunk ok' } }] })
+  }
+  res = await worker.fetch(post({ effort: 'low', stream: true, messages: [
+    { role: 'system', content: 'sys '.repeat(1750) },
+    { role: 'user', content: 'Explain firmware\n[Current board full state:\n' + big + ']' },
+  ] }), { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+  assert.equal(res.status, 200)
+  j = await res.json(); assert.equal(j.text, 'shrunk ok')
+  const firstTotal = seen[0].messages.reduce((n, m) => n + m.content.length, 0)
+  assert.ok(firstTotal <= 22000, 'prompt capped: ' + firstTotal)
+  assert.match(seen[0].messages.at(-1).content, /Explain firmware/)
+  assert.match(seen[0].messages.at(-1).content, /truncated to fit Qwen context/)
+  // Ladder: 500 twice, then success on the smaller retry.
+  let n = 0; const totals = []
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body); n++
+    totals.push(b.messages.reduce((a, m) => a + m.content.length, 0))
+    if (n <= 2) return new Response('Internal Server Error', { status: 500 })
+    return Response.json({ choices: [{ message: { content: 'ladder ok' } }] })
+  }
+  res = await worker.fetch(post({ effort: 'low', messages: [
+    { role: 'system', content: 'sys '.repeat(1750) },
+    { role: 'user', content: 'Explain firmware\n[Current board full state:\n' + big + ']' },
+  ] }), { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+  assert.equal(res.status, 200)
+  j = await res.json(); assert.equal(j.text, 'ladder ok')
+  assert.ok(totals[2] <= 14000, 'shrunk retry: ' + totals[2])
+  console.log('qwen-api oversized-context 500 regressions: passed')
+}
