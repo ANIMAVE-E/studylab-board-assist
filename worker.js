@@ -5,7 +5,10 @@ export { BoardChatStore };
 // Serves the static board from Workers Static Assets (env.ASSETS) and
 // proxies POST /api/meta to the Meta Responses API using the
 // META_API_KEY secret (set in the Cloudflare dashboard /
-// `wrangler secret put META_API_KEY` — never commit the key).
+// `wrangler secret put META_API_KEY` — never commit the key), and
+// POST /api/qwen to the Qwen OpenAI-compatible endpoint using the
+// QWEN_API_KEY secret + QWEN_BASE_URL runtime variable (see
+// brain/QWEN-API.md — never commit the key).
 //
 // GitHub Pages keeps working unchanged: it serves index.html directly
 // and never runs this file.
@@ -16,6 +19,9 @@ export default {
 
     if (url.pathname === "/api/meta") {
       return proxyMeta(request, env);
+    }
+    if (url.pathname === "/api/qwen") {
+      return proxyQwen(request, env);
     }
     if (url.pathname === "/api/log") {
       return receiveLog(request, env);
@@ -92,6 +98,150 @@ async function proxyMeta(request, env) {
     status: upstream.status,
     headers,
   });
+}
+
+// ---- Qwen (Kaggle session, OpenAI-compatible) ----------------------
+// POST /api/qwen {model?, messages[], temperature?, top_p?,
+// max_tokens?, stream?} -> upstream POST {QWEN_BASE_URL}/v1/chat/completions
+// with Bearer QWEN_API_KEY. Both are Production *runtime* variables on
+// Worker studylab-board-assist1 (QWEN_API_KEY as a secret), NOT Builds
+// variables. The tunnel URL/key change whenever the Kaggle session
+// restarts, so QWEN_BASE_URL is a variable; the default below is only
+// the current tunnel so the first setup needs just the key. Optional
+// QWEN_MODEL overrides the upstream model id. Setup: brain/QWEN-API.md.
+const QWEN_DEFAULT_BASE_URL =
+  "https://characterized-rush-isaac-classics.trycloudflare.com";
+const QWEN_DEFAULT_MODEL = "Qwen3.8-27B Q4_K_M";
+
+function qwenBaseUrl(env) {
+  return String(env.QWEN_BASE_URL || QWEN_DEFAULT_BASE_URL).replace(/\/+$/, "");
+}
+function splitQwenThink(raw) {
+  const t = String(raw == null ? "" : raw);
+  const open = t.indexOf("<think>");
+  if (open < 0) return { thinking: "", text: t };
+  const rest = t.slice(open + 7);
+  const close = rest.indexOf("</think>");
+  if (close < 0) return { thinking: rest, text: t.slice(0, open) };
+  return { thinking: rest.slice(0, close),
+    text: (t.slice(0, open) + rest.slice(close + 8)).replace(/^\s+/, "") };
+}
+async function proxyQwen(request, env) {
+  if (request.method === "GET") {
+    // Health/config probe for the UI and setup checks. Never the key.
+    return json({ ok: true, configured: !!env.QWEN_API_KEY,
+      baseUrlConfigured: !!env.QWEN_BASE_URL,
+      model: env.QWEN_MODEL || QWEN_DEFAULT_MODEL }, 200);
+  }
+  if (request.method !== "POST") {
+    return json({ error: "method_not_allowed", message: "Use POST." }, 405);
+  }
+  if (!env.QWEN_API_KEY) {
+    return json({ error: "qwen_key_not_configured",
+      message: "Qwen is not connected yet: add QWEN_API_KEY (secret) and QWEN_BASE_URL to Worker studylab-board-assist1 under Production runtime variables and secrets (not Builds variables), then retry." }, 501);
+  }
+  let body;
+  try { body = JSON.parse(await request.text()); } catch {
+    return json({ error: "bad_request", message: "Body must be JSON." }, 400);
+  }
+  const messages = Array.isArray(body.messages) ? body.messages
+    .filter((m) => m && typeof m.content === "string" && m.content)
+    .map((m) => ({ role: ["system", "user", "assistant"].includes(m.role) ? m.role : "user",
+      content: m.content })) : [];
+  if (!messages.length) {
+    return json({ error: "bad_request", message: "messages[] with content is required." }, 400);
+  }
+  const num = (v, d, min, max) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : d;
+  // Reasoning effort (low/medium/high/max, same picker as Meta models)
+  // maps to: reasoning_effort param + chat_template_kwargs.enable_thinking
+  // (off at low) + a max_tokens budget + a system instruction appended
+  // here. ~12 tok/s upstream, so the budget also bounds reply time:
+  // low 1200 / medium 2500 / high 5000 / max 8000 tokens. The client's
+  // Model-settings Max tokens acts as a ceiling below the budget.
+  const EFFORTS = {
+    low:    { maxTokens: 1200, enableThinking: false,
+      instruction: "Reasoning effort: low. Think briefly or not at all; answer directly and concisely." },
+    medium: { maxTokens: 2500, enableThinking: true,
+      instruction: "Reasoning effort: medium. Think through the problem briefly, then answer." },
+    high:   { maxTokens: 5000, enableThinking: true,
+      instruction: "Reasoning effort: high. Think carefully and thoroughly before answering." },
+    max:    { maxTokens: 8000, enableThinking: true,
+      instruction: "Reasoning effort: max. Reason exhaustively, check your work, then answer in full." },
+  };
+  const effortName = EFFORTS[body.effort] ? body.effort : "low";
+  const effort = EFFORTS[effortName];
+  const withEffort = messages.concat([{ role: "system", content: effort.instruction }]);
+  const payload = {
+    model: env.QWEN_MODEL || QWEN_DEFAULT_MODEL,
+    messages: withEffort,
+    temperature: num(body.temperature, 0.4, 0, 2),
+    top_p: num(body.top_p, 0.95, 0, 1),
+    max_tokens: Math.min(Math.round(num(body.max_tokens, effort.maxTokens, 64, 8000)),
+      effort.maxTokens),
+    stream: body.stream === true,
+    reasoning_effort: effortName,
+    chat_template_kwargs: { enable_thinking: effort.enableThinking },
+  };
+  const callUpstream = (p) => fetch(qwenBaseUrl(env) + "/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.QWEN_API_KEY}`,
+      "Content-Type": "application/json",
+      Accept: p.stream ? "text/event-stream" : "application/json" },
+    body: JSON.stringify(p),
+    // One request at a time upstream and slow generation: allow a
+    // long reply, but do not hang the board forever on a dead tunnel.
+    signal: AbortSignal.timeout(240000),
+  });
+  let upstream;
+  try {
+    upstream = await callUpstream(payload);
+    if (upstream.status === 400) {
+      // Some OpenAI-compatible servers reject unknown optional params.
+      // Retry once without reasoning_effort/chat_template_kwargs; the
+      // max_tokens budget + effort instruction above still apply.
+      const { reasoning_effort, chat_template_kwargs, ...plain } = payload;
+      upstream = await callUpstream(plain);
+    }
+  } catch (err) {
+    return json({ error: "qwen_upstream_unreachable",
+      message: "Qwen server is unreachable — the Kaggle session may have stopped, so its tunnel URL/key changed. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry." }, 502);
+  }
+  if (!upstream.ok) {
+    let detail = "";
+    try {
+      const j = await upstream.clone().json();
+      detail = String((j.error && (j.error.message || j.error)) || j.message || "")
+        .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]").slice(0, 200);
+    } catch { /* non-JSON upstream error */ }
+    const auth = upstream.status === 401 || upstream.status === 403;
+    return json({ error: auth ? "qwen_key_rejected" : "qwen_upstream_error",
+      message: auth
+        ? "Qwen rejected the API key — update QWEN_API_KEY in Cloudflare (the key changes when the Kaggle session restarts), then Retry."
+        : "Qwen server error (HTTP " + upstream.status + ")" +
+          (detail ? ": " + detail : "") +
+          " — the Kaggle session may have stopped; check QWEN_BASE_URL/QWEN_API_KEY in Cloudflare, then Retry." },
+      auth ? 401 : 502);
+  }
+  if (payload.stream) {
+    // OpenAI-style SSE straight through; the client strips <think>.
+    const headers = new Headers();
+    headers.set("content-type",
+      upstream.headers.get("content-type") || "text/event-stream");
+    headers.set("cache-control", "no-store");
+    return new Response(upstream.body, { status: 200, headers });
+  }
+  let data;
+  try { data = await upstream.json(); } catch {
+    return json({ error: "qwen_upstream_error",
+      message: "Qwen returned an unreadable reply. Tap Retry." }, 502);
+  }
+  const choice = (data.choices && data.choices[0]) || {};
+  const raw = String((choice.message && choice.message.content) || choice.text || "");
+  const parts = splitQwenThink(raw);
+  return json({ ok: true, model: data.model || payload.model,
+    text: parts.text, thinking: parts.thinking.slice(0, 4000),
+    finish_reason: choice.finish_reason || "" }, 200);
 }
 
 // ---- Live-log sync -------------------------------------------------
