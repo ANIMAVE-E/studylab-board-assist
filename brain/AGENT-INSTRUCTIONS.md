@@ -36,34 +36,18 @@ owner instead of adding it.
 - **The board is its tool.** When Board is On, the board is part of
   the model — not a separate app it talks about. It sees the full
   board state and acts on the board directly.
-- Board Off = plain chat only. Board On = chat + full board access.
-- Model settings in the left pane mirror the dev.meta.ai playground,
-  per model: Temperature, Max tokens, Top P, Reasoning effort (also
-  in the composer picker, default Low; both stay in sync), Streaming
-  toggle, Web search toggle, and Advanced — Add message/example
-  turns, Response format (Text / JSON object / JSON schema), Tools →
-  Add tool (function-tool definitions). All are wired to the Meta
-  Responses API, not UI-only: web search sends
-  `tools: [{type: "web_search"}]` (search grounding; cited sources are
-  listed under the answer), response format sends `text.format`,
-  example messages are sent before the chat history, function tools
-  are sent flat (`{type: "function", name, description, parameters}`).
-  A user-defined function has no local code attached here: if the
-  model calls one, the call is shown in the chat and logged, never
-  silently executed or faked. There is no in-interface API-key field;
-  the Meta key lives
+- Board Off = plain chat only. Board On = chat for conversation and learner
+  input; the board is the primary surface for written explanations and drawings.
+  No fixed lesson sequence. Chat backup is optional; see brain/CHAT-SYNC.md.
+- Model settings in the left pane include temperature, top_p, max
+  output tokens, optional streaming/web search and advanced playground settings.
+  Board On retains the native drawing protocol; JSON response formats and
+  unattached custom function declarations are available only in Board Off. Reasoning effort is in the composer picker (default
+  Low). There is no in-interface API-key field; the Meta key lives
   only as the Cloudflare Worker runtime secret `META_API_KEY`. Never
   ask the owner to paste a key in chat.
 - The Live log window stays. It records taps, chats, AI input/reply,
   timings, tool/action results, and errors (never any API key).
-- Chats are stored on the server in Cloudflare KV (`CHATS` binding,
-  `GET/PUT /api/assist-boards` in `worker.js`; setup in
-  `brain/CHAT-SYNC.md`), with a local IndexedDB cache/outbox for
-  offline work. A delete is a tombstone on server and device: it must
-  never resurrect after refresh. Without the KV binding the endpoint
-  answers 501 local-only and deletes persist as local tombstones.
-  Ownership is a random per-device token (no login on this host), so
-  phone and laptop have separate server lists until pairing exists.
 
 ## How teaching works
 

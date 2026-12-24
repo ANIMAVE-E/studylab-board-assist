@@ -2039,14 +2039,7 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   .bd-ai-cursor { transition: none; }
   .bd-ai-cursor.is-click .bd-ai-cursor__ring { animation: none; } }
 
-/* Model settings (dev.meta.ai playground layout): selects/textareas and
-   the Advanced examples/format/tools block, compact for phone. */
-.bd-meta-settings select, .bd-meta-settings textarea,
-.bd-meta-settings input[type="text"] { min-height: 40px; padding: 6px 10px;
-  border: 1px solid var(--border-soft); border-radius: var(--r-ctl);
-  background: var(--surface, transparent); color: var(--ink); font: inherit;
-  width: 100%; box-sizing: border-box; }
-.bd-meta-settings textarea { min-height: 56px; resize: vertical; }
+/* Optional playground settings */
 .bd-meta-adv { display: flex; flex-direction: column; gap: 8px;
   border-top: 1px solid var(--border-soft); padding-top: 8px; }
 .bd-meta-adv__item { display: flex; flex-direction: column; gap: 6px;

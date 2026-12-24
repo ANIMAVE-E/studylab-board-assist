@@ -53,20 +53,26 @@ curl -H "Authorization: Bearer <LOG_READ_TOKEN>" \
   copy remains until overwritten by newer entries (800 cap).
 
 
-## Redacted tool and board trace
+## Detailed execution trace
 
-Exports distinguish visible chat output, actual native scene writes, model
-responses, compile results, tool/action status, IDs, geometry, and timing.
-Custom provider function calls are *requests* only: record name, argument
-shape/count/types, provider elapsed time, and not_executed with the
-reason when no function is attached. Never emit arbitrary argument values
-to the log or append them to chat. Free-form settings/input changes
-record a field/type, not the entered value. Built-in numeric/checkbox
-settings may be recorded. Clicked links omit path, query and hash.
+The exported local log includes correlated chat/turn identifiers,
+`model-request` (provider/model/effort, task, observation size),
+`model-output` (visible response and DSL, not private reasoning),
+`chat-output` (the final content actually displayed in chat),
+`board-compile` (commands, compilation duration, parser errors),
+`tool-call` / `tool-result` (typed action, exact target, success/error,
+batch planning/execution time or individual direct-tool duration),
+`board-output` / `board-write` (actual scene additions/updates/removals
+with text, object ID and coordinates), and camera/laser/reveal details.
+The recorded purpose comes from the user task and any visible model
+explanation; hidden reasoning and invented reasons are not logged.
+Long events are split into numbered entries. Recent 800 events are
+kept; local quota may shorten retention. The export includes redacted
+detail while the panel shows a short recent preview. Logs still follow
+the existing optional LOGS binding; no API headers, provider secrets
+or image file bytes are included. Known credential-shaped strings and
+sensitive JSON fields are redacted before logging and again server-side.
 
-Both browser-side export/sync and the worker sanitize historical log
-entries. Old raw tool call requested: func(...) and arbitrary change
-values are omitted, as are known credential-shaped strings and labeled
-secret values. This protects known forms; don't paste real secrets into
-learner chat or board text. No private chain-of-thought is captured; the
-visible model explanation and user task are the purpose context.
+Free-form settings are recorded by field/type, not value. Clicked URLs log only the origin (not path/query/hash). Existing local log entries are sanitized on read, and the server sanitizes historical entries when read or appended. This does not guarantee that all arbitrary unlabelled strings are credentials; never paste real API keys into chat or learning content.
+
+Provider function requests log only the name, argument shape/count/types, and timing; raw argument values are never recorded. Unattached functions are reported as not executed. Advanced setting and example contents are not written to the interaction-change log.

@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import worker from '../../worker.js';
+globalThis.window=globalThis;
+await import('../../public/study/meta-playground.js');
 const bp=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
 const code=bp.slice(bp.indexOf('  function blogRedact('),bp.indexOf('  function paintLog()'));
 const cache=new Map(),storage={getItem:k=>cache.get(k)||null,setItem:(k,v)=>cache.set(k,v)};
 const state={chatId:'sample-chat',askSeq:42,busy:true};
 const live=[{id:'a',type:'text',x:20,y:40,width:150,height:25,text:'Tier one'}];
 const L=new Function('S','localStorage','sceneElements','blogSync','BOARD_LOG_KEY','paintLog','blogScheduleSync','location',code+
-  ';return {blogDetail,blogRead,blogText,boardTraceSnapshot,boardTraceDiff,summarizeFunctionArguments,safeChangeSummary,safeLogHref,safeExistingLog};')
+  ';return {blogDetail,blogRead,blogText,boardTraceSnapshot,boardTraceDiff,safeChangeSummary,safeLogHref,safeExistingLog};')
 (state,storage,()=>live,{seq:0,status:''},'testlog',()=>{},()=>{},{href:'https://example.test/board'});
 const mock={api_key:'fakeApiSecret123',password:'fakePassword123',token:'fakeToken123',arbitrary:'fakeArbitraryData123',nested:{credential:'fakeCredential123'}};
-const shape=L.summarizeFunctionArguments(JSON.stringify(mock));assert.equal(shape.fields,5);assert.equal(shape.valuesLogged,false);assert.equal(shape.types.string,4);assert.equal(shape.types.object,1);
-const invalid=L.summarizeFunctionArguments('bad-format fakeBrokenArg123');assert.equal(invalid.format,'unparsed');assert.equal(invalid.valuesLogged,false);
+const shape=SLMetaPlayground.shape(JSON.stringify(mock));assert.equal(shape.fields,5);assert.equal(shape.valuesLogged,false);assert.equal(shape.types.string,4);assert.equal(shape.types.object,1);
+const invalid=SLMetaPlayground.shape('bad-format fakeBrokenArg123');assert.equal(invalid.format,'unparsed');assert.equal(invalid.valuesLogged,false);
 L.blogDetail('tool-call',{surface:'provider',name:'test_function',argumentShape:shape,status:'requested',providerElapsedMs:213});
 L.blogDetail('tool-result',{surface:'provider',name:'test_function',status:'not_executed',ok:false,reason:'No local function attached',executionMs:null});
 L.blogDetail('model-output',{visibleText:JSON.stringify({api_key:'fakeNestedValue321',token:'fakeNestedToken321',note:'normal information'}),api_key:'fakeDirectValue321'});

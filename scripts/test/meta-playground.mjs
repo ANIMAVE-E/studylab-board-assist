@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+await import('../../public/study/meta-playground.js');
+const M=globalThis.SLMetaPlayground;
+const set=M.settings({temperature:99,top_p:-3,max_output_tokens:1000.8,response_format:'json_schema',response_schema:'{"type":"object","properties":{"answer":{"type":"string"}}}',web_search:true,tools:[{name:'fixture',description:'Unattached',parameters:'{"type":"object","properties":{}}'}]});
+assert.equal(set.temperature,2);assert.equal(set.top_p,0);assert.equal(set.max_output_tokens,1001);
+const def=M.extras({model:'muse'},M.settings({}),true);assert.deepEqual(def.payload,{model:'muse'});
+const board=M.extras({model:'muse'},set,true);assert(!board.payload.text);assert.deepEqual(board.payload.tools,[{type:'web_search'}]);assert(board.notes.length>=2);
+const plain=M.extras({model:'muse'},set,false);assert.equal(plain.payload.text.format.type,'json_schema');assert.equal(plain.payload.tools[1].name,'fixture');
+const bad=M.extras({},M.settings({response_format:'json_schema',response_schema:'[]',tools:[{name:'bad',parameters:'not json'}]}),false);assert(!bad.payload.text&&!bad.payload.tools);
+const output={id:'call1',type:'function_call',name:'fixture',arguments:JSON.stringify({password:'secret123',opaque:'opaque456'})};
+const c=M.collector();c.event({type:'response.output_item.done',item:output});c.event({type:'response.output_text.delta',delta:'Hello '});c.event({type:'response.output_text.delta',delta:'board'});
+c.event({type:'response.completed',response:{output_text:'Hello board',output:[output,{id:'s1',type:'web_search_call'},{id:'t1',content:[{annotations:[{type:'url_citation',url:'https://example.test/ok',title:'Source'},{type:'url_citation',url:'javascript:alert(1)',title:'Bad'}]}]}]}});
+const r=c.result();assert.equal(r.calls.length,1);assert.equal(r.searches,1);assert.equal(r.citations.length,1);assert.equal(r.text,'Hello board');assert(!JSON.stringify(r).includes('secret123'));assert(!JSON.stringify(r).includes('opaque456'));assert.equal(r.calls[0].argumentShape.fields,2);assert(!r.failed);
+const i=M.collector();i.event({type:'response.incomplete'});assert(i.result().failed);
+const html=fs.readFileSync(new URL('../../public/study/index.html',import.meta.url),'utf8');assert(html.includes('board-awareness.js'));assert(html.includes('meta-playground.js'));
+console.log('PASS default request unchanged, advanced settings, Board On native DSL compatibility, safe provider citations, deduped and redacted tool requests, explicit incomplete failure');

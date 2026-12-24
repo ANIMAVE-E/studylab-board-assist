@@ -1,8 +1,5 @@
-// Board chat documents: server-first (Cloudflare KV via
-// /api/assist-boards, see brain/CHAT-SYNC.md), with a durable local
-// outbox/cache in IndexedDB so offline writes and deletes survive a
-// refresh and sync when the server is reachable. Each tab has its own
-// outbox so independent offline writes cannot overwrite each other.
+// Account-scoped board documents. Each tab has its own durable outbox so
+// independent offline writes cannot overwrite each other in IndexedDB.
 (function () {
   "use strict";
   var database, instance = crypto.randomUUID();
@@ -90,7 +87,27 @@
   function open(scope, onChange) {
     var uid = scope.id, cache = new Map(), outbox = new Map(), pending = Promise.resolve(), preferences = {}, legacyRows = [], quarantineExists = false;
     var valid = function () { return SLSync.current(scope); };
-    var busy = null, timer = 0, state = "Loading saved boards";
+    var busy=null,timer=0,state="Loading saved boards",retryDelay=5000,retryAt=0,cloudUnavailable=false;
+    var CLOUD_KEY="studylab:board-cloud-backup-v1:"+String(uid);
+    function cloudEnabled(){try{return localStorage.getItem(CLOUD_KEY)==="yes";}catch(e){return false;}}
+    function ownerToken(){
+      try{var key="studylab:board-owner-v1",v=localStorage.getItem(key);
+        if(!/^(?:[a-f0-9]{64}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i.test(v||"")){
+          v=Array.from(crypto.getRandomValues(new Uint8Array(32)),function(n){return n.toString(16).padStart(2,"0");}).join("");
+          localStorage.setItem(key,v);
+        }return v;
+      }catch(e){return null;}
+    }
+    function schedule(delay){clearTimeout(timer);if(!valid())return;timer=setTimeout(function(){refresh();},Math.max(delay||350,retryAt-Date.now(),0));}
+    function enableCloud(value){
+      if(!valid())return false;
+      try{localStorage.setItem(CLOUD_KEY,value?"yes":"no");}catch(e){status("Could not save cloud-backup choice");return false;}
+      cloudUnavailable=false;retryAt=0;retryDelay=5000;status(value?"Cloud backup enabled; syncing this device":"Cloud backup paused; local boards stay here");schedule(0);return true;
+    }
+    function remoteRev(row){return row&&Number.isInteger(row.remoteRevision)?row.remoteRevision:0;}
+    function dirty(row){return row&&row.dirty!==false;}
+    function deadRow(row){return row&&!row.board&&(row.tombstone===true||(row.tombstone===undefined&&row.revision>0));}
+
     function status(text) { state = text; if (valid()) onChange(); }
     function put(row) {
       return transaction("readwrite", function (store) { return store.put(Object.assign({ uid: uid }, row)); }, valid);
@@ -118,90 +135,90 @@
         else outbox.delete(expected.key);
       }
     }
-    // Server owner: a random per-device token (no login on this host).
-    // Chats are stored on the server under this token, so another
-    // visitor never lists them; the same browser keeps its chats
-    // across refresh and IndexedDB clears. Local IndexedDB stays
-    // scoped by uid as before, so existing device chats are kept and
-    // migrated up to the server on the first successful refresh.
-    var serverOwner = null;
-    try {
-      serverOwner = localStorage.getItem("studylab:board-owner-v1");
-      if (!serverOwner || !/^[A-Za-z0-9_-]{16,128}$/.test(serverOwner)) {
-        serverOwner = crypto.randomUUID();
-        localStorage.setItem("studylab:board-owner-v1", serverOwner);
-      }
-    } catch (err) { serverOwner = "device-" + crypto.randomUUID(); }
-    function api(query, body) {
-      if (!valid()) return Promise.reject(new Error("Account changed"));
-      return fetch("/api/assist-boards" + query, {
-        method: body ? "PUT" : "GET", cache: "no-store", credentials: "same-origin",
-        headers: { "x-board-owner": serverOwner, "content-type": "application/json" },
-        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000)
+    function api(query,body){
+      if(!valid()||!cloudEnabled())return Promise.reject(new Error("Cloud backup disabled"));
+      var owner=ownerToken();if(!owner)return Promise.reject(new Error("Device backup token unavailable"));
+      return fetch("/api/assist-boards"+query,{method:body?"PUT":"GET",cache:"no-store",credentials:"same-origin",
+        headers:{"x-board-owner":owner,"content-type":"application/json"},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+    }
+    function localBoards(){
+      var boards=new Map(),dead=new Set();
+      cache.forEach(function(row,id){if(row.board)boards.set(id,row.board);else if(deadRow(row))dead.add(id);});
+      outbox.forEach(function(row){if(!row.board)dead.add(row.id);});
+      outbox.forEach(function(row){if(row.board&&!dead.has(row.id))boards.set(row.id,row.board);});
+      dead.forEach(function(id){boards.delete(id);});
+      return Array.from(boards.values()).sort(function(a,b){return b.u-a.u;});
+    }
+    function stage(id,board,baseRow,force){
+      if(!valid())return;
+      var key="pending:"+instance+":"+id, prior=outbox.get(key),cached=cache.get(id),given=baseRow===undefined?cached:baseRow;
+      if(!force&&board&&deadRow(cached))return; // stale autosave never resurrects
+      var base=force?given:(baseRow===undefined?cached:(given||cached)); // edit against what was actually displayed; CAS/merge concurrent newer cache
+      if(!force&&same((prior||base)?.board??null,board))return;
+      var row={key:key,id:id,board:board,base:prior?prior.base:remoteRev(base),before:prior?prior.before:
+        (force&&dirty(base)?base.remoteBefore||null:base?.board||null),op:crypto.randomUUID()};
+      outbox.set(key,row);
+      pending=pending.catch(function(){}).then(function(){return put(row);});
+      pending.catch(function(){status("Local board save failed. Keep this tab open or export your work.");});
+      schedule(350);
+    }
+    async function cacheBoard(id,data) {
+      var database=await db();if(!valid())throw new Error("Account changed");
+      var row=await new Promise(function(resolve,reject){
+        var tx=database.transaction("records","readwrite"),st=tx.objectStore("records"),req=st.get([uid,"board:"+id]),out;
+        req.onsuccess=function(){
+          var known=req.result;
+          if(known&&remoteRev(known)>data.revision){out=known;return;}
+          if(deadRow(known)&&dirty(known)&&data.board!==null){out=Object.assign({},known,{revision:known.revision+1,remoteRevision:data.revision,remoteBefore:data.board});st.put(out);return;}
+          out={uid:uid,key:"board:"+id,id:id,board:data.board,revision:(known?.revision||0)+1,
+            remoteRevision:data.revision,dirty:false,tombstone:data.board===null&&data.revision>0};
+          st.put(out);
+        };
+        tx.oncomplete=function(){resolve(out);};tx.onabort=function(){reject(tx.error||new Error("Board cache write failed"));};
       });
+      if(valid()&&row)cache.set(id,row);
+      // Return the actual fetched remote, not a dirty local tombstone retained
+      // in the cache; a conflicting local delete must still reach the server.
+      return {board:data.board,remoteRevision:data.revision,tombstone:data.board===null&&data.revision>0,revision:row?.revision||0};
     }
-    function localBoards() {
-      var boards = new Map();
-      cache.forEach(function (row, id) { if (row.board) boards.set(id, row.board); });
-      outbox.forEach(function (row) { if (row.board) boards.set(row.id, row.board); else boards.delete(row.id); });
-      return Array.from(boards.values()).sort(function (a, b) { return b.u - a.u; });
-    }
-    function stage(id, board, baseRow, force) {
-      if (!valid()) return;
-      var key = "pending:" + instance + ":" + id;
-      var prior = outbox.get(key), given = baseRow === undefined ? cache.get(id) : baseRow;
-      // A stale displayed base (e.g. null for a chat created this
-      // session) must not rebase a save to revision 0 after the server
-      // already acknowledged it -- that 409s and spawns conflict
-      // copies. Normal saves use the newest known revision; forced
-      // stages (migration upload / tombstone delete) keep their
-      // explicit base exactly.
-      var cached = cache.get(id);
-      var base = force ? given
-        : given && cached ? (cached.revision > given.revision ? cached : given)
-        : given || cached;
-      if (!force && same((prior || base)?.board ?? null, board)) return;
-      var row = { key: key, id: id, board: board, base: prior ? prior.base : base?.revision || 0,
-        before: prior ? prior.before : base?.board || null, op: crypto.randomUUID() };
-      outbox.set(key, row);
-      pending = pending.catch(function () {}).then(function () { return put(row); });
-      pending.catch(function () { status("Local board save failed. Keep this tab open or export your work."); });
-      clearTimeout(timer);
-      timer = setTimeout(function () { refresh(); }, 350);
-    }
-    async function cacheBoard(id, data) {
-      var known = cache.get(id);
-      if (known && known.revision > data.revision) return known;
-      var row = { key: "board:" + id, id: id, board: data.board, revision: data.revision };
-      await put(row);
-      cache.set(id, row);
-      return row;
-    }
-    // Local-only host (no KV bound yet, or GitHub Pages): the pending
-    // row must become the durable local record BEFORE it is settled
-    // away -- otherwise the old cached board resurrects on refresh
-    // (deleted chat comes back) and a first save is lost. A delete
-    // persists as a tombstone cache row (board:null, revision+1) so
-    // it can still be pushed as a delete if KV is bound later.
-    async function persistLocal(row) {
-      await cacheBoard(row.id, { board: row.board,
-        revision: (cache.get(row.id)?.revision || 0) + 1 });
-    }
-    async function settleLocal(row) {
-      var cur = outbox.get(row.key);
-      if (cur !== row) return; // newer row supersedes; it stays pending
-      await persistLocal(row);
-      await settle(row, null);
+    // IndexedDB transaction commits local value/tombstone and removes that
+    // exact outbox op together. A reload/tab race cannot revert to old cache.
+    async function settleLocal(row){
+      var database=await db();if(!valid())throw new Error("Account changed");
+      var result=await new Promise(function(resolve,reject){
+        var tx=database.transaction("records","readwrite"),st=tx.objectStore("records"),check=st.get([uid,row.key]),out=null;
+        check.onsuccess=function(){
+          if(check.result?.op!==row.op||!valid())return;
+          var q=st.get([uid,"board:"+row.id]);
+          q.onsuccess=function(){
+            if(!valid())return;var known=q.result;
+            if(row.board&&deadRow(known)){st.delete([uid,row.key]);out=known;return;}
+            var doc=row.board;
+            if(doc&&known?.board&&!same(row.before,known.board)){
+              var m=mergeBoard(row.before,doc,known.board);
+              if(m.conflict){
+                var copy=Object.assign({},doc,{id:"b-"+crypto.randomUUID(),t:(doc.t||"Board").slice(0,43)+" (conflict copy)",rn:1,u:Date.now()});
+                st.put({uid:uid,key:"board:"+copy.id,id:copy.id,board:copy,revision:1,remoteRevision:0,dirty:true,tombstone:false});
+                doc=known.board;
+              } else doc=m.board;
+            }
+            out={uid:uid,key:"board:"+row.id,id:row.id,board:doc,revision:(known?.revision||0)+1,
+              remoteRevision:remoteRev(known),remoteBefore:dirty(known)?known?.remoteBefore||null:known?.board||null,dirty:true,tombstone:doc===null};
+            st.put(out);st.delete([uid,row.key]);
+          };
+        };
+        tx.oncomplete=function(){resolve(out);};tx.onabort=function(){reject(tx.error||new Error("Local board save failed"));};
+      });
+      if(result&&valid()){cache.set(row.id,result);if(outbox.get(row.key)===row)outbox.delete(row.key);}
     }
     async function push(row) {
       var query = "?id=" + encodeURIComponent(row.id);
       var r = await api(query, { base: row.base, op: row.op, board: row.board });
       if (!valid()) return;
-      if (r.status === 404 ||
-          (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only")) {
-        localOnly = true;
-        await settleLocal(row);
-        status("Saved locally on this device");
+      if (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only") {
+        cloudUnavailable=true;
+        if(outbox.get(row.key)===row)await settleLocal(row);
+        status("Cloud backup unavailable; saved locally on this device");
         return;
       }
       var newer = outbox.get(row.key);
@@ -212,6 +229,20 @@
         var remote = await cacheBoard(row.id, await get.json());
         newer = outbox.get(row.key);
         if (!newer || !valid()) return;
+        if(!newer.board){
+          if(!remote.board){await settle(newer,null);return;}
+          // User requested delete; stale remote content must not resurrect it.
+          await settle(newer,Object.assign({},newer,{board:null,before:remote.board,base:remoteRev(remote),op:crypto.randomUUID()}));return;
+        }
+        if(!remote.board&&remote.tombstone){
+          // Preserve a genuine conflicting edit in a separate document, never
+          // re-create the tombstoned original id.
+          if(!same(newer.board,newer.before)){
+            var recovery=Object.assign({},newer.board,{id:"b-"+crypto.randomUUID(),t:(newer.board.t||"Board").slice(0,40)+" (recovered edit)",rn:1,u:Date.now()});
+            stage(recovery.id,recovery,null,true);await pending;
+          }
+          await settle(newer,null);state="Deleted board stayed deleted";return;
+        }
         var merged = mergeBoard(newer.before, newer.board, remote.board);
         if (merged.conflict) {
           if (!newer.board) {
@@ -227,100 +258,78 @@
         }
         if (!merged.conflict && !same(remote.board, merged.board)) {
           var replacement = Object.assign({}, newer, { board: merged.board, before: remote.board,
-            base: remote.revision, op: crypto.randomUUID() });
+            base: remoteRev(remote), op: crypto.randomUUID() });
           await settle(newer, replacement);
           return;
         }
         await settle(newer, null);
         return;
       }
-      if (r.status === 413) throw new Error("Board quota reached. Your pending work is saved on this device.");
+      if(r.status===413){
+        // Permanent per-chat failure: keep pending durable but never spin.
+        var current=outbox.get(row.key);
+        if(current===row)await settle(row,Object.assign({},row,{blocked:true}));
+        throw new Error("Board backup quota reached; pending work stays on this device. Export or edit to retry.");
+      }
+      if(r.status===429)throw new Error("Cloud backup rate limited; retrying later.");
       if (!r.ok) throw new Error("Board sync failed. Your pending work stays on this device.");
       var acknowledged = await r.json();
       await cacheBoard(row.id, { board: row.board, revision: acknowledged.revision });
       newer = outbox.get(row.key);
       if (newer === row) await settle(row, null);
       else if (newer && newer.base === row.base) {
-        var rebased = Object.assign({}, newer, { base: acknowledged.revision, before: row.board });
+        var rebased = Object.assign({}, newer, { base: acknowledged.revision, before: row.board, op:crypto.randomUUID() });
         await settle(newer, rebased);
       }
     }
-    var localOnly = false;
-    function refresh() {
-      if (busy || !valid()) return busy;
-      busy = (async function () {
+    function refresh(){
+      if(busy||!valid())return busy;
+      busy=(async function(){
         await pending;
-        var rows = await transaction("readonly", function (store) { return store.index("owner").getAll(uid); }, valid);
-        var persisted = new Set();
-        rows.forEach(function (row) {
-          if (row.key.startsWith("pending:")) {
-            persisted.add(row.key);
-            if (!row.key.startsWith("pending:" + instance + ":")) outbox.set(row.key, row);
-          } else if (row.key.startsWith("board:") && (cache.get(row.id)?.revision || 0) < row.revision) cache.set(row.id, row);
+        var rows=await transaction("readonly",function(store){return store.index("owner").getAll(uid);},valid),persisted=new Set();
+        rows.forEach(function(row){
+          if(row.key.startsWith("pending:")){persisted.add(row.key);if(!row.key.startsWith("pending:"+instance+":"))outbox.set(row.key,row);}
+          else if(row.key.startsWith("board:")&&(cache.get(row.id)?.revision||0)<row.revision)cache.set(row.id,row);
         });
-        outbox.forEach(function (row, key) {
-          if (!persisted.has(key) && !key.startsWith("pending:" + instance + ":")) outbox.delete(key);
-        });
-        var pendingError = "";
-        if (outbox.size) {
-          status(localOnly ? "Saving on this device" : "Syncing chats to server");
-          for (var row of Array.from(outbox.values())) {
-            if (outbox.get(row.key) !== row || !valid()) continue;
-            try {
-              if (localOnly) await settleLocal(row);
-              else await push(row);
-            }
-            catch (err) { pendingError = err.message; }
-          }
+        outbox.forEach(function(row,key){if(!persisted.has(key)&&!key.startsWith("pending:"+instance+":"))outbox.delete(key);});
+        if(!cloudEnabled()||cloudUnavailable){
+          for(var row of Array.from(outbox.values()))if(outbox.get(row.key)===row&&valid())await settleLocal(row);
+          status(cloudUnavailable?"Cloud backup unavailable; saved locally on this device":"Saved locally on this device");return;
         }
-        if (localOnly) { status("Saved locally on this device"); return; }
-        var next = null, serverMetas = new Map();
-        do {
-          var r = await api(next ? "?after=" + encodeURIComponent(next) : "");
-          if (r.status === 404 ||
-              (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only")) {
-            localOnly = true;
-            status("Saved locally on this device");
-            return;
-          }
-          if (!r.ok) throw new Error("Could not refresh account boards");
-          var page = await r.json();
-          for (var meta of page.boards) {
-            serverMetas.set(meta.id, meta);
-            if ((cache.get(meta.id)?.revision || 0) >= meta.revision) continue;
-            var data = { revision: meta.revision, board: null };
-            if (!meta.deleted) {
-              var document = await api("?id=" + encodeURIComponent(meta.id));
-              if (!document.ok) throw new Error("Could not refresh a board");
-              data = await document.json();
-            }
-            await cacheBoard(meta.id, data);
-          }
-          next = page.next;
-        } while (next && valid());
-        // Migration / delete sync: a local chat the server has never
-        // seen is uploaded; a local tombstone newer than the server
-        // copy pushes its delete, so binding KV later (or coming back
-        // online) never resurrects a chat deleted on this device.
-        var outboxIds = new Set(Array.from(outbox.values()).map(function (r) { return r.id; }));
-        cache.forEach(function (row, id) {
-          if (outboxIds.has(id)) return;
-          var meta = serverMetas.get(id);
-          if (!meta && row.board) stage(id, row.board, null, true);
-          else if (meta && !meta.deleted && !row.board &&
-                   row.revision > meta.revision)
-            stage(id, null, { board: { id: id }, revision: meta.revision }, true);
-        });
-        status(pendingError || (outbox.size ? "Chat changes pending sync" : /conflict copy|changed elsewhere/.test(state) ? state : "Chats saved on server"));
-      })().catch(function (err) {
-        status(navigator.onLine ? err.message : "Offline. Board changes stay on this device.");
-      }).finally(function () {
-        busy = null;
-        if (outbox.size && valid()) {
-          clearTimeout(timer);
-          timer = setTimeout(function () { refresh(); }, 350);
+        if(Date.now()<retryAt){schedule(retryAt-Date.now());return;}
+        // Migration only after opt-in. Local revisions never stand in for
+        // server revisions; include local tombstones in migration.
+        var ids=new Set(Array.from(outbox.values()).map(function(r){return r.id;}));
+        cache.forEach(function(row,id){if(dirty(row)&&!ids.has(id))stage(id,row.board,row,true);});
+        await pending;
+        var hadError=false,pendingError="";
+        for(var row of Array.from(outbox.values())){
+          if(row.blocked||outbox.get(row.key)!==row||!valid())continue;
+          try{if(cloudUnavailable||!cloudEnabled())await settleLocal(row);else await push(row);}
+          catch(err){hadError=true;pendingError=err.message;}
         }
-      });
+        if(cloudUnavailable||!cloudEnabled()){status("Saved locally on this device");return;}
+        if(hadError){retryAt=Date.now()+retryDelay;retryDelay=Math.min(120000,retryDelay*2);status(pendingError);return;}
+        var next=null,visited=new Set();
+        do{
+          var r=await api(next?"?after="+encodeURIComponent(next):"");
+          if(r.status===404||(r.headers&&r.headers.get&&r.headers.get("x-assist-boards-mode")==="local-only")){
+            cloudUnavailable=true;status("Cloud backup unavailable; saved locally on this device");return;
+          }
+          if(!r.ok)throw new Error("Could not refresh server boards");
+          var page=await r.json();
+          for(var meta of page.boards||[]){
+            if(remoteRev(cache.get(meta.id))>=meta.revision)continue;
+            var data={revision:meta.revision,board:null};
+            if(!meta.deleted){var document=await api("?id="+encodeURIComponent(meta.id));if(!document.ok)throw new Error("Could not refresh board");data=await document.json();}
+            await cacheBoard(meta.id,data);
+          }
+          next=page.next;if(next&&visited.has(next))throw new Error("Invalid backup cursor");if(next)visited.add(next);
+        }while(next&&valid());
+        retryDelay=5000;retryAt=0;
+        status(outbox.size?"Cloud backup changes pending":/conflict copy|deleted board/i.test(state)?state:"Chats backed up on server");
+      })().catch(function(err){retryAt=Date.now()+retryDelay;retryDelay=Math.min(120000,retryDelay*2);status(navigator.onLine?err.message:"Offline. Board changes stay on this device.");})
+      .finally(function(){busy=null;if(valid()&&Array.from(outbox.values()).some(function(r){return !r.blocked;}))schedule(cloudEnabled()?Math.max(1000,retryAt-Date.now()):350);});
       return busy;
     }
     async function load() {
@@ -369,7 +378,7 @@
     }
     function legacyRecovery() { var data = exportLegacy(); return data ? { count: data.chats.length } : null; }
     return { load: load, boards: localBoards, stage: stage, refresh: refresh, legacyRecovery: legacyRecovery, exportLegacy: exportLegacy, quarantineExists: function () { return valid() && quarantineExists; },
-      preferences: function () { return preferences; }, setPreferences: setPreferences, baseline: function (id) { return cache.get(id) || null; },
+      preferences: function () { return preferences; }, setPreferences: setPreferences, cloudEnabled:cloudEnabled, enableCloud:enableCloud, baseline: function (id) { return cache.get(id) || null; },
       flush: function () { return pending; }, status: function () { return state; } };
   }
   window.SLBoardStore = { open: open, _test: { mergeBoard: mergeBoard, legacyOwner: legacyOwner } };
