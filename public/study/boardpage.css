@@ -2454,3 +2454,87 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 @media(max-width:899.98px){
  .bd:not(.is-sheet):has(.bd-board .sidebar) .bd-fab {top:calc(10px + env(safe-area-inset-top,0px));right:calc(53px + env(safe-area-inset-right,0px));left:auto;bottom:auto;transform:none;}
 }
+
+/* Mobile only: coherent navy/native board chrome, retained composer shell.
+   The toolbar is never remounted or duplicated; tool state stays native. */
+@media(max-width:899.98px){
+  .bd.is-sheet .bd-form {
+    --kc-card:linear-gradient(145deg,color-mix(in srgb,#232f44 89%,var(--bd-native-island,#24262e)),color-mix(in srgb,#1a2639 89%,var(--bd-native-island,#24262e)));
+    --kc-edge:color-mix(in srgb,#38455e 88%,var(--bd-native-island,#24262e));
+    --kc-focus:#816eb3;--kc-text:#e2e8f5;--kc-muted:#bdc9df;
+    --kc-hover:#ffffff0b;--kc-shelf:color-mix(in srgb,#162235 88%,var(--bd-native-island,#24262e));
+    --kc-shelf-edge:#2e3d55;--kc-plus-edge:#485570;--kc-send:#ac91ee;--kc-send-text:#17122a;
+    --kc-send-disabled:#354057;--kc-send-disabled-text:#8a99b2;
+    --kc-menu:#202b40;--kc-menu-edge:#3b4964;--accent:#bca6fa;--accent-text:#d2c3ff;--accent-tint:#bca6fa1c;
+    transition:transform .32s cubic-bezier(.2,.75,.25,1.06);transform:translateY(calc(-1 * var(--bd-toolbar-lift,0px)));
+  }
+  .bd.is-sheet .bd-form .bd-input::placeholder {color:#a0adc5;}
+  .bd.is-sheet .bd-form .bd-shelf {color:#a0aec5;margin-right:42px;}
+  .bd.is-sheet .bd-shelf .bd-toolbar-dots {
+    position:absolute;right:-35px;top:50%;transform:translateY(-50%);width:30px;height:32px;min-height:32px;
+    border-radius:50%;background:linear-gradient(145deg,#2b3749,#192435);border:.5px solid #485570;
+    box-shadow:0 2px 6px #0003;display:grid!important;place-items:center;color:#d1dbee;touch-action:manipulation;padding:5px;
+  }
+  .bd.is-sheet .bd-shelf .bd-toolbar-dots[hidden]{display:none!important;}
+  .bd-toolbar-dots svg{width:16px;height:16px;pointer-events:none;}
+  .bd.is-sheet .bd-shelf .bd-toolbar-dots[aria-expanded="true"]{color:#d9c9ff;border-color:#8f79b5;}
+  /* Both states share real native position and width, transition rightward. */
+  .bd.is-sheet .bd-board .excalidraw--mobile .App-bottom-bar {
+    width:calc(100% - 28px);max-width:760px;transform-origin:right center;
+    transition:transform .32s cubic-bezier(.2,.75,.25,1),opacity .24s ease,visibility .32s;
+  }
+  .bd.is-sheet.bd-mobile-tools-collapsed .bd-board .excalidraw--mobile .App-bottom-bar {
+    transform:translate(-50%) scaleX(.055);opacity:0;visibility:hidden;pointer-events:none!important;
+  }
+  .bd.is-sheet.bd-mobile-tools-collapsed .bd-board .excalidraw--mobile .App-bottom-bar *{pointer-events:none!important;}
+  .bd.is-sheet.bd-mobile-tools-open .bd-board .excalidraw--mobile .App-bottom-bar {
+    transform:translate(-50%) scaleX(1);opacity:1;visibility:visible;
+  }
+  .bd.is-sheet.bd-mobile-tools-open .bd-board .excalidraw--mobile .App-bottom-bar > .App-toolbar {
+    background:color-mix(in srgb,var(--island-bg-color,#24262e) 85%,#233047);
+    border:.5px solid color-mix(in srgb,var(--default-border-color,#485570) 75%,#53617a);border-radius:13px;
+  }
+  /* The hairline follows the exact inner border, with a softened cap. */
+  .bd-thinking-trace rect {x:1px;y:1px;width:calc(100% - 2px);height:calc(100% - 2px);rx:15px;stroke:#bca6fa;stroke-linecap:round;stroke-linejoin:round;}
+  .bd-trace-tail {stroke-width:.48;stroke-dasharray:15 85;opacity:.55;}
+  .bd-trace-head {stroke-width:.72;stroke-dasharray:2.2 97.8;stroke-dashoffset:-13;opacity:.7;filter:blur(.14px);}
+  .bd-card.is-mobile-thinking .bd-thinking-trace rect {animation-duration:4.4s;animation-timing-function:cubic-bezier(.45,.13,.55,.87);}
+  @keyframes bd-trace-head-orbit {from{stroke-dashoffset:-13;}to{stroke-dashoffset:-113;}}
+  .bd-fab .bd-mobile-bot,.bd-fab .bd-mobile-bot svg {color:#f3f5fb;stroke:currentColor;}
+  .bd-fab:has(.bd-mobile-bot) {background:#202632;border-color:#414b5b;}
+}
+@media(prefers-reduced-motion:reduce) {
+ .bd.is-sheet .bd-form,.bd.is-sheet .bd-board .excalidraw--mobile .App-bottom-bar{transition:none!important;}
+}
+@media (max-width:899.98px){
+  .bd.is-sheet .bd-board .excalidraw--mobile .App-bottom-bar{clip-path:inset(0 0 0 0 round 13px);transition:clip-path .32s cubic-bezier(.2,.75,.25,1),opacity .24s ease,visibility .32s;}
+  .bd.is-sheet.bd-mobile-tools-collapsed .bd-board .excalidraw--mobile .App-bottom-bar {transform:translate(-50%);clip-path:inset(0 0 0 96% round 13px);}
+  .bd.is-sheet.bd-mobile-tools-open .bd-board .excalidraw--mobile .App-bottom-bar {transform:translate(-50%);clip-path:none;}
+  /* A tablet may still use the desktop top toolbar. Don't show orphan dots. */
+  .bd.is-sheet:not(:has(.bd-board .excalidraw--mobile .App-bottom-bar)) .bd-toolbar-dots{display:none!important;}
+  .bd.is-sheet:not(:has(.bd-board .excalidraw--mobile .App-bottom-bar)) .bd-form .bd-shelf{margin-right:8px;}
+}
+@media(prefers-reduced-motion:reduce){.bd.is-sheet .bd-board .excalidraw--mobile .App-bottom-bar{transition:none!important;}}
+@media(max-width:899.98px){
+  .bd.is-sheet .bd-form {
+    --surface:#1d293a;--paper:#172235;--paper-sunk:#111b29;--ink:#e2e8f5;--ink-muted:#a0aec5;
+    --border:#3b4964;--border-soft:#2e3d55;--hover:#253248;--accent-fill:#ac91ee;--accent-contrast:#17122a;
+  }
+  .bd.is-sheet #bdMobileBody .bd-pane {
+    --pane-card:#1c293a;--pane-control:#253248;--pane-muted:#a0aec5;--pane-row:38px;
+    color:#e2e8f5;
+  }
+  .bd.is-sheet.bd-mobile-tools-open .bd-board .excalidraw--mobile .App-bottom-bar {animation:bd-native-toolbar-expand .32s cubic-bezier(.2,.75,.25,1);}
+  .bd.is-sheet.bd-mobile-tools-collapsed .bd-board .excalidraw--mobile .App-bottom-bar {animation:bd-native-toolbar-collapse .32s cubic-bezier(.2,.75,.25,1);}
+  @keyframes bd-native-toolbar-expand {
+    from{clip-path:inset(0 0 0 96% round 13px);opacity:0;}
+    99%{clip-path:inset(0 0 0 0 round 13px);opacity:1;}
+    to{clip-path:none;opacity:1;}
+  }
+  @keyframes bd-native-toolbar-collapse {
+    from{clip-path:inset(0 0 0 0 round 13px);opacity:1;visibility:visible;}
+    99%{clip-path:inset(0 0 0 96% round 13px);opacity:0;visibility:visible;}
+    to{clip-path:inset(0 0 0 96% round 13px);opacity:0;visibility:hidden;}
+  }
+}
+@media(prefers-reduced-motion:reduce){.bd.is-sheet .bd-board .excalidraw--mobile .App-bottom-bar{animation:none!important;transition:none!important;}}

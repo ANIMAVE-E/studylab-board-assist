@@ -167,6 +167,16 @@ S.panel=false;w.elInner.emit('pointerdown',{target:fab,pointerId:13});assert(!S.
 w.elInner.emit('click',{target:fab});assert(S.panel,'single tap click opens Assist');
 function mobileClick(act){const b=new N8El('button');b.setAttribute('data-bd',act);b.closest=sel=>sel==='[data-bd]'?b:null;w.elInner.emit('click',{target:b});}
 assert(w.elInner.innerHTML.includes('bdMobileSettings')&&w.elInner.innerHTML.includes('bd-thinking-trace'),'in-place settings and trace mounted');
+assert(w.elInner.innerHTML.includes('data-bd="mobile-tools"'),'toolbar dots mounted');
+assert(w.elInner.querySelector('.bd').classList.contains('bd-mobile-tools-collapsed'),'open composer collapses native toolbar');
+const nativeBar=w.elInner.querySelector('.bd-board .excalidraw--mobile .App-bottom-bar');
+nativeBar.nodeType=1;nativeBar.removeAttribute=k=>delete nativeBar.attrs[k];
+nativeBar.getBoundingClientRect=()=>({top:510,bottom:560,height:50,left:14,right:376,width:362});
+nativeBar.offsetHeight=50;
+w.elInner.querySelector('.bd-shelf').getBoundingClientRect=()=>({bottom:538,top:507,height:31,left:20,right:340,width:320});
+mobileClick('mobile-tools');assert(S.mobileToolsOpen);assert(w.elInner.querySelector('.bd').classList.contains('bd-mobile-tools-open'));assert.equal(S.mobileToolbarLift,37);
+assert(!nativeBar.inert,'native toolbar is interactive after expanding');
+mobileClick('mobile-tools');assert(!S.mobileToolsOpen&&nativeBar.inert,'collapse keeps native tools mounted but noninteractive');
 mobileClick('mobile-gear');assert.equal(S.mobilePage,'settings');assert(w.elInner.querySelector('.bd-card').classList.contains('is-mobile-settings'));
 mobileClick('mobile-storage');assert.equal(S.mobilePage,'storage');assert.equal(w.elInner.querySelector('#bdMobileBody').getAttribute('data-page'),'storage');
 mobileClick('mobile-back');assert.equal(S.mobilePage,'settings');
@@ -226,6 +236,18 @@ for(const val of ['medium','high','max','low']){
   assert.equal(payloads.at(-1).reasoning.effort,val,'actual serialized provider effort '+val);
   assert(!S.busy);assert(!S.mobileThinking,'thinking stops after response');
 }
+providerReply='Okay, we can continue.';S.boardAI=true;
+const priorCount=payloads.length;assert(w.T.ask('हाँ हाँ'));await n8Tick(30);
+assert.equal(payloads.length,priorCount+1,'acknowledgment goes through the actual model path, not a deterministic laser command');
+assert(payloads.at(-1).input.some(x=>x.role==='user'&&x.content.includes('हाँ हाँ')));
+assert(!S.busy);
+const boardHost=w.elInner.querySelector('.bd-board');boardHost.clientWidth=390;boardHost.clientHeight=750;
+const beforeLaser=w.created.filter(e=>e.getAttribute('class')==='bd-laser-trail').length;
+providerReply='Okay, let us continue.\ntool: laser';assert(w.T.ask('हाँ हाँ'));await n8Tick(50);
+assert.equal(w.mounts.at(-1).appState.activeTool?.type,'laser','model tool selection remains a real native selection');
+assert.equal(w.created.filter(e=>e.getAttribute('class')==='bd-laser-trail').length,beforeLaser,'model selection never invents a host demo stroke');
+assert(S.msgs.at(-1).t.includes('Okay, let us continue.'),'normal prose not replaced by tool receipt');
+assert(!S.busy);
 providerReply='[[action: delete-all-chats]]';S.boardAI=false;
 assert(w.T.ask('Please manage my unwanted conversations'));await n8Tick(20);
 assert(dialog()?.innerHTML.includes('Delete 3 chats?'));assert.equal(w.records.size,3,'provider cannot delete before user tap');
@@ -244,4 +266,4 @@ m.appState.selectedElementsAreBeingDragged=false;w.T.finishCanvasGesture({pointe
 assert.equal(w.records.get(movedId).scene.elements[0].x,234);assert.equal(w.records.get(movedId).scene.elements[0].y,456);
 w.BP.teardown();w.BP.render(['board'],w.elInner,w.elFoot);await w.settle();
 assert.equal(w.T.state().chatId,movedId);assert.equal(w.T.state().scene.elements[0].x,234);assert.equal(w.T.state().scene.elements[0].y,456);
-w.BP.teardown();console.log('PASS actual phone-width entry point, in-card settings, advanced, history, web search, double tap collapse/single tap restore, thinking lifecycle, four stored/payload efforts, explicit approval/cancel/stale scope, provider-requested deletion, native drag release and reload');process.exit(0);
+w.BP.teardown();console.log('PASS actual phone-width entry point, native toolbar toggle and lift, acknowledgment and no fabricated laser demo, in-card settings, advanced, history, web search, double tap collapse/single tap restore, thinking lifecycle, four stored/payload efforts, explicit approval/cancel/stale scope, provider-requested deletion, native drag release and reload');process.exit(0);
