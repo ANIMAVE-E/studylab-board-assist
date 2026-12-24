@@ -2298,5 +2298,24 @@ function visualTestLayout(w) {
   const delayed=T.nativeDelta({op:'add',actionId:'draw',payload:{id:'new'}},[],[pending],['new'],true)
   check('delayed learner-edited addition is not inverse-deleted',delayed.changed.length===0&&delayed.unrelated.includes('new'))
 }
+
+// Qwen board-action drift (2026-12-24): ```excalidraw fence + multi-line
+// sticky + bare DSL must draw, not leak into chat as "No board action".
+{
+  const fw = 'Let me explain on the board.\n\n```excalidraw\n' +
+    'text title[Firmware Explained]\n' +
+    'text def[Firmware is software in device memory.]\n' +
+    'sticky note1[Key points:\n- Lives in flash\n- Runs at power on]\n' +
+    'arrow def -> note1\n```\n\nDone.'
+  const ex = DSL.extract(fw)
+  check('qwen excalidraw fence extracted as draw block', ex.blocks.length === 1 && !ex.prose.includes('text title'), JSON.stringify(ex))
+  const c = DSL.compile(ex.blocks[0])
+  check('qwen firmware block compiles zero-error with elements', c.errors.length === 0 && c.all.length >= 3, c.errors.join('; '))
+  const bare = DSL.extract('Here:\ntext a[Hello]\nb[World|service]\na -> b')
+  check('bare DSL lines salvaged as block', bare.blocks.length === 1 && DSL.compile(bare.blocks[0]).errors.length === 0)
+  const code = DSL.extract('Code:\n```js\nconst x = [1,2];\nfunction f(){ return x; }\n```')
+  check('real code fence stays prose', code.blocks.length === 0 && code.prose.includes('const x'))
+}
+
 console.log(`\nboarddsl tests: ${passed} passed, ${failed} failed, ${knownFails} known-fail (N0 strict)`)
 process.exit(failed ? 1 : 0)

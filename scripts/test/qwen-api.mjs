@@ -254,3 +254,13 @@ res = await worker.fetch(post({ messages: msgs }),
 j = await res.json()
 assert.equal(j.text, 'answer in reasoning')
 console.log('qwen-api no-answer regressions: passed')
+
+// Board-action wiring: concrete [[draw]] example in tool knowledge +
+// one repair round when a board request gets chat-only text.
+{
+  const bp = fs.readFileSync(new URL('../../public/study/boardpage.js', import.meta.url), 'utf8')
+  assert.match(bp, /EXACT FORM \(copy it; NEVER a code fence/)
+  assert.match(bp, /board-repair/)
+  assert.match(bp, /repaired: true/)
+  console.log('qwen board-action wiring: passed')
+}

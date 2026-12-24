@@ -1518,6 +1518,7 @@
   var BOARD_TOOL_KNOWLEDGE =
     "Chat management: action: list-chats | action: delete-chat current or exact chat ID/title | action: delete-all-chats. The host requests explicit approval for chat deletion; canvas clear is separate. " +
     "Board capabilities: Excalidraw tools accept [[draw]]...[[/draw]] DSL statements. Tool, action and toggle directives control native UI. " +
+    "EXACT FORM (copy it; NEVER a code fence, never ```excalidraw, never raw JSON): [[draw]]\ntitle: Firmware\nfw[Firmware|service]\ntext def[Stored in flash memory; controls the hardware]\nfw -> def\n[[/draw]] One statement per line, labels on one line. Put the explanation INSIDE the draw block as text/sticky/shape labels; after the block write ONE short chat line only and do not repeat the board content in chat. Chat-only text does not change the board. " +
     "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
     "MORE TOOLS: Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
     "SIDEBAR: Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
@@ -5898,6 +5899,32 @@
         });
         return;
       }
+    }
+    // Board On + a teach/draw/write request + chat-only reply = the model
+    // missed the board (Qwen firmware case). ONE repair round: ask it to
+    // put that same content on the board as a [[draw]] block. No loop:
+    // ctx.repaired makes the second reply final either way.
+    if (ctx.boardMode && !ctx.repaired && ctx.entryBody &&
+        /\b(draw|write|explain|teach|show|diagram|board|note|label|make|create|describe|samjha|likho|banao)\b/i.test(String(ctx.q || ""))) {
+      blog("board-repair", "chat-only reply to a board request; one repair round");
+      S.busy = true; ctx.live.busy = true;
+      ctx.live.t = "Putting that on the board\u2026"; paintMsgs();
+      setStatus("Putting that on the board\u2026");
+      var repairBody = Object.assign({}, ctx.entryBody, {
+        boardState: "",
+        question: String(ctx.q || "") +
+          "\n[Host: your previous reply was chat text only, so nothing was drawn. " +
+          "Now put the explanation on the board: reply with ONE [[draw]]...[[/draw]] block " +
+          "(title:, shapes id[Label|kind], text id[explanation], sticky id[remember], a -> b; " +
+          "one statement per line, no code fence, no raw JSON), then one short chat line. " +
+          "Do not repeat the explanation in chat.]",
+        history: (ctx.entryBody.history || ctx.history || []).concat(
+          [{ role: "assistant", text: prose.slice(0, 1500) }]).slice(-12) });
+      sendAsk(repairBody, ctx.live, ctx.seq, ctx.mine).then(function (j2) {
+        finishAsk(j2, Object.assign({}, ctx, { entryBody: repairBody,
+          history: repairBody.history, repaired: true }));
+      });
+      return;
     }
     // No board tool requested: deliver the model's ordinary chat response.
     S.busy = false; stepEnd(false);
