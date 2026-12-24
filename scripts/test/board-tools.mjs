@@ -75,7 +75,9 @@ const fn = new Function('S', 'rawApi', 'blog', 'sceneElements',
   block + '; return { activateBoardTool, setBoardToggle, parseToolDirectives,' +
   ' toolIntentFromQuestion, toggleIntentFromQuestion, executeToolDirectives,' +
   ' boardAction, actionIntentFromQuestion, boardFullStateText,' +
-  ' cursorRevealOrder, cursorScreenPoint,' +
+  ' cursorRevealOrder, cursorScreenPoint, pureCommandIntent,' +
+  ' userIntentDirs, executeToolDirectivesAsync, activateBoardToolAsync,' +
+  ' laserTrailDemo,' +
   ' BOARD_TOOL_TYPES, BOARD_TOGGLES }')
 const T = fn(S, rawApi, blog, sceneElements, sceneElementsAll, resetLesson,
   exportAs, importLibrary, setPanel, fakeDocument, fakeWindow, fakeFetch,
@@ -133,7 +135,7 @@ check('log recorded selection', logs.some(l => /board-tool: tool selected: stick
 
 // prompt + wiring present in shipped code
 check('prompt teaches tool: directive', /never claim a tool is selected/.test(bp))
-check('finishAsk executes directives', /executeToolDirectives\(dirs\)/.test(bp))
+check('finishAsk executes directives async', /executeToolDirectivesAsync\(dirs\)/.test(bp))
 check('intent guard wired', /toolIntentFromQuestion\(ctx\.q/.test(bp))
 
 // ---- NO user-only: every action executes + verifies ----
@@ -260,6 +262,64 @@ check('cursor svg black arrow thin purple stroke',
   /fill="#111111" stroke="#8b5cf6" stroke-width="1\.2"/.test(bp))
 check('draw branch uses step-by-step cursor',
   /aiCursorDraw\(appliedIds\)/.test(bp) && /aiCursorVisit\(dirs\)/.test(bp))
+
+// ---- DETERMINISTIC pure commands (no model, anti-hallucination) ----
+const pureCases = [
+  ['select laser pointer', 'tools', 'laser pointer'],
+  ['use the laser pointer', 'tools', 'laser pointer'],
+  ['laser pointer', 'tools', 'laser pointer'],
+  ['select sticky note', 'tools', 'sticky note'],
+  ['activate eraser', 'tools', 'eraser'],
+  ['switch to rectangle tool', 'tools', 'rectangle'],
+  ['open the library', 'actions', 'open-library'],
+  ['open find', 'actions', 'open-find'],
+  ['open menu', 'actions', 'menu'],
+  ['export as png', 'actions', 'export'],
+  ['undo', 'actions', 'undo'],
+  ['select all', 'actions', 'select-all'],
+  ['clear the board', 'actions', 'clear-board'],
+  ['reset the canvas', 'actions', 'reset-canvas'],
+  ['zoom in', 'actions', 'zoom-in'],
+  ['close panels', 'actions', 'close-panels'],
+  ['turn on grid', 'toggles', 'grid'],
+  ['dark mode', 'toggles', 'theme'],
+]
+for (const [q, kind, want] of pureCases) {
+  const d = T.pureCommandIntent(q)
+  const got = d && (kind === 'tools' ? d.tools[0]
+    : kind === 'actions' ? d.actions[0].name : d.toggles[0].name)
+  check('pure command: ' + q, got === want)
+}
+for (const q of ['teach me load balancer', 'explain laser pointer',
+    'draw a diagram of DNS', 'what is a sticky note?',
+    'use laser pointer to explain this diagram step by step please',
+    'how does export work?']) {
+  check('not hijacked: ' + q, T.pureCommandIntent(q) === null)
+}
+check('ask() deterministic path wired before model',
+  /pureCommandIntent\(q\)/.test(bp) && /deterministic \(no model\)/.test(bp))
+check('directive markdown tolerant', (() => {
+  const d = T.parseToolDirectives('**tool: laser**\n`action: open-library`')
+  return d.tools[0] === 'laser' && d.actions[0].name === 'open-library' })())
+
+// ---- ASYNC verify: React-like delayed state (live laser bug) ----
+S.api = freshApi(false)
+const realSet = S.api.api.setActiveTool
+S.api.api.setActiveTool = ({ type }) =>
+  setTimeout(() => { state.activeTool = { type } }, 120)
+const syncR = T.activateBoardTool('laser pointer')
+check('sync verify false-fails on async state (root cause)', !syncR.ok)
+const asyncR = await T.activateBoardToolAsync('laser pointer')
+check('async verify laser selected', asyncR.ok &&
+  state.activeTool.type === 'laser')
+const execR = await T.executeToolDirectivesAsync(
+  { tools: ['sticky'], toggles: [{ name: 'grid', value: 'on' }],
+    actions: [{ name: 'open-library', arg: '' }] })
+check('async execute all categories', execR.ok && execR.lines.length === 3)
+check('laser trail demo guarded without host',
+  (await T.laserTrailDemo()) === false)
+check('laser trail code present', /bd-laser-trail/.test(bp) &&
+  /laserTrailDemo\(\)/.test(bp))
 
 console.log('\n' + pass + ' pass, ' + fail + ' fail')
 process.exit(fail ? 1 : 0)

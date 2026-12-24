@@ -2506,6 +2506,47 @@
     try { return S.api && S.api.getAppState ? S.api.getAppState() : null; }
     catch (e) { return null; }
   }
+  // React state updates are ASYNC: reading appState in the same tick
+  // after setActiveTool/updateScene returns the OLD state, so sync
+  // verification false-failed live (tool actually selected, sheet stayed
+  // covering the board, user could not see/use it). Async paths poll.
+  var _pendingVerify = null;
+  function boardWait(ms) {
+    return new Promise(function (res) { setTimeout(res, ms); });
+  }
+  function pollVerify(check, timeoutMs) {
+    var deadline = Date.now() + (timeoutMs || 900);
+    var step = function () {
+      var ok = false;
+      try { ok = !!check(boardAppState()); } catch (e) {}
+      if (ok) return Promise.resolve(true);
+      if (Date.now() >= deadline) return Promise.resolve(false);
+      return boardWait(60).then(step);
+    };
+    return step();
+  }
+  function clickToolbarTool(type) {
+    // Real DOM fallback: click Excalidraw's own toolbar button
+    // (data-testid="toolbar-<type>"), opening the extra-tools menu first
+    // for tools that live there (laser/sticky/frame/embed/bucket/...).
+    if (typeof document === "undefined" || !S.el || !S.el.querySelector)
+      return Promise.resolve(false);
+    var find = function () {
+      return S.el.querySelector('[data-testid="toolbar-' + type + '"]');
+    };
+    var btn = find();
+    if (btn) { btn.click(); return Promise.resolve(true); }
+    var trig = S.el.querySelector(".App-toolbar__extra-tools-trigger") ||
+      S.el.querySelector('[aria-label="More tools"]') ||
+      S.el.querySelector('[title="More tools"]');
+    if (!trig) return Promise.resolve(false);
+    trig.click();
+    return boardWait(220).then(function () {
+      var b2 = find();
+      if (b2) { b2.click(); return true; }
+      return false;
+    });
+  }
   function activateBoardTool(name) {
     var key = String(name || "").toLowerCase().trim().replace(/\s+tool$/, "");
     var type = BOARD_TOOL_TYPES[key];
@@ -2521,11 +2562,13 @@
       blog("error", "board-tool " + type + " failed: " + (e && e.message || e));
       return { ok: false, type: type, error: String(e && e.message || e) };
     }
+    _pendingVerify = function (st2) {
+      return !!(st2 && st2.activeTool && st2.activeTool.type === type); };
     var st = boardAppState();
     var active = st && st.activeTool && st.activeTool.type;
     var ok = active === type;
-    blog(ok ? "board-tool" : "error",
-      "tool " + (ok ? "selected" : "NOT selected") + ": " + type +
+    blog("board-tool",
+      "tool " + (ok ? "selected" : "pending verify") + ": " + type +
       " (activeTool=" + (active || "unknown") + ")");
     return { ok: ok, type: type, label: BOARD_TOOL_LABELS[type] || type,
       active: active || null,
@@ -2561,6 +2604,8 @@
       try { api.updateScene({ appState: { activeTool:
         Object.assign({}, cur && cur.activeTool, { type: curType, locked: on }) } }); }
       catch (e) { return { ok: false, name: key, error: String(e && e.message || e) }; }
+      _pendingVerify = function (st2) {
+        return !!(st2 && st2.activeTool && !!st2.activeTool.locked === on); };
       var st1 = boardAppState();
       var ok1 = !!(st1 && st1.activeTool && !!st1.activeTool.locked === on);
       blog(ok1 ? "board-tool" : "error", "toggle tool-lock=" + on +
@@ -2584,13 +2629,14 @@
       if (spec[1].indexOf(val) < 0)
         return { ok: false, name: key, error: "value must be " + spec[1].join("/") };
     }
+    _pendingVerify = function (st2) { return !!st2 && st2[spec[0]] === val; };
     var patch = {}; patch[spec[0]] = val;
     try { api.updateScene({ appState: patch }); }
     catch (e) { blog("error", "board-toggle " + key + " failed: " + (e && e.message || e));
       return { ok: false, name: key, error: String(e && e.message || e) }; }
     var st = boardAppState();
     var ok = !!st && st[spec[0]] === val;
-    blog(ok ? "board-tool" : "error", "toggle " + key + "=" + val +
+    blog("board-tool", "toggle " + key + "=" + val +
       " (" + spec[0] + "=" + (st ? st[spec[0]] : "unknown") + ") verified=" + ok);
     return { ok: ok, name: key, value: String(val),
       error: ok ? "" : spec[0] + " is " + (st ? st[spec[0]] : "unknown") };
@@ -2598,7 +2644,8 @@
   function parseToolDirectives(text) {
     var tools = [], toggles = [], actions = [];
     var clean = String(text || "").split("\n").filter(function (line) {
-      var m = line.match(/^\s*(tool|toggle|action)\s*:\s*(.+?)\s*$/i);
+      var m = line.match(/^\s*(?:[-*>]\s*)?\*{0,2}`{0,3}(tool|toggle|action)\s*:\s*(.+?)`{0,3}\*{0,2}\.?\s*$/i) ||
+        line.match(/\[\[\s*(tool|toggle|action)\s*:\s*([^\]]+?)\s*\]\]/i);
       if (!m) return true;
       if (/^tool$/i.test(m[1])) tools.push(m[2]);
       else if (/^action$/i.test(m[1])) {
@@ -2616,7 +2663,8 @@
   }
   function toolIntentFromQuestion(q) {
     var s = " " + String(q || "").toLowerCase().replace(/[^a-z ]+/g, " ") + " ";
-    if (!/\b(select|choose|activate|switch|pick|use|open|turn on|enable)\b/.test(s))
+    if (!/\b(select|choose|activate|switch|pick|use|open|turn on|enable|give me|i want|need|start|grab|take)\b/.test(s) &&
+        !/^\s*(laser pointer|sticky note|bucket fill|draw to shape|web embed|hand|selection|lasso|pencil|eraser|rectangle|diamond|ellipse|arrow|line|text|image|frame|laser)\s*(tool)?\s*$/.test(s))
       return null;
     var names = Object.keys(BOARD_TOOL_TYPES).sort(function (a, b) {
       return b.length - a.length; });
@@ -2630,8 +2678,17 @@
       s.match(/\b(grid|zen mode|view mode|snap to objects|arrow binding|snap to midpoints|toolbar hints|tool lock)\s+(on|off)\b/);
     if (m) return m[3] ? { name: m[3], value: m[2] }
       : { name: m[1], value: m[2] };
+    var bx = s.match(/\bbox selection\b[^.]*\b(wrap|contain|overlap)\b/);
+    if (bx) return { name: "box-selection", value: bx[1] };
+    var inp = s.match(/\binput\b[^.]*\b(mouse|trackpad)\b/) ||
+      s.match(/\b(mouse|trackpad)\s+input\b/);
+    if (inp && /\b(use|switch|set|select|change)\b/.test(s))
+      return { name: "input", value: inp[1] };
+    var bg = s.match(/\bcanvas background\b[^.]*?(#[0-9a-f]{3,8})\b/);
+    if (bg) return { name: "canvas background", value: bg[1] };
     var t = s.match(/\b(light|dark)\s+mode\b/);
-    if (t && /\b(switch|turn|set|use|select|change)\b/.test(s))
+    if (t && (/\b(switch|turn|set|use|select|change)\b/.test(s) ||
+        /^\s*(light|dark)\s+mode\s*$/.test(s)))
       return { name: "theme", value: t[1] };
     return null;
   }
@@ -2657,6 +2714,152 @@
     });
     return { ok: !failures.length && lines.length > 0, lines: lines,
       failures: failures };
+  }
+  function activateBoardToolAsync(name) {
+    var r = activateBoardTool(name);
+    if (r.ok || !r.type) return Promise.resolve(r);
+    var check = _pendingVerify;
+    return pollVerify(check, 700).then(function (ok) {
+      if (ok) { blog("board-tool", "tool selected: " + r.type +
+          " (verified after async state update)");
+        return { ok: true, type: r.type, label: r.label, active: r.type, error: "" }; }
+      return clickToolbarTool(r.type).then(function (clicked) {
+        if (!clicked) return r;
+        return pollVerify(check, 900).then(function (ok2) {
+          blog(ok2 ? "board-tool" : "error", "tool " + r.type +
+            " via toolbar button click, verified=" + ok2);
+          return ok2 ? { ok: true, type: r.type, label: r.label,
+              active: r.type, error: "" } : r;
+        });
+      });
+    });
+  }
+  function boardActionAsync(name, arg) {
+    _pendingVerify = null;
+    var r = boardAction(name, arg);
+    if (r.ok || !_pendingVerify) return Promise.resolve(r);
+    var check = _pendingVerify, label = r.error;
+    return pollVerify(check, 900).then(function (ok) {
+      if (!ok) { blog("error", "board-action failed: " + r.error); return r; }
+      var line = String(label || name).replace(/: state did not change.*$/, "") +
+        " (verified after async state update)";
+      blog("board-action", line);
+      return { ok: true, line: line };
+    });
+  }
+  function setBoardToggleAsync(name, value) {
+    _pendingVerify = null;
+    var r = setBoardToggle(name, value);
+    if (r.ok || !_pendingVerify) return Promise.resolve(r);
+    return pollVerify(_pendingVerify, 900).then(function (ok) {
+      if (!ok) return r;
+      blog("board-tool", "toggle " + r.name + "=" + r.value +
+        " (verified after async state update)");
+      return { ok: true, name: r.name, value: r.value, error: "" };
+    });
+  }
+  function executeToolDirectivesAsync(dirs) {
+    var lines = [], failures = [], chain = Promise.resolve();
+    (dirs.tools || []).forEach(function (t) {
+      chain = chain.then(function () {
+        return activateBoardToolAsync(t).then(function (r) {
+          if (r.ok) lines.push(r.label + " tool selected on the board" +
+            (r.type === "stickynote" ? " \u2014 tap the board to place the sticky note." :
+             r.type === "text" ? " \u2014 tap the board to add text." :
+             r.type === "laser" ? " \u2014 drag on the board, the red trail follows." :
+             " \u2014 it is the active tool now."));
+          else failures.push("Could not select " + t + " tool: " + r.error);
+        });
+      });
+    });
+    (dirs.actions || []).forEach(function (a) {
+      chain = chain.then(function () {
+        return boardActionAsync(a.name, a.arg).then(function (r) {
+          if (r.ok) lines.push(r.line);
+          else failures.push("Could not " + a.name + ": " + r.error);
+        });
+      });
+    });
+    (dirs.toggles || []).forEach(function (t) {
+      chain = chain.then(function () {
+        return setBoardToggleAsync(t.name, t.value).then(function (r) {
+          if (r.ok) lines.push("Toggle set: " + r.name + " = " + r.value + " (verified).");
+          else failures.push("Could not set " + t.name + ": " + r.error);
+        });
+      });
+    });
+    return chain.then(function () {
+      return { ok: !failures.length && lines.length > 0, lines: lines,
+        failures: failures };
+    });
+  }
+  // Visible laser trail: real synthetic pointer drag on the canvas
+  // (Excalidraw laserTrails) PLUS a guaranteed-visible overlay trail, so
+  // selecting laser is never invisible. Fades out; tool stays active.
+  function laserTrailDemo() {
+    if (typeof document === "undefined" || !S.el || !S.el.querySelector)
+      return Promise.resolve(false);
+    var host = S.el.querySelector(".bd-board");
+    if (!host || !host.clientWidth) return Promise.resolve(false);
+    var W = host.clientWidth, H = host.clientHeight;
+    var pts = [[0.18,0.62],[0.34,0.38],[0.5,0.58],[0.66,0.34],[0.82,0.55]]
+      .map(function (f) { return { x: W * f[0], y: H * f[1] }; });
+    var svg = document.createElementNS ?
+      document.createElementNS("http://www.w3.org/2000/svg", "svg") : null;
+    if (svg) {
+      svg.setAttribute("class", "bd-laser-trail");
+      svg.setAttribute("width", W); svg.setAttribute("height", H);
+      svg.style.cssText = "position:absolute;inset:0;pointer-events:none;" +
+        "z-index:60;overflow:visible";
+      var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M" + pts.map(function (pt) {
+        return Math.round(pt.x) + " " + Math.round(pt.y); }).join(" L"));
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "#e03131");
+      path.setAttribute("stroke-width", "4");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      path.style.filter = "drop-shadow(0 0 6px rgba(224,49,49,.85))";
+      var dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      var last = pts[pts.length - 1];
+      dot.setAttribute("cx", last.x); dot.setAttribute("cy", last.y);
+      dot.setAttribute("r", "7"); dot.setAttribute("fill", "#e03131");
+      dot.style.filter = "drop-shadow(0 0 8px rgba(224,49,49,.95))";
+      svg.appendChild(path); svg.appendChild(dot);
+      if (getComputedStyle(host).position === "static")
+        host.style.position = "relative";
+      host.appendChild(svg);
+      try {
+        var len = path.getTotalLength ? path.getTotalLength() : 600;
+        path.style.strokeDasharray = len;
+        path.style.strokeDashoffset = len;
+        path.getBoundingClientRect();
+        path.style.transition = "stroke-dashoffset .9s ease-out, opacity .7s ease 1.6s";
+        path.style.strokeDashoffset = "0"; path.style.opacity = "0";
+        dot.style.transition = "opacity .7s ease 1.6s"; dot.style.opacity = "0";
+      } catch (e) {}
+      setTimeout(function () { if (svg.parentNode) svg.parentNode.removeChild(svg); }, 2600);
+    }
+    // Synthetic drag so Excalidraw's own laser trail fires too.
+    try {
+      var canvas = host.querySelector("canvas");
+      var rect = host.getBoundingClientRect();
+      if (canvas && typeof PointerEvent !== "undefined") {
+        var fire = function (type, pt, buttons) {
+          canvas.dispatchEvent(new PointerEvent(type, { bubbles: true,
+            cancelable: true, pointerId: 9871, pointerType: "mouse",
+            isPrimary: true, button: 0, buttons: buttons,
+            clientX: rect.left + pt.x, clientY: rect.top + pt.y }));
+        };
+        fire("pointerdown", pts[0], 1);
+        pts.slice(1).forEach(function (pt, i) {
+          setTimeout(function () { fire("pointermove", pt, 1); }, 140 * (i + 1));
+        });
+        setTimeout(function () { fire("pointerup", pts[pts.length - 1], 0); }, 140 * pts.length);
+      }
+    } catch (e) {}
+    blog("board-tool", "laser trail shown (visible demo drag)");
+    return boardWait(950).then(function () { return true; });
   }
   // ---- AI board ACTIONS + FULL VISIBILITY (owner rule 2026-12-24) -----
   // NO user-only restrictions. The AI can do everything on this board:
@@ -2756,14 +2959,15 @@
   function appPatch(patch, label, verify) {
     var api = rawApi();
     if (!api) return actFail(label, "board not mounted");
+    _pendingVerify = verify || null;
     try { api.updateScene({ appState: patch }); }
     catch (e) { return actFail(label, String(e && e.message || e)); }
     var st = boardAppState();
     var ok = verify ? verify(st) : true;
     return ok ? actOk(label + " (verified)")
-      : actFail(label, "state did not change (" + JSON.stringify(
+      : { ok: false, error: label + ": state did not change (" + JSON.stringify(
           st && { openSidebar: st.openSidebar, openMenu: st.openMenu,
-            openDialog: st.openDialog, openPopup: st.openPopup }) + ")");
+            openDialog: st.openDialog, openPopup: st.openPopup }) + ")" };
   }
   function newElId(p) {
     return p + "-" + Date.now().toString(36) + "-" +
@@ -3104,7 +3308,13 @@
   function actionIntentFromQuestion(q) {
     var s = " " + String(q || "").toLowerCase() + " ";
     var rules = [
-      [/\b(reset|clear)\b[^.]*\b(canvas|board|chat)\b/, "reset-canvas", ""],
+      [/\breset\b[^.]*\b(canvas|board|chat)\b/, "reset-canvas", ""],
+      [/\bclear\b[^.]*\b(board|canvas|all|everything)\b/, "clear-board", ""],
+      [/\b(close|hide)\b[^.]*\b(panels|menus|dialogs|sidebar|library|find)\b/, "close-panels", ""],
+      [/\b(open|show)\b[^.]*\bcharts?\b/, "charts", ""],
+      [/\b(open|show)\b[^.]*\b(shape properties|properties)\b/, "shape-properties", ""],
+      [/\b(open|show|change)\b[^.]*\bcanvas background\b/, "canvas-background", ""],
+      [/\bdeselect\b/, "deselect", ""],
       [/\bbrowse\b[^.]*\blibrar/, "browse-libraries", ""],
       [/\b(open|show)\b[^.]*\blibrary\b/, "open-library", ""],
       [/\binsert\b[^.]*\blibrary\b[^.]*\b(\d+)\b/, "insert-library", "$1"],
@@ -3130,11 +3340,44 @@
       if (m) return { name: rules[i][1],
         arg: rules[i][2] === "$1" ? (m[1] || "") : rules[i][2] };
     }
+    var findM = s.match(/\bfind\b\s+(?:text\s+)?["']?([a-z0-9][a-z0-9 _-]{0,40}?)["']?\s*$/);
+    if (findM && !/\b(find|search)\s+(panel|tab)\b/.test(s))
+      return { name: "find", arg: findM[1].trim() };
     var url = String(q || "").match(/https?:\/\/\S+/);
+    if (url && /\b(add|import)\b[^.]*\blibrary\b/.test(s))
+      return { name: "add-library", arg: url[0] };
+    if (url && /\b(load|open)\b[^.]*\b(scene|board)\b/.test(s))
+      return { name: "load-scene", arg: url[0] };
     if (url && /\b(embed|web embed)\b/.test(s))
       return { name: "web-embed", arg: url[0] };
     if (url && /\b(insert|add)\b[^.]*\bimage\b/.test(s))
       return { name: "insert-image", arg: url[0] };
+    return null;
+  }
+  // Pure board command = short imperative that needs NO model: execute
+  // deterministically at once. This is the anti-hallucination path --
+  // the model never gets to claim "selected" in prose. Teaching /
+  // question / draw requests are NOT pure commands and go to the model.
+  function pureCommandIntent(q) {
+    var s = String(q || "").trim();
+    if (!s || s.length > 90) return null;
+    if (/\b(teach|explain|draw|diagram|what|why|how|when|where|which|who|meaning|example|difference|compare|quiz|check my|walk me|tell me about|describe)\b/i.test(s))
+      return null;
+    var ai = actionIntentFromQuestion(s);
+    if (ai) return { tools: [], toggles: [], actions: [ai] };
+    var ti = toolIntentFromQuestion(s);
+    if (ti) return { tools: [ti], toggles: [], actions: [] };
+    var gi = toggleIntentFromQuestion(s);
+    if (gi) return { tools: [], toggles: [gi], actions: [] };
+    return null;
+  }
+  function userIntentDirs(q) {
+    var ai = actionIntentFromQuestion(q);
+    if (ai) return { tools: [], toggles: [], actions: [ai] };
+    var ti = toolIntentFromQuestion(q);
+    if (ti) return { tools: [ti], toggles: [], actions: [] };
+    var gi = toggleIntentFromQuestion(q);
+    if (gi) return { tools: [], toggles: [gi], actions: [] };
     return null;
   }
   // ---- AI CURSOR (owner, 2026-12-24): little cute black arrow, thin
@@ -7397,7 +7640,20 @@
         } catch (e) { drawErr = String(e && e.message || e); }
       });
       blog(drawn ? "board-draw" : "error", drawn ? "applied " + drawn + " block(s), elements: " + appliedIds.slice(0, 30).join(",") + ((got.errors || []).length ? " | compile warnings: " + got.errors.map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ").slice(0, 300) : "") : "board-draw failed: " + drawErr);
-      var toolRes = executeToolDirectives(toolDirs);
+      // User intent ALWAYS executes too, even when the model drew --
+      // prose claiming "laser selected" beside a diagram is not doing.
+      var intentDirsD = userIntentDirs(ctx.q || ctx.displayQ);
+      if (intentDirsD) {
+        intentDirsD.tools.forEach(function (t) {
+          if (toolDirs.tools.indexOf(t) < 0) toolDirs.tools.push(t); });
+        intentDirsD.actions.forEach(function (a) {
+          if (!toolDirs.actions.some(function (x) { return x.name === a.name; }))
+            toolDirs.actions.push(a); });
+        intentDirsD.toggles.forEach(function (t) {
+          if (!toolDirs.toggles.some(function (x) { return x.name === t.name; }))
+            toolDirs.toggles.push(t); });
+      }
+      executeToolDirectivesAsync(toolDirs).then(function (toolRes) {
       S.busy = false; stepEnd(!drawn);
       ctx.live.busy = false; ctx.live.quizPending = false;
       ctx.live.t = (prose || (drawn ? "Drawn on the board." : "I could not draw that: " + drawErr)) +
@@ -7419,6 +7675,7 @@
         if (drawn && innerWidth < 900) setPanel(false);
         releaseComposerQueue();
       }
+      });
       return;
     }
     if (ctx.boardMode && !got.lessons.length) {
@@ -7436,16 +7693,20 @@
       }
       if (dirs.tools.length || dirs.toggles.length ||
           (dirs.actions || []).length) {
-        var res = executeToolDirectives(dirs);
-        S.busy = false; stepEnd(!res.ok);
-        ctx.live.busy = false; ctx.live.quizPending = false;
-        ctx.live.t = res.lines.concat(res.failures).join("\n") ||
-          "I could not do that on the board.";
-        if (!res.ok) ctx.live.retry = true;
-        setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
-        if (res.ok && innerWidth < 900) setPanel(false); // show the board/tool
-        if (res.ok) aiCursorVisit(dirs);
-        paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+        executeToolDirectivesAsync(dirs).then(function (res) {
+          S.busy = false; stepEnd(!res.ok);
+          ctx.live.busy = false; ctx.live.quizPending = false;
+          ctx.live.t = res.lines.concat(res.failures).join("\n") ||
+            "I could not do that on the board.";
+          if (!res.ok) ctx.live.retry = true;
+          setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
+          if (innerWidth < 900) setPanel(false); // never cover the board
+          var isLaser2 = (dirs.tools || []).some(function (t) {
+            return /laser/.test(String(t).toLowerCase()); });
+          if (res.ok && isLaser2) laserTrailDemo();
+          else if (res.ok) aiCursorVisit(dirs);
+          paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+        });
         return;
       }
     }
@@ -7692,6 +7953,33 @@
       return true;
     }
     if (S.busy) return false;
+    // DETERMINISTIC BOARD COMMAND (owner fix 2026-12-24): a pure tool/
+    // action/toggle command executes NOW, locally -- no model call, so
+    // no prose hallucination, no waiting, no credits. Verified async
+    // (React state), sheet closes on phone so the board/tool is visible.
+    if (!opts.noUser && S.boardAI !== false) {
+      var pureDirs = pureCommandIntent(q);
+      if (pureDirs) {
+        pushMsg("u", q);
+        var pureMine = S;
+        blog("board-command", "deterministic (no model): " + q);
+        executeToolDirectivesAsync(pureDirs).then(function (res) {
+          if (S !== pureMine) return;
+          var line = res.lines.concat(res.failures).join("\n") ||
+            "I could not do that on the board.";
+          pushMsg("a", line);
+          setStatus(res.ok ? res.lines[0] : "Could not do that \u2014 " +
+            (res.failures[0] || "unknown error"));
+          if (innerWidth < 900) setPanel(false); // never cover the board
+          paintMsgs(); save();
+          var isLaser = (pureDirs.tools || []).some(function (t) {
+            return /laser/.test(String(t).toLowerCase()); });
+          if (res.ok && isLaser) laserTrailDemo();
+          else if (res.ok) aiCursorVisit(pureDirs);
+        });
+        return true;
+      }
+    }
     if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
         !opts.quiz && !opts.critique && isSmallChat(q)) {
       opts = Object.assign({}, opts, { smallChat: true, textOnly: true, notCheckAnswer: true });

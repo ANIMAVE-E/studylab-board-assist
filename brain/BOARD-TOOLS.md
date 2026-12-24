@@ -191,3 +191,21 @@ click ring on arrival, status "Drawing step i/N: <label>", total
 capped ~5s, reduced-motion = instant. Tool/action directives: cursor
 visits the toolbar/menu/library spot and clicks. Diagrams are drawn,
 never printed all at once.
+
+
+## Deterministic execution fix (2026-12-24, laser live bug)
+
+Root cause: Excalidraw/React state updates are async. Sync verification
+read the OLD activeTool (e.g. `lasso`) in the same tick, false-failed,
+and the Assist sheet stayed covering the board -- tool looked unselected
+/unusable, especially laser. Also user intent only ran after the model
+reply and was skipped when the model drew or failed.
+
+Fix: pure tool/action/toggle commands execute deterministically in
+`ask()` before any model call (no hallucination, no credits); async
+poll-verify (900ms) + real toolbar-button DOM fallback
+(`data-testid="toolbar-<type>"`, extra-tools menu first); user intent
+also merges into model replies even when a diagram drew; sheet closes
+on phone for every board command; laser shows a visible red trail demo
+(synthetic canvas drag + overlay) and stays active for the user's drag.
+Teaching/question/draw requests are never hijacked as pure commands.
