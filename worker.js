@@ -114,7 +114,12 @@ const QWEN_DEFAULT_BASE_URL =
 const QWEN_DEFAULT_MODEL = "Qwen3.8-27B Q4_K_M";
 
 function qwenBaseUrl(env) {
-  return String(env.QWEN_BASE_URL || QWEN_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  // Accept the bare tunnel origin, but also tolerate QWEN_BASE_URL
+  // pasted as .../v1 or the full .../v1/chat/completions endpoint.
+  return String(env.QWEN_BASE_URL || QWEN_DEFAULT_BASE_URL).trim()
+    .replace(/\/+$/, "")
+    .replace(/\/v1\/chat\/completions$/, "")
+    .replace(/\/v1$/, "");
 }
 function splitQwenThink(raw) {
   const t = String(raw == null ? "" : raw);
@@ -171,7 +176,19 @@ async function proxyQwen(request, env) {
   };
   const effortName = EFFORTS[body.effort] ? body.effort : "low";
   const effort = EFFORTS[effortName];
-  const withEffort = messages.concat([{ role: "system", content: effort.instruction }]);
+  // Effort instruction goes in the FIRST system message (merged with
+  // the board system prompt when present), never as a system message
+  // appended after the user turn: llama.cpp/Qwen chat templates can
+  // reject that shape with HTTP 500 (live: fast upstream 500 while a
+  // plain single-user test passed).
+  const withEffort = messages.slice();
+  const sysIdx = withEffort.findIndex((m) => m.role === "system");
+  if (sysIdx >= 0) {
+    withEffort[sysIdx] = { role: "system",
+      content: withEffort[sysIdx].content + "\n\n" + effort.instruction };
+  } else {
+    withEffort.unshift({ role: "system", content: effort.instruction });
+  }
   const payload = {
     model: env.QWEN_MODEL || QWEN_DEFAULT_MODEL,
     messages: withEffort,
@@ -199,9 +216,10 @@ async function proxyQwen(request, env) {
   let upstream;
   try {
     upstream = await callUpstream(payload);
-    if (upstream.status === 400) {
-      // Some OpenAI-compatible servers reject unknown optional params.
-      // Retry once without reasoning_effort/chat_template_kwargs; the
+    if (upstream.status === 400 || upstream.status === 500) {
+      // Some OpenAI-compatible servers reject unknown optional params
+      // (400, or a bare 500 from a custom Kaggle server). Retry once
+      // without reasoning_effort/chat_template_kwargs; the
       // max_tokens budget + effort instruction above still apply.
       const { reasoning_effort, chat_template_kwargs, ...plain } = payload;
       upstream = await callUpstream(plain);
