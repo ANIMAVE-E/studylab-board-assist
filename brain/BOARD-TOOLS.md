@@ -23,14 +23,14 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 
 ## Harness (how the model sees / acts / fails)
 
-- Model input each Board-On ask: system prompt + tool map below +
-  `[Current board full state]` — EVERYTHING: every element
-  (id/type/text/position/size/angle/locked/group/frame/container/
-  file/link/selected), active tool (+locked), every toggle value
-  (theme/grid/zen/view/snap/binding/midpoints/hints/box-selection/
-  input/background), zoom/scroll, open sidebar/menu/dialog/popup,
-  current selection, files, and every library item numbered with its
-  texts. Also sent as `body.boardState` for any provider path.
+- Model input each Board-On ask: stable system capability map plus
+  `[Current board full state]` from the live native Board Awareness API.
+  Every element is discoverable by its exact ID and page; the live
+  observation carries coordinates, viewport, arrow endpoints, style,
+  selection, tool/toggle states and menus. Scope can be requested with
+  `[[observe: viewport]]`, `[[observe: page 2]]` or
+  `[[observe: ids a,b]]`. No screenshots or mandatory model warm-up.
+  See [BOARD-AWARENESS.md](BOARD-AWARENESS.md).
 - Model output: prose + at most one `[[draw]]...[[/draw]]` DSL block.
   Client compiles (`boarddsl.js`) and applies directly
   (`nativeBoard.applyCompiled`); no lesson/check/player in between.
@@ -54,7 +54,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 
 | Tool | Use | DSL |
 |---|---|---|
-| Hand | Pan/move canvas by dragging | `zoom: a\|all` (camera) |
+| Hand | Pan/move canvas by dragging | `zoom: a,b\|all` (responsive camera) |
 | Selection (arrow) | Tap/drag select, move, resize | `lasso: a, b` selects |
 | Pencil / freedraw | Hand-drawn strokes | `sketch id[Curve]` |
 | Eraser | Tap element to delete it | `erase: a`; `clear:` all elements (chat stays) |
@@ -72,7 +72,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 | Frame tool | Section/group boundary | `frame id[Name] {a, b}` |
 | Web Embed | Embed web page/link on canvas | `action: web-embed <url>` places it; `tool: web embed` selects tool |
 | Draw to shape | Rough stroke auto-cleaned to shape | `sketch …` or clean shape directly |
-| Laser pointer | Temporary pointer trail | `laser: a`; `highlight: a` rings element |
+| Laser pointer | Temporary pointer trail | `laser: a` traces a temporary target ring using live viewport coordinates; `highlight: a` rings element |
 | Bucket fill | Fill closed shape with colour | kind on shape, e.g. `id[Label\|service]` |
 | Generate → Text to diagram (AI) | Excalidraw built-in text→diagram | model does this natively via `[[draw]]` |
 | Generate → Mermaid to Excalidraw | Paste Mermaid → diagram | model outputs equivalent `[[draw]]` |

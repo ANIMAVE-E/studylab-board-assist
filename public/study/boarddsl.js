@@ -2157,13 +2157,13 @@
       (st.actions || []).forEach(function (a) {
         var ids = a.ids || [];
         if (a.type === "highlight" || a.type === "laser")
-          ids.forEach(function (id) { push(rest, "highlight", { id: id }); });
+          ids.forEach(function (id) { push(rest, "highlight", { id: id, kind: a.type }); });
         else if (a.type === "erase")
           ids.forEach(function (id) { push(rest, "erase", { id: id }); });
         else if (a.type === "zoom")
-          ids.forEach(function (id) {
-            if (id === "all") push(rest, "pan", { scope: "all" });
-            else push(rest, "focus", { id: id }); });
+          { if (ids.indexOf("all") >= 0) push(rest, "pan", { scope: "all" });
+              else if (ids.length===1) push(rest, "focus", {id:ids[0]});
+              else if(ids.length) push(rest, "focus", {ids:ids.slice()}); }
         else if (a.type === "lasso" || a.type === "select")
           push(rest, "group", { id: "group" + (++groupN), members: ids.slice() });
         else if (a.type === "clear") push(rest, "erase", { scope: "board" });
@@ -2229,7 +2229,7 @@
     connect: ["id", "from", "to", "label", "style", "points"],
     annotate: ["id", "text", "label", "targetId"].concat(placementFields),
     update: ["id", "label", "text", "kind", "layer", "points"].concat(placementFields),
-    erase: ["id", "scope"], highlight: ["id", "kind"], focus: ["id"], pan: ["id", "x", "y", "scope"],
+    erase: ["id", "scope"], highlight: ["id", "kind"], focus: ["id", "ids"], pan: ["id", "x", "y", "scope"],
     group: ["id", "label", "members"], newRegion: ["id", "label"]
   };
   var safeTypes = ["rectangle", "diamond", "ellipse", "rounded", "text", "sticky", "frame", "sketch", "image", "line", "arrow", "freedraw"];
@@ -2256,6 +2256,7 @@
       if (key === "points" && (!Array.isArray(value) || value.length < 2 || value.length > 100 ||
           value.some(function (pt) { return !Array.isArray(pt) || pt.length !== 2 || !pt.every(function (n) {
             return Number.isFinite(n) && Math.abs(n) <= 100000; }); }))) return "Invalid path points";
+      if (key === "ids" && (!Array.isArray(value) || !value.length || value.length > 80 || value.some(function(id){return typeof id!=="string"||!exactId.test(id);}))) return "Invalid focus ids";
       if (key === "members" && (!Array.isArray(value) || !value.length || value.length > 40 ||
           value.some(function (id) { return typeof id !== "string" || !exactId.test(id) || id === p.id; }))) return "Invalid group members";
     }
@@ -2265,6 +2266,7 @@
     if (p.kind != null && (op === "highlight" ? !["highlight","laser"].includes(p.kind) : !/^[a-z][a-z0-9+-]{0,31}$/.test(p.kind))) return "Invalid element kind";
     if (p.layer != null && !["front", "back"].includes(p.layer)) return "Invalid layer";
     if (p.style != null && !["solid", "dashed", "line", "curved", "bold", "bidirectional"].includes(p.style)) return "Invalid line style";
+    if (op === "focus" && (!p.id && !p.ids || p.id && p.ids)) return "Focus requires one target or a set of exact targets";
     if (op === "pan" && !((p.id && p.scope == null && p.x == null && p.y == null) ||
         (p.id == null && p.scope === "all" && p.x == null && p.y == null) ||
         (p.id == null && p.scope == null && Number.isFinite(p.x) && Number.isFinite(p.y)))) return "Pan requires one target";
@@ -2687,7 +2689,8 @@
           err = nativeError("duplicate_id", "relation label id already exists",
             "use a new relation id", relationId);
       }
-      if (!err && ["update", "highlight", "focus"].indexOf(action.op) >= 0) err = ref(p.id, action.op);
+      if (!err && ["update", "highlight"].indexOf(action.op) >= 0) err = ref(p.id, action.op);
+      if (!err && action.op==="focus") (p.ids||[p.id]).forEach(function(id){if(!err)err=ref(id,"focus");});
       if (!err && action.op === "annotate" && p.targetId != null) err = ref(p.targetId, "annotate target");
       if (!err && action.op === "pan" && p.id != null) err = ref(p.id, "pan");
       if (!err && action.op === "group")
@@ -3339,8 +3342,9 @@
               adapter.updateScene({ captureUpdate: "NEVER",
                 appState: { selectedElementIds: { [p.id]: true } } });
           } else if (a.op === "focus") {
-            if (adapter.focus) adapter.focus([p.id]);
-            else if (adapter.pan) adapter.pan({ id: p.id });
+            if (adapter.focus) adapter.focus(p.ids||[p.id]);
+            else if (adapter.pan && p.id) adapter.pan({ id: p.id });
+            else throw nativeError("tool_unavailable","Group focus needs a native focus adapter");
           } else if (a.op === "pan") {
             if (adapter.pan) adapter.pan(p);
             else if (adapter.focus && p.id) adapter.focus([p.id]);
@@ -3388,7 +3392,8 @@
         if (["add", "annotate", "group", "newRegion"].indexOf(a.op) >= 0)
           expect.present.push(p.id);
         if (a.op === "connect") expect.present.push(p.id || ("e_" + p.from + "_" + p.to));
-        if (["update", "highlight", "focus"].indexOf(a.op) >= 0) expect.present.push(p.id);
+        if (["update", "highlight"].indexOf(a.op) >= 0) expect.present.push(p.id);
+        if(a.op==="focus") expect.present=expect.present.concat(p.ids||[p.id]);
         if (a.op === "pan" && p.id) expect.present.push(p.id);
         if (a.op === "erase" && p.scope !== "board") expect.absent.push(p.id);
         if (a.op === "erase" && p.scope === "board") {
@@ -3729,9 +3734,9 @@
             else if (a.type === "erase")
               ids.forEach(function (id) { push("erase", { id: id }); });
             else if (a.type === "zoom")
-              ids.forEach(function (id) {
-                if (id === "all") push("pan", { scope: "all" });
-                else push("focus", { id: id }); });
+              { if (ids.indexOf("all") >= 0) push("pan", { scope: "all" });
+              else if (ids.length===1) push("focus", {id:ids[0]});
+              else if(ids.length) push("focus", {ids:ids.slice()}); }
             else if (a.type === "lasso" || a.type === "select")
               push("group", { id: "group-" + turnId + "-" + (n + 1), members: ids.slice() });
             else if (a.type === "clear") {

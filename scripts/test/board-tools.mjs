@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+await import('../../public/study/board-awareness.js')
 const bp = readFileSync(join(root, 'public/study/boardpage.js'), 'utf8')
 const block = bp.split('// __BOARD_TOOL_BLOCK_START__')[1]
   .split('// __BOARD_TOOL_BLOCK_END__')[0]
@@ -65,7 +66,7 @@ const importLibrary = async (url) => { importedLib.push(url); return true }
 const setPanel = (open) => panelCalls.push(open)
 const fakeDocument = { body: { appendChild() {} },
   createElement: () => ({ click() { this.clicked = true } }) }
-const fakeWindow = { open: (u) => openedUrls.push(u) }
+const fakeWindow = { SLBoardAwareness: globalThis.SLBoardAwareness, open: (u) => openedUrls.push(u) }
 const fakeFetch = async () => ({ ok: true, json: async () => ({
   elements: [{ id: 'z', type: 'diamond', x: 0, y: 0, width: 60, height: 60,
     text: 'Loaded?' }], files: {} }) })

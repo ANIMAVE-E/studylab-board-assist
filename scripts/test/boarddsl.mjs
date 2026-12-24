@@ -509,7 +509,7 @@ server[Server|server]`)
   check('gap nav: deletions need live->missing transition + appending guard',
     bp.includes('S.liveIdsPrev') && bp.includes('S.appending'))
   check('gap camera: zoom never clamped up past fit (no right crop)',
-    bp.includes('Math.max(0.05, Math.min(maxZoom, zFit))'))
+    bp.includes('A.fit(els,v,{maxZoom:1.1,minZoom:.1})') && bp.includes('Target larger than minimum zoom permits'))
   check('gap streaming: stripMarkers removes <lesson> blocks',
     bp.includes('(?:draw|lesson)'))
 }
@@ -1004,7 +1004,7 @@ gw -> queue`)
   check('n3 host: Stop invalidates generation/timers/reveal/camera/pulse/abort',
     stop.includes('invalidateTurnWork("stop")') &&
     bp.includes('S.revealSeq++; S._camSeq') && bp.includes('S.appending = false') &&
-    bp.includes('pulseGen !== S.turnGen'))
+    bp.includes('S.turnGen===turn&&S.mountGen===mount') && bp.includes('!current()||!svg.isConnected'))
   check('n3 host: reset clears pending/gates (no ghost), pause/resume explicit',
     reset.includes('clearCheckGate(S.agenda); clearConceptGate(S.agenda)') &&
     reset.includes('resetTeacherSession') && bp.includes('function pauseAgenda') &&
