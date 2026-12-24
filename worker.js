@@ -29,11 +29,7 @@ export default {
         message: "Use /api/meta on this host." }, 501);
     }
     if (url.pathname === "/api/assist-boards") {
-      return new Response(JSON.stringify({ error: "local_only",
-        message: "Boards are saved on this device on this host." }),
-        { status: 501, headers: { "content-type": "application/json",
-          "cache-control": "no-store",
-          "x-assist-boards-mode": "local-only" } });
+      return assistBoards(request, env, url);
     }
 
     // Everything else: static assets (index.html, public/study/**, ...).
@@ -216,4 +212,120 @@ function json(obj, status) {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
+}
+
+// ---- Server chat storage (Cloudflare KV) ---------------------------
+// Board chats (messages + drawing scene per chat) are stored on the
+// server in KV so they survive refresh / device-storage clears and a
+// delete stays deleted. Bind a KV namespace as CHATS (preferred) --
+// see brain/CHAT-SYNC.md. The LOGS namespace is accepted as a fallback
+// (chat records use the "chat:" key prefix, logs use "log:") so one
+// namespace bound under either name works. Without any KV binding the
+// endpoint answers 501 local-only and chats stay on the device
+// (boardstore.js persists deletes locally in that mode too).
+//
+// Protocol (boardstore.js is the client):
+//   GET  /api/assist-boards[?after=<cursor>]
+//        -> { boards: [{id, revision, deleted}], next }
+//   GET  /api/assist-boards?id=<chatId>
+//        -> { board, revision, deleted }
+//   PUT  /api/assist-boards?id=<chatId>  { base, op, board|null }
+//        -> { revision } | 409 { revision } | 413 quota
+// board:null is a delete: a tombstone record is kept (never removed)
+// so refresh / another tab / another device cannot resurrect the chat.
+// base is the revision the client based its change on; a mismatch is a
+// 409 and the client merges or keeps a conflict copy. op makes a
+// retried PUT idempotent. The owner header is a random per-device
+// token the client generates (there is no login on this host), so one
+// visitor's chats are not listed to another; it is not an account.
+
+const CHAT_MAX_BODY = 8 * 1024 * 1024; // KV value limit is 25MB
+const CHAT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const CHAT_OWNER_RE = /^[A-Za-z0-9_-]{16,128}$/;
+
+function chatKv(env) { return env.CHATS || env.LOGS || null; }
+
+async function assistBoards(request, env, url) {
+  const kv = chatKv(env);
+  if (!kv) {
+    return new Response(JSON.stringify({ error: "local_only",
+      message: "Chats are saved on this device until a KV namespace is bound as CHATS (see brain/CHAT-SYNC.md)." }),
+      { status: 501, headers: { "content-type": "application/json",
+        "cache-control": "no-store",
+        "x-assist-boards-mode": "local-only" } });
+  }
+  const owner = request.headers.get("x-board-owner") || "";
+  if (!CHAT_OWNER_RE.test(owner)) {
+    return json({ error: "bad_owner",
+      message: "x-board-owner device token required." }, 400);
+  }
+  const prefix = "chat:" + owner + ":";
+  const id = url.searchParams.get("id");
+
+  if (request.method === "GET" && !id) {
+    const after = url.searchParams.get("after") || undefined;
+    const listed = await kv.list({ prefix, limit: 1000, cursor: after });
+    const boards = (listed.keys || []).map((k) => ({
+      id: k.name.slice(prefix.length),
+      revision: (k.metadata && k.metadata.revision) || 0,
+      deleted: !!(k.metadata && k.metadata.deleted),
+    })).filter((b) => CHAT_ID_RE.test(b.id));
+    return json({ boards, next: listed.list_complete ? null : listed.cursor }, 200);
+  }
+
+  if (!id || !CHAT_ID_RE.test(id)) {
+    return json({ error: "bad_id", message: "Valid chat id required." }, 400);
+  }
+  const key = prefix + id;
+
+  if (request.method === "GET") {
+    const raw = await kv.get(key);
+    if (!raw) return json({ board: null, revision: 0, deleted: true }, 200);
+    let rec;
+    try { rec = JSON.parse(raw); } catch { rec = null; }
+    if (!rec || typeof rec.revision !== "number")
+      return json({ board: null, revision: 0, deleted: true }, 200);
+    return json({ board: rec.deleted ? null : rec.board,
+      revision: rec.revision, deleted: !!rec.deleted }, 200);
+  }
+
+  if (request.method !== "PUT") {
+    return json({ error: "method_not_allowed", message: "Use GET or PUT." }, 405);
+  }
+  const text = await request.text();
+  if (text.length > CHAT_MAX_BODY) {
+    return json({ error: "too_large",
+      message: "Chat is too large to save on the server." }, 413);
+  }
+  let body;
+  try { body = JSON.parse(text); } catch {
+    return json({ error: "bad_request", message: "Body must be JSON." }, 400);
+  }
+  const base = body && body.base, op = body && body.op, board = body && body.board;
+  if (!Number.isInteger(base) || base < 0 ||
+      typeof op !== "string" || !op || op.length > 128 ||
+      (board !== null && (typeof board !== "object" || Array.isArray(board) ||
+        board.id !== id))) {
+    return json({ error: "bad_request",
+      message: "Expected { base, op, board|null } with board.id matching ?id=." }, 400);
+  }
+  let existing = null;
+  const raw = await kv.get(key);
+  if (raw) { try { existing = JSON.parse(raw); } catch { existing = null; } }
+  const current = existing && typeof existing.revision === "number"
+    ? existing.revision : 0;
+  if (existing && existing.op === op) {
+    return json({ revision: current, deduped: true }, 200); // retry of same PUT
+  }
+  if (base !== current) {
+    return json({ error: "conflict", revision: current }, 409);
+  }
+  const revision = current + 1;
+  const record = { id, revision, deleted: board === null,
+    board: board === null ? null : board, op,
+    updatedAt: new Date().toISOString() };
+  await kv.put(key, JSON.stringify(record),
+    { metadata: { revision, deleted: record.deleted,
+        updatedAt: record.updatedAt } });
+  return json({ revision }, 200);
 }
