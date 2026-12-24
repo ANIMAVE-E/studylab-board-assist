@@ -4577,32 +4577,38 @@
     el.title = "Context " + shown + "% (" + source +
       (used != null && limit ? ", " + used + " / " + limit + " tokens" : "") + ")";
   }
-  // The board's model picker can configure the owner's Meta Model API without
-  // leaving the board. The key stays in the password input until an explicit
-  // discovery or save request to the existing owner-scoped encrypted registry.
-  var META_API_BASE = "https://api.meta.ai/v1";
-  function metaProviderOwner() {
-    var me = window.SL && SL.account && SL.account.me && SL.account.me();
-    return me && me.isAdmin && !SL.viewAs && me.id != null ? String(me.id) : null;
-  }
-  function validMetaModel(id) { return typeof id === "string" && /^[A-Za-z0-9._:/@-]{1,100}$/.test(id) && !id.includes("://"); }
-  function metaProviderBody(op, key, model, providerId) {
-    var value = String(key || "").trim(), existing = Number.isSafeInteger(providerId) && providerId > 0;
-    if ((!value && !existing) || (value && !/^[^\s]{8,500}$/.test(value))) throw new Error("Enter a valid API key.");
-    if (op !== "provider-models" && op !== "provider-save") throw new Error("Invalid provider operation.");
-    var ids = Array.isArray(model) ? Array.from(new Set(model.map(function (m) { return String(m || "").trim(); }).filter(Boolean))) : [String(model || "").trim()];
-    if (op === "provider-save" && (!ids.length || ids.length > 30 || ids.some(function (id) { return !validMetaModel(id); }))) throw new Error("Select 1 to 30 valid model IDs.");
-    var body = { op: op, name: "Meta Model API", url: META_API_BASE, key: value, models: op === "provider-save" ? ids : [] };
-    if (existing) body.id = providerId;
-    return body;
-  }
-
-  var META_LOCAL_KEY = "studylab:meta-local-v1";
+  // Meta models run server-side only: Assist POSTs to /api/meta on the
+  // Cloudflare Worker, which holds the META_API_KEY secret. No API key
+  // is entered or stored in this browser. Only the chosen model, effort
+  // and model settings persist locally (studylab:meta-server-v1).
   var META_MODELS = ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"];
-  function localMeta() { try { var v = JSON.parse(localStorage.getItem(META_LOCAL_KEY) || "null");
-    if (!v || !v.key || !v.model) return null;
-    if (v.model === "muse-ember-1.0") v.model = "muse-ember-1.1";
-    return v; } catch (e) { return null; } }
+  var META_SEL_KEY = "studylab:meta-server-v1";
+  var META_OLD_KEY = "studylab:meta-local-v1"; // pre-Cloudflare local-key record
+  function metaSel() {
+    try {
+      var v = JSON.parse(localStorage.getItem(META_SEL_KEY) || "null");
+      if (!v || META_MODELS.indexOf(v.model) < 0) {
+        // Migrate the old local-key record: keep model/effort/settings,
+        // drop the key itself, then delete the old record below.
+        var old = JSON.parse(localStorage.getItem(META_OLD_KEY) || "null");
+        if (old) {
+          if (old.model === "muse-ember-1.0") old.model = "muse-ember-1.1";
+          v = { model: META_MODELS.indexOf(old.model) >= 0 ? old.model : "muse-spark-1.3",
+                effort: old.effort || "low", settings: old.settings || {} };
+        } else v = { model: "muse-spark-1.3", effort: "low", settings: {} };
+        try { localStorage.setItem(META_SEL_KEY, JSON.stringify(v)); } catch (e) {}
+      }
+      try { localStorage.removeItem(META_OLD_KEY); } catch (e) {}
+      if (["low", "medium", "high", "max"].indexOf(v.effort) < 0) v.effort = "low";
+      if (!v.settings || typeof v.settings !== "object") v.settings = {};
+      return v;
+    } catch (e) { return { model: "muse-spark-1.3", effort: "low", settings: {} }; }
+  }
+  function saveMetaSel(patch) {
+    var v = Object.assign({}, metaSel(), patch);
+    try { localStorage.setItem(META_SEL_KEY, JSON.stringify(v)); } catch (e) {}
+    return v;
+  }
   function metaSettings(lm) {
     var d = { temperature: 0.4, top_p: 0.95, max_output_tokens: 2500, stream: true };
     var s = lm && lm.settings && lm.settings[lm.model] || {};
@@ -4612,21 +4618,20 @@
       stream: typeof s.stream === "boolean" ? s.stream : d.stream };
   }
   function saveMetaSettings(patch) {
-    var lm = localMeta(); if (!lm) return;
+    var lm = metaSel();
     lm.settings = lm.settings || {};
     lm.settings[lm.model] = Object.assign({}, metaSettings(lm), patch);
-    try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify(lm)); } catch (e) {}
+    saveMetaSel({ settings: lm.settings });
   }
   function paintMetaSettings() {
     var box = S && S.el && S.el.querySelector("#bdMetaSettings");
     if (!box) return;
     if (box.contains(document.activeElement)) return; // keep typing
-    var lm = localMeta();
-    if (!lm) { box.innerHTML = ""; return; }
+    var lm = metaSel();
     var set = metaSettings(lm);
     box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
       '<div class="bd-pane__storage bd-meta-settings">' +
-      '<p><b>' + E(lm.model) + '</b><br>POST api.meta.ai/v1/responses</p>' +
+      '<p><b>' + E(lm.model) + '</b><br>POST /api/meta (Cloudflare Worker secret)</p>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
       '<label>Max output tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
@@ -4635,7 +4640,7 @@
   }
   function diag(stage, error) {
     if (!S) return;
-    var lm = localMeta();
+    var lm = metaSel();
     S.lastDiag = { stage: stage, error: error ? String(error).slice(0, 300) : "",
       model: lm ? lm.model : (boardPick() && boardPick().model) || "auto",
       effort: (boardPick() && boardPick().effort) || (lm && lm.effort) || "low",
@@ -4652,8 +4657,6 @@
   var BOARD_LOG_KEY = "studylab:board-log-v1";
   function blogRedact(t) {
     t = String(t == null ? "" : t);
-    var lm = null; try { lm = localMeta(); } catch (e) {}
-    if (lm && lm.key) t = t.split(lm.key).join("[REDACTED-KEY]");
     return t.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
       .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
       .slice(0, 4000);
@@ -4705,156 +4708,6 @@
       '</div><p>' + rows.length + ' entries saved.</p></div>';
     var pre = box.querySelector(".bd-log__pre");
     if (pre) pre.scrollTop = pre.scrollHeight;
-  }
-  function openMetaLocalDialog() {
-    var mine = S; if (!mine || mine.busy || mine.metaProviderDialog) return;
-    var cur = localMeta(), trigger = mine.el.querySelector(".bd-modelbtn");
-    mine.modelpop = false; paintModel();
-    var dlg = document.createElement("dialog");
-    dlg.className = "bd-meta-provider"; dlg.setAttribute("aria-labelledby", "bdMetaLocalTitle");
-    var models = META_MODELS.slice();
-    if (cur && models.indexOf(cur.model) < 0) models.unshift(cur.model);
-    dlg.innerHTML = '<header class="bd-meta-provider__header"><div class="bd-meta-provider__title">' + metaModelMark() + '<h2 id="bdMetaLocalTitle">Add Meta API key</h2></div>' +
-      '<button type="button" class="bd-meta-close" data-meta-close aria-label="Close Meta connection" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
-      '<p id="bdMetaLocalHint">Saved only in this browser. Used directly for Assist when no backend is connected. Never sent to Study Lab servers.</p></header>' +
-      '<div class="bd-meta-provider__body">' +
-      '<label class="bd-meta-field">API key<input data-meta-key type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="500" placeholder="' + (cur ? "Saved — paste to replace" : "Paste your API key") + '"></label>' +
-      '<label class="bd-meta-field">Model<select data-meta-model-select>' + models.map(function (m) { return '<option value="' + E(m) + '"' + (cur && cur.model === m ? " selected" : "") + '>' + E(m) + '</option>'; }).join("") + '</select></label>' +
-      '<label class="bd-meta-field">Optional manual model ID<input data-meta-model maxlength="100" spellcheck="false" placeholder="Overrides the model above"></label></div>' +
-      '<footer class="bd-meta-provider__footer"><p data-meta-status data-state="neutral" role="status" aria-live="polite">' + (cur ? "A key is saved in this browser for " + E(cur.model) + "." : "Paste your Meta API key.") + '</p>' +
-      '<div class="bd-meta-provider__actions">' + (cur ? '<button type="button" class="bd-btn" data-meta-clear>Clear saved key</button>' : "") +
-      '<button type="button" class="bd-btn" data-meta-cancel>Cancel</button><button type="button" class="bd-btn bd-btn--main" data-meta-save>Save in this browser</button></div></footer>';
-    dlg.setAttribute("aria-describedby", "bdMetaLocalHint");
-    var key = dlg.querySelector("[data-meta-key]"), sel = dlg.querySelector("[data-meta-model-select]"),
-      manual = dlg.querySelector("[data-meta-model]"), status = dlg.querySelector("[data-meta-status]"), closed = false;
-    function dispose() { if (closed) return; closed = true; key.value = "";
-      if (mine.metaProviderDialog === dispose) mine.metaProviderDialog = null;
-      if (dlg.open) dlg.close(); dlg.remove(); if (S === mine && trigger) trigger.focus(); }
-    mine.metaProviderDialog = dispose;
-    dlg.addEventListener("cancel", function (ev) { ev.preventDefault(); dispose(); });
-    dlg.addEventListener("close", dispose);
-    dlg.querySelector("[data-meta-close]").addEventListener("click", dispose);
-    dlg.querySelector("[data-meta-cancel]").addEventListener("click", dispose);
-    var clearBtn = dlg.querySelector("[data-meta-clear]");
-    if (clearBtn) clearBtn.addEventListener("click", function () {
-      try { localStorage.removeItem(META_LOCAL_KEY); } catch (e) {}
-      dispose(); paintModel(); setStatus("Meta API key cleared from this browser."); });
-    dlg.querySelector("[data-meta-save]").addEventListener("click", function () {
-      var value = key.value.trim() || (cur && cur.key) || "", model = manual.value.trim() || sel.value;
-      if (!/^[^\s]{8,500}$/.test(value)) { status.textContent = "Enter a valid API key."; status.setAttribute("data-state", "error"); return; }
-      if (!validMetaModel(model)) { status.textContent = "Enter a valid model ID."; status.setAttribute("data-state", "error"); return; }
-      try { localStorage.setItem(META_LOCAL_KEY, JSON.stringify({ key: value, model: model, effort: (cur && cur.effort) || "low", settings: (cur && cur.settings) || {} })); }
-      catch (e) { status.textContent = "This browser could not save the key."; status.setAttribute("data-state", "error"); return; }
-      dispose(); paintModel(); setStatus("Meta API key saved in this browser. Assist will use " + model + "."); });
-    mine.el.appendChild(dlg);
-    try { dlg.showModal(); key.focus(); } catch (e) { dispose(); setStatus("This browser could not open the API key form."); }
-  }
-  function openMetaProviderDialog() {
-    var owner = metaProviderOwner(), mine = S;
-    if (!owner || !mine || mine.busy || mine.metaProviderDialog) return;
-    var trigger = mine.el.querySelector(".bd-modelbtn"), chatGen = mine.chatGen;
-    mine.modelpop = false; paintModel();
-    var dlg = document.createElement("dialog");
-    dlg.className = "bd-meta-provider"; dlg.setAttribute("aria-labelledby", "bdMetaProviderTitle");
-    dlg.innerHTML = '<header class="bd-meta-provider__header"><div class="bd-meta-provider__title">' + metaModelMark() + '<h2 id="bdMetaProviderTitle">Add Meta API key</h2></div>' +
-      '<button type="button" class="bd-meta-close" data-meta-close aria-label="Close Meta connection" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
-      '<p id="bdMetaProviderHint">Connect once and tick the models you want in the board model menu.</p></header>' +
-      '<div class="bd-meta-provider__body">' +
-      '<label class="bd-meta-field">API key<input data-meta-key type="password" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="500" placeholder="Paste your API key"></label>' +
-      '<button type="button" class="bd-btn" data-meta-load disabled>Load available models</button>' +
-      '<details class="bd-meta-models" data-meta-model-select><summary data-meta-summary>Select models (0)</summary><div data-meta-model-list role="group" aria-label="Available models"><p>Load available models first.</p></div></details>' +
-      '<label class="bd-meta-field">Optional manual model ID<input data-meta-model maxlength="100" spellcheck="false" placeholder="Add an extra model ID"></label></div>' +
-      '<footer class="bd-meta-provider__footer"><p data-meta-status data-state="pending" role="status" aria-live="polite" aria-atomic="true">Enter a new Meta API key.</p>' +
-      '<div class="bd-meta-provider__actions"><button type="button" class="bd-btn" data-meta-cancel>Cancel</button><button type="button" class="bd-btn bd-btn--main" data-meta-save disabled>Save selected models</button></div></footer>';
-    dlg.setAttribute("aria-describedby","bdMetaProviderHint");
-    var key = dlg.querySelector("[data-meta-key]"), model = dlg.querySelector("[data-meta-model]"),
-      models = dlg.querySelector("[data-meta-model-list]"), details = dlg.querySelector("[data-meta-model-select]"),
-      summary = dlg.querySelector("[data-meta-summary]"), status = dlg.querySelector("[data-meta-status]"),
-      loadBtn = dlg.querySelector("[data-meta-load]"), saveBtn = dlg.querySelector("[data-meta-save]"),
-      cancelBtn = dlg.querySelector("[data-meta-cancel]"), controller = null, closed = false,
-      providerId = null, selected = new Set();
-    function current() { return !closed && S === mine && mine.chatGen === chatGen && metaProviderOwner() === owner; }
-    function metaStatus(message, state) { status.textContent = message; status.setAttribute("data-state", state || "neutral"); }
-    function dispose() {
-      if (closed) return;
-      closed = true; key.value = "";
-      if (controller) controller.abort();
-      if (mine.metaProviderDialog === dispose) mine.metaProviderDialog = null;
-      if (dlg.open) dlg.close();
-      dlg.remove();
-      if (S === mine && trigger) trigger.focus();
-    }
-    function selectedIds() {
-      var ids = Array.from(selected), manual = model.value.trim();
-      if (manual && !ids.includes(manual)) ids.push(manual);
-      return ids;
-    }
-    function updateSelection() { summary.textContent = "Select models (" + selectedIds().length + ")"; }
-    function drawOptions(ids) {
-      var list = Array.from(new Set(ids.filter(validMetaModel).concat(Array.from(selected))));
-      models.replaceChildren();
-      if (!list.length) { var empty = document.createElement("p"); empty.textContent = "No models returned. Enter a model ID manually."; models.appendChild(empty); }
-      list.slice(0,300).forEach(function (id) {
-        var label = document.createElement("label"), checkbox = document.createElement("input"), name = document.createElement("span");
-        checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = selected.has(id);
-        name.textContent = id;
-        checkbox.addEventListener("change", function () { if (checkbox.checked) selected.add(id); else selected.delete(id); updateSelection(); });
-        label.appendChild(checkbox); label.appendChild(name); models.appendChild(label);
-      });
-      updateSelection(); details.open = true;
-    }
-    function request(op) {
-      if (!current() || mine.busy || controller) return;
-      var body;
-      try { body = metaProviderBody(op, key.value, selectedIds(), providerId); }
-      catch (e) { metaStatus(e.message,"error"); return; }
-      controller = new AbortController();
-      var requestController = controller, wanted = body.models.slice(), previous = boardPick(),
-        prefix = providerId != null ? "ext:" + providerId + ":" : "",
-        previousId = prefix && previous && typeof previous.model === "string" && previous.model.startsWith(prefix) ? previous.model.slice(prefix.length) : "",
-        chosen = wanted.includes(previousId) ? previousId : wanted[0];
-      loadBtn.disabled = saveBtn.disabled = true;
-      metaStatus(op === "provider-models" ? "Loading Meta models…" : "Saving securely…","pending");
-      fetch("/api/animave", { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
-        headers: { "content-type": "application/json", "x-assist-owner": owner }, body: JSON.stringify(body), signal: requestController.signal })
-        .then(function (r) {
-          if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Login as the site admin to configure a provider." : "Request failed (HTTP " + r.status + "). Check the key and model selection.");
-          return r.json();
-        }).then(function (j) {
-          if (!current() || mine.busy) return;
-          if (op === "provider-models") {
-            var ids = (Array.isArray(j.models) ? j.models : []).filter(validMetaModel);
-            drawOptions(ids); metaStatus(ids.length ? ids.length + " models available. Tick the models you want (up to 30), then Save selected models." : "No models returned. Enter a model ID manually.","neutral");
-            return;
-          }
-          var list = (Array.isArray(j.providers) ? j.providers : []).filter(function (p) {
-            return p && p.id === j.id && p.url === META_API_BASE &&
-              Array.isArray(p.models) && wanted.every(function (m) { return p.models.includes(m); }) && (providerId == null || p.id === providerId);
-          }).sort(function (a, b) { return b.id - a.id; });
-          if (!list.length) throw new Error("Saved provider could not be verified. Check Settings > Providers.");
-          if (!window.SL || !SL.assist || !SL.assist.setModel) throw new Error("Saved. Reopen the board.");
-          // Keep the freshly registered model authoritative until choices reload.
-          SL.assist.setModel("ext:" + list[0].id + ":" + chosen);
-          mine.modelInfo = { model:"",choices:{models:[],efforts:[]},providers:[] }; mine.modelFetch = false; mine.modelFetchedAt = 0;
-          dispose(); paintModel();
-          setStatus("Saved " + wanted.length + " Meta models. Switch between them from the Model menu.");
-        }).catch(function (e) {
-          if (current() && e.name !== "AbortError") metaStatus(e.message === "Failed to fetch" ? "Connection failed. Try again." : e.message,"error");
-        }).finally(function () { if (controller === requestController) controller = null; if (current()) loadBtn.disabled = saveBtn.disabled = false; });
-      body.key = "";
-    }
-    mine.metaProviderDialog = dispose;
-    dlg.addEventListener("cancel", function (ev) { ev.preventDefault(); dispose(); });
-    dlg.addEventListener("close", dispose);
-    model.addEventListener("input", updateSelection);
-    loadBtn.addEventListener("click", function () { request("provider-models"); });
-    saveBtn.addEventListener("click", function () { request("provider-save"); });
-    cancelBtn.addEventListener("click", dispose);
-    dlg.querySelector("[data-meta-close]").addEventListener("click",dispose);
-    mine.el.appendChild(dlg);
-    try { dlg.showModal(); key.focus(); } catch (e) { dispose(); setStatus("This browser could not open the API key form."); return; }
-    loadBtn.disabled = saveBtn.disabled = false;
-    metaStatus("Paste a new API key. Manage existing credentials in Settings > Providers.", "neutral");
   }
   // Meta mark: Simple Icons meta.svg, blob d9a1631d1a704ffa2d0c7dd79eb5270e4a8f2dca (CC0; trademark remains Meta's).
   function metaModelMark() { return '<svg class="kc-meta-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z"/></svg>'; }
@@ -4920,7 +4773,7 @@
       }
     }
     var name = pick && (pick.model || pick.provider) ? "Model unavailable" : "Auto";
-    if (name === "Auto" && localMeta() && !(info && info.choices && (info.choices.models || []).length)) name = localMeta().model;
+    if (name === "Auto" && !(info && info.choices && (info.choices.models || []).length)) name = metaSel().model;
     if (pick && pick.provider && info) { var pv = (info.providers || []).filter(function (x) { return x.id === pick.provider; })[0]; name = pv && pv.available ? (pv.label || pv.id) : "Model unavailable"; }
     else if (pick && pick.model && info) { var m = (info.choices.models || []).filter(function (x) { return x.id === pick.model; })[0]; name = m ? (m.name || m.id) : "Model unavailable"; }
     btn.querySelector(".bd-model-name").textContent = name;
@@ -4933,11 +4786,11 @@
     var meta = actualMetaModel(selected,provider), brand = btn.querySelector(".bd-model-brand");
     btn.classList.toggle("is-meta-model", meta); if(brand)brand.hidden=!meta;
     var choice = effortChoices(selected,pick && pick.effort,info && info.choices && info.choices.efforts || []);
-    // Local Meta key (no backend model list): still show the full
-    // Low/Medium/High/Max picker, default Low, saved with the key.
-    if (!choice.values.length && localMeta()) {
+    // Meta via /api/meta (no backend model list): still show the full
+    // Low/Medium/High/Max picker, default Low, saved with the selection.
+    if (!choice.values.length) {
       var lv = ["low","medium","high","max"];
-      var curEffort = (pick && pick.effort) || localMeta().effort || "low";
+      var curEffort = (pick && pick.effort) || metaSel().effort || "low";
       choice = { values: lv, value: lv.indexOf(curEffort) >= 0 ? curEffort : "low" };
       meta = true; btn.classList.add("is-meta-model"); if (brand) brand.hidden = false;
     }
@@ -4956,12 +4809,13 @@
     var provs = (info && info.providers ? info.providers : []).filter(function (x) { return x.id !== "auto"; })
       .map(function (x) { return { prov: x.id, name: x.label || x.id, sub: x.available ? (x.model || "Ready") : "Not set up on the server", dis: !x.available }; });
     pop.hidden = false;
-    pop.innerHTML = [{ id: "", name: "Auto", sub: "Site default" }].concat(provs).concat(models.map(function (m) { return { id: m.id, name: m.name || m.id, sub: m.id }; }))
+    pop.innerHTML = (models.length || provs.length ? [{ id: "", name: "Auto", sub: "Site default" }] : []).concat(provs).concat(models.map(function (m) { return { id: m.id, name: m.name || m.id, sub: m.id }; }))
       .map(function (r) { var on = r.prov ? !!(pick && pick.provider === r.prov) : !(pick && pick.provider) && ((pick && pick.model) || "") === r.id;
         return '<button type="button" role="option" aria-selected="' + on + '"' + (r.dis ? " disabled" : "") + ' class="bd-modelopt' + (on ? " is-on" : "") + '" ' + (r.prov ? 'data-bd-provider="' + E(r.prov) + '"' : 'data-bd-model="' + E(r.id) + '"') + '><b>' + E(r.name) + "</b><small>" + E(r.sub) + "</small></button>"; }).join("") +
-      (models.length || provs.length ? "" : '<p class="bd-modelpop__none">No other models assigned by the admin.</p>') +
-      '<button type="button" class="bd-modelopt bd-meta-add" data-bd-meta-local' + (S.busy ? " disabled" : "") + '><b>' + (localMeta() ? "Meta API key saved" : "Add Meta API key") + '</b><small>' + (localMeta() ? E(localMeta().model) + " · saved in this browser" : "Paste a key, saved only in this browser") + '</small></button>' +
-      (metaProviderOwner() ? '<button type="button" class="bd-modelopt bd-meta-add" data-bd-meta-provider' + (S.busy ? " disabled" : "") + '><b>Connect Meta on server</b><small>Admin registry models</small></button>' : "");
+      META_MODELS.map(function (m) { var on = metaSel().model === m;
+        return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
+          ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-meta-model="' + E(m) + '"><b>' + E(m) +
+          '</b><small>Meta via Cloudflare /api/meta</small></button>'; }).join("");
   }
   function errorText(j) { // plain words for every failure shape; never a raw code
     if (!j) return "AI Assist could not answer just now. Check your connection, then Retry.";
@@ -6039,12 +5893,11 @@
       }
     };
     live._sentAt = started; live._firstTextAt = 0;
-    blog("ai-input", "model=" + ((localMeta() && localMeta().model) ||
-      (body.pick && body.pick.model) || "auto") +
-      " effort=" + ((body.pick && body.pick.effort) || (localMeta() && localMeta().effort) || "low") +
+    blog("ai-input", "model=" + metaSel().model +
+      " effort=" + ((body.pick && body.pick.effort) || metaSel().effort || "low") +
       " history=" + ((body.history || []).length) +
       " input: " + String(body.question || "").slice(0, 1500));
-    var req, lm = localMeta();
+    var req, lm = metaSel();
     if (lm) {
       var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
@@ -6093,8 +5946,8 @@
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: body.smallChat ? 300 : set.max_output_tokens,
         stream: set.stream };
-      req = fetch(META_API_BASE + "/responses", { method: "POST",
-        headers: { "content-type": "application/json", "authorization": "Bearer " + lm.key },
+      req = fetch("/api/meta", { method: "POST",
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
           var t = "";
@@ -6120,8 +5973,13 @@
               return (o.content || []).map(function (c) { return c.text || ""; }).join("");
             }).join("") || (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "";
             if (!r.ok) {
-              var reason = (j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 250)
-                : "Meta API request failed (HTTP " + r.status + "). Check the saved key and model.";
+              var reason;
+              if (j.error === "meta_key_not_configured" || r.status === 501)
+                reason = "Meta API key is not set on Cloudflare yet. Add the META_API_KEY secret in Worker Settings > Variables and Secrets, then Retry.";
+              else if (r.status === 404 || r.status === 405 || /text\/html/i.test(r.headers.get("content-type") || ""))
+                reason = "/api/meta is not available on this host (GitHub Pages has no backend). Open the Cloudflare workers.dev link instead, then Retry.";
+              else reason = (j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 250)
+                : "Meta API request failed (HTTP " + r.status + ") via /api/meta. Check the Cloudflare META_API_KEY secret and model.";
               diag("model call failed", reason);
               return { _status: r.status || 502, error: "model_failed", reason: reason };
             }
@@ -6852,7 +6710,7 @@
     if (!opts.noUser && /^(?:why|what happened|diagnos|status\b)/i.test(q) &&
         /\b(stuck|not working|fail|error|wrong|happened|diagnos|status)\b/i.test(q)) {
       pushMsg("u", q);
-      var d = S.lastDiag, lmD = localMeta();
+      var d = S.lastDiag, lmD = metaSel();
       pushMsg("a", d
         ? "Real last state (" + d.at + "): stage = " + d.stage +
           "; model = " + d.model + "; effort = " + d.effort +
@@ -6860,8 +6718,8 @@
           (d.verifier ? "; verifier = " + d.verifier : "") +
           (S.busy ? "; a turn is still running now." : "; nothing is running now.")
         : "No error recorded yet this session. Model = " +
-          (lmD ? lmD.model : "auto") + ", effort = " +
-          ((boardPick() && boardPick().effort) || (lmD && lmD.effort) || "low") +
+          lmD.model + " via /api/meta, effort = " +
+          ((boardPick() && boardPick().effort) || lmD.effort || "low") +
           (S.busy ? ". A turn is running now." : ". Nothing is running now."));
       setPanel(true); paintMsgs(); save();
       return true;
@@ -7289,7 +7147,6 @@
   // ---- page --------------------------------------------------------------
   function teardown() { if(S&&S.hintTimer)clearInterval(S.hintTimer);
     if (!S) return;
-    if (S.metaProviderDialog) S.metaProviderDialog();
     clearInterval(S.refreshTimer);
     if (boardOwnerCurrent()) {
       if (S.nativeTxn) finishNativeTxn(S.nativeTxn, false);
@@ -7611,7 +7468,7 @@
         else { var v = parseFloat(e.target.value); if (!isFinite(v)) return;
           patch[k] = k === "max_output_tokens" ? Math.round(Math.max(64, Math.min(32000, v)))
             : Math.max(0, Math.min(k === "temperature" ? 2 : 1, v)); }
-        saveMetaSettings(patch); setStatus("Model settings saved for " + (localMeta() || {}).model + ".");
+        saveMetaSettings(patch); setStatus("Model settings saved for " + metaSel().model + ".");
         return;
       }
       if (e.target && e.target.matches && e.target.matches("[data-bd-effort]")) {
@@ -7738,16 +7595,18 @@
       if (pace) { var v=+pace.getAttribute("data-bd-pace");if([4400,2600,1500].includes(v)){S.pace=v;save();}paintPanel();setPacePop(false,true);return; }
       if (e.target.closest(".sidebar")) { var libGen = captureGen();
         setTimeout(function () { if (genCurrent(libGen)) syncLibrary(); }, 700); } // manual library edits persist
-      var metaLocal = e.target.closest("[data-bd-meta-local]");
-      if (metaLocal && !metaLocal.disabled) { openMetaLocalDialog(); return; }
-      var meta = e.target.closest("[data-bd-meta-provider]");
-      if (meta && !meta.disabled) { openMetaProviderDialog(); return; }
+      var metaModel = e.target.closest("[data-bd-meta-model]");
+      if (metaModel && !metaModel.disabled) {
+        saveMetaSel({ model: metaModel.getAttribute("data-bd-meta-model") });
+        S.modelpop = false; paintModel(); paintMetaSettings();
+        setStatus("Assist will use " + metaSel().model + " via Cloudflare /api/meta.");
+        return;
+      }
       var eo = e.target.closest("[data-bd-effort-value]");
       if (eo) { var value=eo.getAttribute("data-bd-effort-value");
         if(!S.busy&&S.effortChoices&&S.effortChoices.indexOf(value)>=0){
           if(window.SL&&SL.assist&&SL.assist.setEffort)SL.assist.setEffort(value);
-          var lmE=localMeta(); if(lmE&&["low","medium","high","max"].indexOf(value)>=0)
-            try{localStorage.setItem(META_LOCAL_KEY,JSON.stringify({key:lmE.key,model:lmE.model,effort:value,settings:lmE.settings||{}}));}catch(err){}
+          if(["low","medium","high","max"].indexOf(value)>=0) saveMetaSel({effort:value});
         }
         setBoardEffortOpen(false,true); paintModel(); return; }
       var mo = e.target.closest("[data-bd-model]");
