@@ -85,7 +85,7 @@
     return parsed?.accountOwnerId != null && String(parsed.accountOwnerId) === String(uid) ? uid : "legacy-unowned";
   }
   function open(scope, onChange) {
-    var uid = scope.id, cache = new Map(), outbox = new Map(), pending = Promise.resolve(), preferences = {}, legacyRows = [], quarantineExists = false;
+    var uid = scope.id, cache = new Map(), outbox = new Map(), ownAcknowledged = new Map(), pending = Promise.resolve(), preferences = {}, legacyRows = [], quarantineExists = false;
     var valid = function () { return SLSync.current(scope); };
     var busy=null,timer=0,state="Loading saved boards",retryDelay=5000,retryAt=0,cloudUnavailable=false;
     var CLOUD_KEY="studylab:board-cloud-backup-v1:"+String(uid);
@@ -153,7 +153,12 @@
       if(!valid())return;
       var key="pending:"+instance+":"+id, prior=outbox.get(key),cached=cache.get(id),given=baseRow===undefined?cached:baseRow;
       if(!force&&board&&deadRow(cached))return; // stale autosave never resurrects
-      var base=force?given:(baseRow===undefined?cached:(given||cached)); // edit against what was actually displayed; CAS/merge concurrent newer cache
+      var base=force?given:(baseRow===undefined?cached:(given||cached)); // displayed base for other writers
+      // While the canvas is busy it does not hydrate after each save. Only
+      // advance a stale displayed baseline over this writer's own acknowledged
+      // snapshot, never over an independently changed remote/tab document.
+      var own=ownAcknowledged.get(id);
+      if(!force&&own&&own.board&&(!base||(own.revision||0)>(base.revision||0)))base=own;
       if(!force&&same((prior||base)?.board??null,board))return;
       var row={key:key,id:id,board:board,base:prior?prior.base:remoteRev(base),before:prior?prior.before:
         (force&&dirty(base)?base.remoteBefore||null:base?.board||null),op:crypto.randomUUID()};
@@ -209,7 +214,17 @@
         };
         tx.oncomplete=function(){resolve(out);};tx.onabort=function(){reject(tx.error||new Error("Local board save failed"));};
       });
-      if(result&&valid()){cache.set(row.id,result);if(outbox.get(row.key)===row)outbox.delete(row.key);}
+      if(result&&valid()){
+        cache.set(row.id,result);
+        if(same(result.board,row.board))ownAcknowledged.set(row.id,result);
+        var newer=outbox.get(row.key);
+        if(newer===row)outbox.delete(row.key);
+        else if(newer&&same(result.board,row.board)&&same(newer.before,row.before)){
+          await pending;
+          if(outbox.get(row.key)===newer)
+            await settle(newer,Object.assign({},newer,{before:row.board,base:remoteRev(result),op:crypto.randomUUID()}));
+        }
+      }
     }
     async function push(row) {
       var query = "?id=" + encodeURIComponent(row.id);
@@ -275,6 +290,8 @@
       if (!r.ok) throw new Error("Board sync failed. Your pending work stays on this device.");
       var acknowledged = await r.json();
       await cacheBoard(row.id, { board: row.board, revision: acknowledged.revision });
+      var ack=cache.get(row.id);
+      if(ack&&same(ack.board,row.board)&&remoteRev(ack)===acknowledged.revision)ownAcknowledged.set(row.id,ack);
       newer = outbox.get(row.key);
       if (newer === row) await settle(row, null);
       else if (newer && newer.base === row.base) {
@@ -379,6 +396,8 @@
     function legacyRecovery() { var data = exportLegacy(); return data ? { count: data.chats.length } : null; }
     return { load: load, boards: localBoards, stage: stage, refresh: refresh, legacyRecovery: legacyRecovery, exportLegacy: exportLegacy, quarantineExists: function () { return valid() && quarantineExists; },
       preferences: function () { return preferences; }, setPreferences: setPreferences, cloudEnabled:cloudEnabled, enableCloud:enableCloud, baseline: function (id) { return cache.get(id) || null; },
+      isOwnAcknowledged:function(id){var own=ownAcknowledged.get(id),current=cache.get(id);return !!own&&!!current&&same(own.board,current.board)&&own.revision===current.revision;},
+      hasPending:function(id){return Array.from(outbox.values()).some(function(r){return r.id===id;});},
       flush: function () { return pending; }, status: function () { return state; } };
   }
   window.SLBoardStore = { open: open, _test: { mergeBoard: mergeBoard, legacyOwner: legacyOwner } };

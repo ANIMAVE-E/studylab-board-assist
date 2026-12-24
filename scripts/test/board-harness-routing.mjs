@@ -1,0 +1,17 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+await import('../../public/study/boarddsl.js');
+const bp=fs.readFileSync(new URL('../../public/study/boardpage.js', import.meta.url),'utf8');
+const ask=bp.slice(bp.indexOf('  function ask(q, instruction, opts)'),bp.indexOf('  function runDemo(d)'));
+for(const legacy of ['startAgenda(', 'isQuizCommand(q)', 'isCritiqueCommand(q)', 'isSmallChat(q)', 'quiz: write exactly', 'classifyLearnerTurn', 'parseSlash(q)'])assert(!ask.includes(legacy),legacy);
+assert(ask.includes('question: q,'));
+assert(ask.includes('body.teacherLoop = false'));
+const compile=bp.slice(bp.indexOf('  function compileBlocks('),bp.indexOf('  function normText('));
+const C=new Function('window','S','sceneElements','stripPageTags',compile+';return compileBlocks;')({SLBoardDSL:globalThis.SLBoardDSL},{dsl:''},()=>[],x=>x);
+const r=C('[[draw]]\na[A]\n[[/draw]]\n[[draw]]\nb[B]\na -> b\n[[/draw]]',{boardMode:true});
+assert.equal(r.errors.length,0,JSON.stringify(r.errors));assert.equal(r.lessons.length,2);
+const p=bp.slice(bp.indexOf('  function sceneForPersistence('),bp.indexOf('  function clearNativeDrafts('));
+const S={_revealOpacity:new Map([['x',73]])};const P=new Function('S',p+';return sceneForPersistence;')(S);
+assert.deepEqual(P([{id:'x',opacity:0,x:100},{id:'y',opacity:0}]),[{id:'x',opacity:73,x:100},{id:'y',opacity:0}]);
+assert(bp.includes('An empty scene is a valid board, not a deleted chat'));
+assert(!bp.includes('resetLesson(); return;\n        }\n        if (live === 0)'));
+console.log('PASS unmodified learner dispatch, no legacy quiz/chapter/critique interception, sequential block IDs, canonical cursor opacity, no delete on empty board');

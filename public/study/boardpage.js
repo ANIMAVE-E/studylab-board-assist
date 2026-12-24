@@ -1167,6 +1167,10 @@
     return true;
   }
   function sceneForPersistence(elements) {
+    // Reveal opacity is visual-only: persist original opacity for hidden IDs,
+    // including edits made to geometry while the cursor is moving.
+    var reveal=S&&S._revealOpacity;
+    if(reveal)elements=elements.map(function(e){return reveal.has(e.id)&&e.opacity===0?Object.assign({},e,{opacity:reveal.get(e.id)}):e;});
     var tx = S && S.nativeTxn;
     if (!tx) return elements;
     var changes = tx.changes.slice();
@@ -1234,7 +1238,7 @@
     opts = opts || {};
     if (!S) return;
     if (S.nativeTxn) finishNativeTxn(S.nativeTxn, false);
-    if(S._awarenessRevealRestore){S._awarenessRevealRestore();S._awarenessRevealRestore=null;}
+    if(S._awarenessRevealRestore){S._awarenessRevealRestore();S._awarenessRevealRestore=null;}S._revealOpacity=null;
     if (S.composerQueued) holdComposerQueue();
     S.turnGen = (S.turnGen || 0) + 1;
     S.askSeq++; // a late model reply can never append to the next chat
@@ -1406,11 +1410,19 @@
       S.chats = boards.filter(function (board) { return board.id !== S.chatId; }).map(cleanChat);
       paintChats();
     }
+    // Acknowledging our own exact snapshot does not require replacing the
+    // running UI. Updating its baseline even while busy prevents false forks.
+    var signature=active?JSON.stringify(Object.assign({},active,{u:0})):null;
+    if(active&&S.savedSignature===signature&&!store.hasPending(active.id))S.displayedBase=store.baseline(active.id);
     if (S.busy || S.replayMode || S.appending || S.rebuilding || !S.api || S.saveT ||
         Date.now() - (S.lastCanvasInput || 0) < 1000 ||
-        S.api.getAppState?.()?.editingTextElement || S.el.querySelector("#bdIn")?.value) return;
+        S.api.getAppState?.()?.editingTextElement || S.el.querySelector("#bdIn")?.value ||
+        store.hasPending(S.chatId)) return;
     if (active) {
-      var signature = JSON.stringify(Object.assign({}, active, { u: 0 }));
+      // An older checkpoint can contain the interruption placeholder intended
+      // only for genuine reloads. Never rehydrate a live chat from our own
+      // stale acknowledgement; a genuine other-writer update still applies.
+      if(S.savedSignature!==signature&&store.isOwnAcknowledged(active.id))return;
       if (S.savedSignature === signature) S.displayedBase = store.baseline(active.id);
       else {
         var next = cleanChat(active);
@@ -1679,17 +1691,16 @@
   // is for. It is tool knowledge only, NOT teacher/lesson rules. Keep
   // in sync with brain/BOARD-TOOLS.md; new provider paths must send it.
   var BOARD_TOOL_KNOWLEDGE =
-    "Board tool map -- this board is part of you when Board is On. The user sees Excalidraw on phone; you use the same tools via ONE [[draw]]...[[/draw]] DSL block (one statement per line, no coordinates, no raw JSON). The chat window is for normal conversation and learner input. The board is the classroom: write explanations, examples, notes, diagrams and questions there so they remain visible with chat closed. You choose the teaching approach and appropriate tools. " +
-    "SCREEN LAYOUT: top-left hamburger menu; top-right sidebar toggle (opens Find/Library panel); bottom toolbar left-to-right: hand, selection, pencil/freedraw, eraser, rectangle, arrow, text (A), more (three dots); undo/redo buttons sit above bottom toolbar right; orange AI stars button right side opens AI Assist chat. " +
-    "BOTTOM TOOLBAR: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
-    "MORE MENU (bottom-right three dots): Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
-    "SIDEBAR (top-right toggle): Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
-    "HAMBURGER MENU (top-left): Open (open a saved .excalidraw file; action: open-file picker, action: load-scene <url> loads directly) | Save to... (save board file; action: save downloads .excalidraw) | Export image... (action: export png|svg|json downloads, action: export-image opens the dialog) | Command palette (action: command-palette) | Find on canvas (action: open-find, action: find <text>) | Help (action: help) | Reset the canvas (deletes THIS chat and its drawing completely, fresh empty chat; other chats untouched; action: reset-canvas does exactly this; clear: in DSL only removes elements, chat stays) | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
+    "Board capabilities: Excalidraw tools accept [[draw]]...[[/draw]] DSL statements. Tool, action and toggle directives control native UI. " +
+    "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
+    "MORE TOOLS: Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
+    "SIDEBAR: Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
+    "MENU: Open (open a saved .excalidraw file; action: open-file picker, action: load-scene <url> loads directly) | Save to... (save board file; action: save downloads .excalidraw) | Export image... (action: export png|svg|json downloads, action: export-image opens the dialog) | Command palette (action: command-palette) | Find on canvas (action: open-find, action: find <text>) | Help (action: help) | Clear the canvas (removes elements; conversation is retained). Explicit chat deletion is separate | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
     "PREFERENCES SUBMENU (hamburger > Preferences): Select on Wrap/Overlap (Wrap = selection box must fully contain element; Overlap = touching is enough) | Input Trackpad/Mouse (gesture style for pan/zoom) | Tool lock (keep tool active after each use instead of returning to selection) | Snap to objects (elements snap-align to each other while moving) | Toggle grid (show/hide background grid) | Zen mode (hide UI chrome, canvas only) | View mode (read-only viewing, no editing) | Canvas & Shape properties (panel for stroke/fill/opacity/font of selected shapes) | Arrow binding (checked = arrows stick to shapes and follow when moved; your DSL arrows are bound) | Snap to midpoints (checked = arrows/connections snap to shape side midpoints) | Toolbar hints (checked = tool name hints shown). You CAN flip every one of these yourself with toggle: lines (grid/zen/view/snap to objects/arrow binding/snap to midpoints/toolbar hints/tool lock on|off, box-selection wrap|overlap, input trackpad|mouse, theme light|dark, canvas background <colour>). " +
-    "UNDO/REDO (above bottom toolbar, right): undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
+    "UNDO/REDO: undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
-    "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, reset-canvas, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
-    "AI CURSOR: your little black arrow cursor (thin purple outline) moves step-by-step and draws each element as it reaches it -- shapes first, arrows last -- so order the DSL that way. " +
+    "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
+    "AI CURSOR: your little black arrow cursor (thin purple outline) moves step-by-step and draws each element as it reaches it -- shapes first, arrows last --. " +
     "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], or [[observe: library 2]] for additional detail. You may inspect before choosing actions. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function resetLesson() { // native Reset canvas / delete-all
@@ -1793,19 +1804,8 @@
               S.teacherSession, { camera: cam }));
         }
         if (live > 0) { seenLive = true; S.expectInternalEmpty = false; S.expectInternalEmptyAt = 0; }
-        // User emptied the canvas (hamburger Reset canvas, select-all
-        // delete): ALWAYS delete this chat+drawing completely (owner
-        // rule), simple chat included -- no lesson-state condition.
-        // Internal/AI clears set expectInternalEmpty (timestamped ones
-        // expire, so a stuck flag can never swallow a later user reset);
-        // remount empties arrive before seenLive, so neither trips.
-        else if (seenLive && wasLive > 0 && !S.rebuilding && !S.appending &&
-                 !S.playing &&
-                 !(S.expectInternalEmpty &&
-                   (!S.expectInternalEmptyAt ||
-                    Date.now() - S.expectInternalEmptyAt < 3000))) {
-          resetLesson(); return;
-        }
+        // An empty scene is a valid board, not a deleted chat. Eraser,
+        // undo, select-all/delete, and native clear must preserve conversation.
         if (live === 0) S.expectInternalEmpty = false;
         if (seenLive && !S.expectInternalEmpty) reconcilePendingCheck();
         if (live > 0 && !S.rebuilding && !S.appending && !S.expectInternalEmpty) {
@@ -2571,24 +2571,24 @@
       error: ok ? "" : spec[0] + " is " + (st ? st[spec[0]] : "unknown") };
   }
   function parseToolDirectives(text) {
-    var tools = [], toggles = [], actions = [];
+    var tools = [], toggles = [], actions = [], ordered=[];
     var clean = String(text || "").split("\n").filter(function (line) {
       var m = line.match(/^\s*(?:[-*>]\s*)?\*{0,2}`{0,3}(tool|toggle|action)\s*:\s*(.+?)`{0,3}\*{0,2}\.?\s*$/i) ||
-        line.match(/\[\[\s*(tool|toggle|action)\s*:\s*([^\]]+?)\s*\]\]/i);
+        line.match(/^\s*\[\[\s*(tool|toggle|action)\s*:\s*([^\]]+?)\s*\]\]\s*$/i);
       if (!m) return true;
-      if (/^tool$/i.test(m[1])) tools.push(m[2]);
+      if (/^tool$/i.test(m[1])) {tools.push(m[2]);ordered.push({kind:"tool",value:m[2]});}
       else if (/^action$/i.test(m[1])) {
         var ap = m[2].match(/^(\S+)(?:\s+(.+))?$/);
-        actions.push({ name: ap[1], arg: ap[2] || "" });
+        var a={ name: ap[1], arg: ap[2] || "" };actions.push(a);ordered.push({kind:"action",value:a});
       }
       else {
         var parts = m[2].match(/^(.+?)\s+(\S+)$/);
-        if (parts) toggles.push({ name: parts[1], value: parts[2] });
-        else toggles.push({ name: m[2], value: "on" });
+        var t=parts?{ name:parts[1],value:parts[2] }:{ name:m[2],value:"on" };
+        toggles.push(t);ordered.push({kind:"toggle",value:t});
       }
       return false;
     }).join("\n");
-    return { text: clean, tools: tools, toggles: toggles, actions: actions };
+    return { text: clean, tools: tools, toggles: toggles, actions: actions, ordered:ordered };
   }
   function toolIntentFromQuestion(q) {
     var s = " " + String(q || "").toLowerCase().replace(/[^a-z ]+/g, " ") + " ";
@@ -2663,9 +2663,9 @@
       });
     });
   }
-  function boardActionAsync(name, arg) {
+  function boardActionAsync(name, arg, explicitReset) {
     _pendingVerify = null;
-    var r = boardAction(name, arg);
+    var r = boardAction(name, arg, explicitReset);
     if (r.ok || !_pendingVerify) return Promise.resolve(r);
     var check = _pendingVerify, label = r.error;
     return pollVerify(check, 900).then(function (ok) {
@@ -2688,46 +2688,30 @@
     });
   }
   function executeToolDirectivesAsync(dirs) {
-    var lines = [], failures = [], chain = Promise.resolve();
-    (dirs.tools || []).forEach(function (t) {
-      chain = chain.then(function () {
-        var started=performance.now();blog("tool-call","surface=board op=select-tool name="+t);
-        return activateBoardToolAsync(t).then(function (r) {
-          blog("tool-result","surface=board op=select-tool name="+t+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.label||""));
-          if (r.ok) lines.push(r.label + " tool selected on the board" +
-            (r.type === "stickynote" ? " \u2014 tap the board to place the sticky note." :
-             r.type === "text" ? " \u2014 tap the board to add text." :
-             r.type === "laser" ? " \u2014 drag on the board, the red trail follows." :
-             " \u2014 it is the active tool now."));
-          else failures.push("Could not select " + t + " tool: " + r.error);
-        });
+    var lines=[],failures=[],chain=Promise.resolve(),mine=S,chat=S.chatId,cg=S.chatGen,tg=S.turnGen,mg=S.mountGen;
+    function current(){return S===mine&&S.chatId===chat&&S.chatGen===cg&&S.turnGen===tg&&S.mountGen===mg;}
+    var order=dirs.ordered?dirs.ordered.filter(function(x){return (x.kind==="action"?dirs.actions:x.kind==="tool"?dirs.tools:dirs.toggles).includes(x.value);}):
+      (dirs.tools||[]).map(function(x){return {kind:"tool",value:x};}).concat(
+      (dirs.actions||[]).map(function(x){return {kind:"action",value:x};}),
+      (dirs.toggles||[]).map(function(x){return {kind:"toggle",value:x};}));
+    order.forEach(function(x){
+      chain=chain.then(async function(){
+        if(!current())return;
+        var t=x.value,at=performance.now(),name=x.kind==="tool"?t:t.name,prev=x.kind==="action"&&typeof boardTraceSnapshot==="function"?boardTraceSnapshot():null;
+        blog("tool-call","surface=board op="+x.kind+" name="+name);
+        var r;
+        try{r=x.kind==="tool"?await activateBoardToolAsync(t):x.kind==="action"?await boardActionAsync(t.name,t.arg,dirs.explicitReset===true):await setBoardToggleAsync(t.name,t.value);}
+        catch(e){r={ok:false,error:String(e&&e.message||e)};}
+        if(!current())return; // Stop, reset or switched chat: do not report stale work
+        blog("tool-result","surface=board op="+x.kind+" name="+name+" elapsedMs="+Math.round(performance.now()-at)+" ok="+r.ok+" result="+(r.error||r.line||r.label||r.value||""));
+        if(prev)boardTraceDiff(prev,boardTraceSnapshot(),String(S.askSeq||0));
+        if(!r.ok){failures.push("Could not "+name+": "+r.error);return;}
+        if(x.kind==="tool")lines.push(r.label+" tool selected on the board — it is the active tool now.");
+        else if(x.kind==="toggle")lines.push("Toggle set: "+r.name+" = "+r.value+" (verified).");
+        else lines.push(r.line);
       });
     });
-    (dirs.actions || []).forEach(function (a) {
-      chain = chain.then(function () {
-        var started=performance.now(), prev=typeof boardTraceSnapshot==="function"?boardTraceSnapshot():null;blog("tool-call","surface=board op="+a.name+" argument="+String(a.arg||""));
-        return boardActionAsync(a.name, a.arg).then(function (r) {
-          blog("tool-result","surface=board op="+a.name+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.line||""));
-          if(prev)boardTraceDiff(prev,boardTraceSnapshot(),String(S.askSeq||0));
-          if (r.ok) lines.push(r.line);
-          else failures.push("Could not " + a.name + ": " + r.error);
-        });
-      });
-    });
-    (dirs.toggles || []).forEach(function (t) {
-      chain = chain.then(function () {
-        var started=performance.now();blog("tool-call","surface=board op=toggle name="+t.name+" value="+t.value);
-        return setBoardToggleAsync(t.name, t.value).then(function (r) {
-          blog("tool-result","surface=board op=toggle name="+t.name+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.value||""));
-          if (r.ok) lines.push("Toggle set: " + r.name + " = " + r.value + " (verified).");
-          else failures.push("Could not set " + t.name + ": " + r.error);
-        });
-      });
-    });
-    return chain.then(function () {
-      return { ok: !failures.length && lines.length > 0, lines: lines,
-        failures: failures };
-    });
+    return chain.then(function(){return {ok:current()&&!failures.length&&lines.length>0,lines:lines,failures:failures};});
   }
   // Visible laser trail: real synthetic pointer drag on the canvas
   // (Excalidraw laserTrails) PLUS a guaranteed-visible overlay trail, so
@@ -2980,7 +2964,7 @@
     var live = sceneElements().length;
     return actOk(label + ": loaded scene, " + live + " live element(s) (verified)");
   }
-  function boardAction(rawName, rawArg) {
+  function boardAction(rawName, rawArg, explicitReset) {
     var name = String(rawName || "").toLowerCase().trim()
       .replace(/[\s_]+/g, "-");
     var arg = String(rawArg || "").trim();
@@ -3087,9 +3071,11 @@
           return actFail("open-file", "file picker unavailable here");
         var input = document.createElement("input");
         input.type = "file"; input.accept = ".excalidraw,.json,application/json";
+        var fileMine=S,fileChat=S.chatId,fileGen=S.chatGen,fileTurn=S.turnGen;
         input.onchange = function () {
           var f = input.files && input.files[0]; if (!f) return;
           Promise.resolve(f.text()).then(function (t) {
+            if(S!==fileMine||S.chatId!==fileChat||S.chatGen!==fileGen||S.turnGen!==fileTurn)return;
             var r = loadSceneData(JSON.parse(t), "open-file " + (f.name || ""));
             if (typeof setPanel === "function") setPanel(false);
             blog(r.ok ? "board-action" : "error", r.line || r.error);
@@ -3103,7 +3089,9 @@
       case "load-scene": case "open-url":
         if (!arg) return actFail("load-scene", "needs a scene URL");
         if (typeof fetch !== "function") return actFail("load-scene", "fetch unavailable");
-        fetch(arg).then(function (r) { return r.json(); }).then(function (j) {
+        var loadMine=S,loadChat=S.chatId,loadGen=S.chatGen,loadTurn=S.turnGen;
+        fetch(arg).then(function (r) { if(!r.ok)throw Error("Scene request failed");return r.json(); }).then(function (j) {
+          if(S!==loadMine||S.chatId!==loadChat||S.chatGen!==loadGen||S.turnGen!==loadTurn)return;
           var r = loadSceneData(j, "load-scene " + arg);
           blog(r.ok ? "board-action" : "error", r.line || r.error);
         }).catch(function (e) {
@@ -3127,6 +3115,7 @@
         return addElements([baseElement("embeddable", { link: arg })],
           "web-embed " + arg.slice(0, 80));
       case "reset-canvas": case "reset": {
+        if(!explicitReset)return actFail("reset-canvas","Chat deletion is a separate explicit user action; clear-board leaves the chat intact");
         var beforeId = S.chatId;
         if (typeof resetLesson !== "function") return actFail("reset-canvas", "reset unavailable");
         resetLesson();
@@ -3168,7 +3157,7 @@
           ids.length ? "Selected " + ids.join(",") : "Selection cleared",
           function (st) { var got = Object.keys(st.selectedElementIds || {})
             .filter(function (id) { return st.selectedElementIds[id]; });
-            return got.length === ids.length; });
+            return got.length === ids.length && ids.every(function(id){return got.includes(id);}); });
       }
       case "delete-selected": {
         var st3 = boardAppState() || {};
@@ -3181,7 +3170,9 @@
             ? Object.assign({}, e, { isDeleted: true }) : e; }),
           appState: { selectedElementIds: {} } }); }
         catch (e) { return actFail("delete-selected", String(e && e.message || e)); }
-        return actOk("Deleted selected element(s): " + del.join(",") + " (verified)");
+        var gone=function(){return !sceneElements().some(function(e){return del.includes(e.id)&&!e.isDeleted;});};
+        if(gone())return actOk("Deleted selected element(s): "+del.join(",")+" (verified)");
+        _pendingVerify=gone;return actFail(name,"Deleted selected element(s): "+del.join(",")+": state did not change yet");
       }
       case "duplicate-selected": {
         var st4 = boardAppState() || {};
@@ -3298,16 +3289,27 @@
   // the model never gets to claim "selected" in prose. Teaching /
   // question / draw requests are NOT pure commands and go to the model.
   function pureCommandIntent(q) {
-    var s = String(q || "").trim();
-    if (!s || s.length > 90) return null;
-    if (/\b(teach|explain|draw|diagram|what|why|how|when|where|which|who|meaning|example|difference|compare|quiz|check my|walk me|tell me about|describe)\b/i.test(s))
-      return null;
-    var ai = actionIntentFromQuestion(s);
-    if (ai) return { tools: [], toggles: [], actions: [ai] };
-    var ti = toolIntentFromQuestion(s);
-    if (ti) return { tools: [ti], toggles: [], actions: [] };
-    var gi = toggleIntentFromQuestion(s);
-    if (gi) return { tools: [], toggles: [gi], actions: [] };
+    var s=String(q||"").trim().toLowerCase().replace(/[.!]$/,"").trim().replace(/^please\s+/,"");
+    if(!s||s.length>90)return null;
+    var exactActions={
+      "open library":"open-library","open the library":"open-library","open find":"open-find",
+      "open menu":"menu","open preferences":"preferences","show help":"help","open help":"help",
+      "browse libraries":"browse-libraries","close panels":"close-panels","close sidebar":"close-sidebar",
+      "save board":"save","save the board":"save","open file":"open-file","undo":"undo","redo":"redo",
+      "select all":"select-all","deselect":"deselect","delete selected":"delete-selected",
+      "duplicate selected":"duplicate-selected","zoom in":"zoom-in","zoom out":"zoom-out",
+      "zoom fit":"zoom-fit","zoom to fit":"zoom-fit","clear board":"clear-board","clear the board":"clear-board",
+      "clear canvas":"clear-board","reset canvas":"reset-canvas","reset the canvas":"reset-canvas",
+      "command palette":"command-palette","open charts":"charts","open mermaid":"mermaid"
+    };var a=Object.prototype.hasOwnProperty.call(exactActions,s)?exactActions[s]:null;
+    var m=s.match(/^export(?: as)? (png|svg|json)$/);
+    if(a||m)return {tools:[],toggles:[],actions:[{name:a||"export",arg:m?m[1]:""}],explicitReset:a==="reset-canvas"};
+    var t=s.replace(/^(?:select|choose|activate|switch to|pick|use)\s+(?:the\s+)?/,"").replace(/\s+tool$/,"");
+    if(Object.prototype.hasOwnProperty.call(BOARD_TOOL_TYPES,t)&&(/^(?:select|choose|activate|switch to|pick|use)\s+/.test(s)||s===t+" tool"||s==="laser pointer"))
+      return {tools:[t],toggles:[],actions:[]};
+    if(/^(?:turn|switch|set) (?:on|off) (?:the )?(?:grid|zen mode|view mode|snap to objects|arrow binding|snap to midpoints|toolbar hints|tool lock)$|^(?:dark|light) mode$/.test(s)){
+      var g=toggleIntentFromQuestion(s);if(g)return {tools:[],toggles:[g],actions:[]};
+    }
     return null;
   }
   function userIntentDirs(q) {
@@ -3415,6 +3417,7 @@
     var all = {}; allIds.forEach(function (id) { all[id] = true; });
     var restore=function(){setOpacity(all,null);};
     S._awarenessRevealRestore=restore;
+    S._revealOpacity=new Map(Object.keys(orig).map(function(id){return [id,orig[id]];}));
     setOpacity(all, 0); // nothing printed yet
     var gen = S.chatGen, mountGen = S.mountGen, turnGen=S.turnGen, mine=S;
     var stepMs = Math.max(45, Math.min(220, Math.floor(2200 / order.length)));
@@ -3437,6 +3440,7 @@
           var one = {}; one[id] = true;
           (bound.get(id)||[]).forEach(function(l){one[l]=true;});
           setOpacity(one, null);
+          if(S._revealOpacity)Object.keys(one).forEach(function(id){S._revealOpacity.delete(id);});
           aiCursorClick();
           return cursorWait(Math.min(50, stepMs));
         });
@@ -3444,7 +3448,7 @@
     });
     return chain.then(function () {
       if(S!==mine||S.chatGen!==gen||S.mountGen!==mountGen)return 0;
-      if(S._awarenessRevealRestore===restore){restore();S._awarenessRevealRestore=null;} // safety: everything visible at the end; including Stop
+      if(S._awarenessRevealRestore===restore){restore();S._awarenessRevealRestore=null;S._revealOpacity=null;} // safety: everything visible at the end; including Stop
       return cursorWait(160).then(function () {
         if(S!==mine||S.chatGen!==gen||S.mountGen!==mountGen||S.turnGen!==turnGen)return 0;
         aiCursorHide();
@@ -6078,8 +6082,9 @@
     // Compile each block ONCE and reuse the result (errors included),
     // even when it produced no elements.
     var compiledAll = ex.blocks.map(function (b) {
-      return { compiled: window.SLBoardDSL.compile(b, { knownIds: knownIds }),
-               dsl: b, rawDsl: b, continuation: continuation };
+      var compiled=window.SLBoardDSL.compile(b,{knownIds:knownIds});
+      if(!compiled.errors.length)knownIds=Array.from(new Set(knownIds.concat(compiled.allIds||[])));
+      return {compiled:compiled,dsl:b,rawDsl:b,continuation:continuation};
     });
     var lessons = compiledAll.filter(function (l) {
       return l.compiled.all.length || (ctx&&ctx.boardMode&&l.compiled.steps.some(function(st){return (st.actions||[]).some(function(a){return a.type==="clear"||(a.ids||[]).length;});})); });
@@ -7751,19 +7756,6 @@
         }catch(e){drawErr=String(e&&e.message||e);}
       });
       blog(drawn ? "board-draw" : "error", drawn ? "applied " + drawn + " block(s), elements: " + appliedIds.slice(0, 30).join(",") + ((got.errors || []).length ? " | compile warnings: " + got.errors.map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ").slice(0, 300) : "") : "board-draw failed: " + drawErr);
-      // User intent ALWAYS executes too, even when the model drew --
-      // prose claiming "laser selected" beside a diagram is not doing.
-      var intentDirsD = userIntentDirs(ctx.q || ctx.displayQ);
-      if (intentDirsD) {
-        intentDirsD.tools.forEach(function (t) {
-          if (toolDirs.tools.indexOf(t) < 0) toolDirs.tools.push(t); });
-        intentDirsD.actions.forEach(function (a) {
-          if(!["clear-board","clear-all","reset-canvas","reset"].includes(a.name)&&!toolDirs.actions.some(function(x){return x.name===a.name;}))
-            toolDirs.actions.push(a); });
-        intentDirsD.toggles.forEach(function (t) {
-          if (!toolDirs.toggles.some(function (x) { return x.name === t.name; }))
-            toolDirs.toggles.push(t); });
-      }
       if((toolDirs.actions||[]).some(function(a){return ["clear-board","clear-all","reset-canvas","reset"].includes(a.name);}))retainedBoard=true;
       toolDirs.actions=(toolDirs.actions||[]).filter(function(a){return !["clear-board","clear-all","reset-canvas","reset"].includes(a.name);});
       executeToolDirectivesAsync(toolDirs).then(async function (toolRes) {
@@ -7777,7 +7769,7 @@
         else if(!f.fits)toolRes.lines.push("Focused at minimum zoom; select a smaller section for readability.");
         else toolRes.lines.push("Board focus applied and verified.");
       }
-      S.busy = false; stepEnd(!drawn||!!toolRes.failures.length);
+      S.busy = false; stepEnd(!drawn||!!drawErr||!!toolRes.failures.length);
       ctx.live.busy = false; ctx.live.quizPending = false;
       ctx.live.t = ((drawn?prose:"") || (drawn ? (hasGeometry?"Drawn on the board.":"Board action applied.") : "I could not apply that: " + drawErr)) +
         (toolRes.lines.length ? "\n" + toolRes.lines.join("\n") : "") +
@@ -7792,10 +7784,20 @@
       if (drawn && appliedIds.length) {
         // Step-by-step: hide same-tick, close sheet, cursor draws each
         // element as it reaches it. Queue releases when drawing ends.
+        S.busy=true;paintComposer();
+        if(!f&&S.panel&&innerWidth>=900&&!(S.manualNavAt>ctx.live._sentAt)){
+          var aa=window.SLBoardAwareness,vp=awarenessViewport(boardAppState());
+          var clipped=aa&&aa.targetElements(sceneElements(),appliedIds).some(function(e){
+            var r=aa.screenRect(aa.bounds(e),vp),u=vp.usable;
+            return r.x<u.x||r.y<u.y||r.x+r.w>u.x+u.w||r.y+r.h>u.y+u.h;
+          });
+          if(clipped)fitCamera(appliedIds,{instant:true});
+        }
         var drawP = aiCursorDraw(appliedIds);
         if (innerWidth < 900) setPanel(false); // show the board
         drawP.then(function () {
           if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return;
+          S.busy=false;paintComposer();
           setStatus(drawErr||toolRes.failures.length?"Board action incomplete.":"Drawn on the board."); save();
           if(!continueObservation(ctx.live.t))releaseComposerQueue();
         });
@@ -7807,18 +7809,8 @@
       return;
     }
     if (ctx.boardMode && !got.lessons.length) {
-      // Tool/toggle request: execute for real (model directive, or the
-      // user's own words when the model only claimed it in prose).
+      // Only execute explicit model directives, not keywords in learner prose.
       var dirs = toolDirs;
-      if (!dirs.tools.length && !dirs.toggles.length &&
-          !(dirs.actions || []).length) {
-        var ai = actionIntentFromQuestion(ctx.q || ctx.displayQ);
-        var ti = ai ? null : toolIntentFromQuestion(ctx.q || ctx.displayQ);
-        var gi = (ai || ti) ? null : toggleIntentFromQuestion(ctx.q || ctx.displayQ);
-        if (ai) dirs = { tools: [], toggles: [], actions: [ai] };
-        else if (ti) dirs = { tools: [ti], toggles: [], actions: [] };
-        else if (gi) dirs = { tools: [], toggles: [gi], actions: [] };
-      }
       if (dirs.tools.length || dirs.toggles.length ||
           (dirs.actions || []).length) {
         executeToolDirectivesAsync(dirs).then(function (res) {
@@ -8062,9 +8054,6 @@
     instruction = ""; opts = { noUser: !!opts.noUser, simpleChat: true, textOnly: true, notCheckAnswer: true, boardMode: S.boardAI !== false };
     S.agenda = null; S.deep = false; S.mode = "chat"; S.slash = ""; S.app = null;
     if (S.teacherSession) S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle", pendingCheck: null });
-    var entryKind = "message"; if (false) agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
-    if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
-    if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
     if (S.busy) return false;
     // DETERMINISTIC BOARD COMMAND (owner fix 2026-12-24): a pure tool/
     // action/toggle command executes NOW, locally -- no model call, so
@@ -8074,10 +8063,12 @@
       var pureDirs = pureCommandIntent(q);
       if (pureDirs) {
         pushMsg("u", q);
-        var pureMine = S;
+        var pureMine = S, pureChat=S.chatId,pureGen=S.chatGen,pureTurn=S.turnGen;
+        S.busy=true;paintComposer();
         blog("board-command", "deterministic (no model): " + q);
         executeToolDirectivesAsync(pureDirs).then(function (res) {
-          if (S !== pureMine) return;
+          if (S !== pureMine||S.chatId!==pureChat||S.chatGen!==pureGen||S.turnGen!==pureTurn) return;
+          S.busy=false;paintComposer();
           var line = res.lines.concat(res.failures).join("\n") ||
             "I could not do that on the board.";
           pushMsg("a", line, {boardFeedback:cleanBoardFeedback({status:res.ok?"applied":(res.lines.length?"partial":"failed"),
@@ -8094,239 +8085,9 @@
         return true;
       }
     }
-    if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
-        !opts.quiz && !opts.critique && isSmallChat(q)) {
-      opts = Object.assign({}, opts, { smallChat: true, textOnly: true, notCheckAnswer: true });
-      instruction = "Greeting/small chat only. Reply briefly in prose. No drawing, no diagram, no Check question, no lesson.";
-    }
-    if (!opts.noUser && entryKind === "resume" && S.teacherSession && ["paused", "stopped"].indexOf(S.teacherSession.phase) >= 0) { pushMsg("u", q); resumeAgenda(); return true; }
-    if (!opts.noUser && S.teacherSession && S.teacherSession.phase === "stopped" && ["resume", "new-topic"].indexOf(entryKind) < 0) {
-      S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle" });
-    }
-    // Exactly-once at the door: a direct/retry ask for a completed
-    // chapter (or past a stop gate) never re-sends it.
-    if (typeof opts.chapter === "number" && S.agenda) {
-      var chIdx = Math.floor(opts.chapter);
-      if (!S.agenda.items[chIdx] || S.agenda.items[chIdx].status === "done") {
-        var nxtCh2 = agendaNextIndex(S.agenda.items);
-        if (nxtCh2 < 0) { setStatus("All chapters done \u2014 nothing to repeat."); return true; }
-        return askChapter(nxtCh2, { retryAttempt: opts.retryAttempt || 0 });
-      }
-      if (S.agenda.stoppedAt && S.agenda.stopAfter && chIdx >= S.agenda.stopAfter) {
-        setStatus(stoppedCopy(S.agenda));
-        paintAgenda(); paintPlayer();
-        return true;
-      }
-    }
-    // A bare stop instruction mid-lesson sets the gate, even while a
-    // Check is awaiting: "stop after chapter 6" is a setting, never a
-    // Check answer and never an outline label.
-    if (S.agenda && typeof opts.chapter !== "number" && !opts.noUser &&
-        !opts.notCheckAnswer && !opts.checkGrade && q.length < 90 &&
-        /^(?:please\s+)?(?:stop|pause|halt|break|only teach)\b/i.test(q)) {
-      var stopReq = parseStopAfter(q);
-      if (stopReq && !parseAgenda(q)) {
-        pushMsg("u", q);
-        setStopAfter(Math.min(stopReq, S.agenda.items.length));
-        pushMsg("a", S.agenda.stoppedAt ? stoppedCopy(S.agenda)
-          : "Okay \u2014 I will pause after chapter " + S.agenda.stopAfter +
-            " (" + S.agenda.items[S.agenda.stopAfter - 1].label +
-            "). Resume beyond continues from there.");
-        return true;
-      }
-    }
-    reconcilePendingCheck();
-    var pending = S.teacherSession && S.teacherSession.pendingCheck;
-    var preference = agentCore()?.questionPreference(q), pacingDirective = preference === "defer";
-    if (!opts.noUser && !opts.checkGrade && preference) {
-      S.questionsDeferred = preference === "defer";
-      opts.notCheckAnswer = true;
-    }
-    if (S.questionsDeferred && !opts.fromAnswer) opts.notCheckAnswer = true;
-    if (entryKind === "clarification" && /\b(?:text[ -]only|only text|no diagrams?|just (?:write|use) text)\b|सिर्फ टेक्स्ट/iu.test(q)) opts.textOnly = true;
-    if (pending && !opts.noUser && !opts.notCheckAnswer && !opts.textOnly &&
-        !opts.quiz && !opts.critique && !isQuizCommand(q) && !isCritiqueCommand(q)) {
-      if (entryKind === "answer" && !/^(?:text[ -]only|can you|could you|please explain|\/)/i.test(q)) {
-        if (!S.agenda) {
-          return ask(q, "Respond to the pending answer accurately. Choose whether to explain, correct, continue teaching or ask a follow-up according to the student's preferences. A follow-up question is optional.",
-            { notCheckAnswer: true, continuation: true, checkGrade: {
-              question: pending.question, checkId: pending.id,
-              answerId: gradeAnswerId(pending.id, pending.question, q) } });
-        }
-      } else if (entryKind !== "continue" && entryKind !== "skip") opts.notCheckAnswer = true;
-    }
-    // Concept-wait: student reply drives feedback + one drawing
-    // (correction or next concept); continue/next/ok advances one concept.
-    if (S.agenda && S.agenda.conceptWait != null &&
-        typeof opts.chapter !== "number" && !opts.noUser &&
-        !opts.notCheckAnswer && !opts.quiz && !opts.critique &&
-        !isQuizCommand(q) && !isCritiqueCommand(q) &&
-        parseSlash(q).slash !== "quiz") {
-      if (/^(skip|continue|next|go on|move on|ok|okay|yes|got it)\b/i.test(q) && q.length < 40) {
-        pushMsg("u", q); stopPlay(); continueCheck(true); return true;
-      }
-      var cQuestion = /^(explain|why|how|what|when|where|which|who|can you|could you|show me|teach|draw|simpler|deeper|again|repeat|i don'?t understand|not clear|confused)\b/i.test(q) &&
-        !/\bbecause\b/i.test(q);
-      if (!cQuestion || isAnswerLike(q)) {
-        stopPlay();
-        return gradeCheckAnswer(S.agenda.conceptWait,
-          S.agenda.checkQ || genericCheckQ(S.agenda.conceptWait), q);
-      }
-    }
-    // Check-pause (fix-long3 B) + fix-long4: while a Check is awaiting,
-    // the student's message IS the answer -- including "A: because..."
-    // and bare lists, which parseAgenda would otherwise misread as a
-    // new outline and replace the agenda (Instagram fault). It is
-    // consumed even while stopped-at-N: the answer is recorded as
-    // feedback for the next chapter, stopAfter/stoppedAt untouched.
-    // Only explicit quiz/critique commands and question-like follow-ups
-    // that cannot parse as an outline escape the gate (gate stays).
-    if (S.agenda && S.agenda.awaitingCheck != null &&
-        typeof opts.chapter !== "number" && !opts.noUser &&
-        !opts.notCheckAnswer && !opts.quiz && !opts.critique &&
-        !isQuizCommand(q) && !isCritiqueCommand(q) &&
-        parseSlash(q).slash !== "quiz") {
-      var gateCh = S.agenda.awaitingCheck, gateQ = checkQFor(gateCh);
-      var questionLike = (/^(explain|why|how|what|when|where|which|who|can you|could you|show me|teach|draw|give me|example|simpler|deeper|again|repeat|i don'?t understand|not clear|confused)\b/i.test(q) ||
-        (/\?\s*$/.test(q) && /\b(why|how|what|when|where|which|who|explain|simpler|example)\b/i.test(q))) &&
-        !/\bbecause\b/i.test(q); // "why? because..." is an answer
-      var looksLikeOutline = !!parseAgenda(parseSlash(q).rest || q);
-      if (!questionLike || looksLikeOutline || isAnswerLike(q)) {
-        if (/^(skip|continue|next|go on|move on)\b/i.test(q) && q.length < 40) {
-          pushMsg("u", q); stopPlay(); continueCheck(true); return true;
-        }
-        stopPlay();
-        // Feedback now, in its own turn -- incl. while stopped-at-N
-        // (grade, teach nothing past the stop, stopAfter untouched).
-        return gradeCheckAnswer(gateCh, gateQ, q);
-      }
-    }
-    // A Check can be pending without gating: stopped-at-N with
-    // Auto-continue on, or the final chapter. Answering it still gets
-    // feedback at once; it never teaches past the stop.
-    if (S.agenda && S.agenda.awaitingCheck == null &&
-        typeof opts.chapter !== "number" && !opts.noUser &&
-        !opts.notCheckAnswer && !opts.quiz && !opts.critique &&
-        !opts.checkGrade && !isQuizCommand(q) && !isCritiqueCommand(q) &&
-        parseSlash(q).slash !== "quiz") {
-      var pendFinal = agendaNextIndex(S.agenda.items) < 0;
-      var pendCh = S.agenda.stoppedAt && S.agenda.checkChapter != null &&
-          S.agenda.checkChapter === S.agenda.stopAfter - 1
-        ? S.agenda.checkChapter
-        : pendFinal ? S.agenda.checkChapter : null;
-      if (pendCh != null && S.agenda.items[pendCh] &&
-          S.agenda.items[pendCh].status === "done" &&
-          !(pendFinal && isExplicitLongTopic(q))) {
-        var pendQuestion = (/^(explain|why|how|what|when|where|which|who|can you|could you|show me|teach|draw|give me|example|simpler|deeper|again|repeat|i don'?t understand|not clear|confused)\b/i.test(q) ||
-          (/\?\s*$/.test(q) && /\b(why|how|what|when|where|which|who|explain|simpler|example)\b/i.test(q))) &&
-          !/\bbecause\b/i.test(q);
-        if (/^(skip|continue|next|go on|move on)\b/i.test(q) && q.length < 40) {
-          pushMsg("u", q); clearCheckGate(S.agenda);
-          paintAgenda(); paintPlayer(); saveNow();
-          setStatus(S.agenda.stoppedAt ? stoppedCopy(S.agenda)
-            : "Check skipped. All chapters done.");
-          return true;
-        }
-        if (!pendQuestion || isAnswerLike(q))
-          return gradeCheckAnswer(pendCh, checkQFor(pendCh), q);
-      }
-    }
-    // Long topic -> deterministic agenda + chapter loop (WhatsApp fault 1).
-    // Fix-long4: an ACTIVE agenda is never replaced by a colon/list
-    // message, an answer-like message, or anything while a Check/stop
-    // gate is up -- only a deliberate explicit long-topic ask replaces
-    // it (and never while gated: Continue/Skip/Clear first).
-    if (typeof opts.chapter !== "number" && !opts.critiqueReady &&
-        !opts.checkGrade) {
-      var pre = parseSlash(q);
-      // The old agenda is opt-in only; a normal request for a complete
-      // topic is not permission to force chapters, checkpoints or pauses.
-      var explicitAgenda = /\b(?:chapter by chapter|one chapter at a time|stop after chapter|pause after chapter|make (?:me )?(?:an? )?outline|follow (?:this|the) outline)\b/i.test(pre.rest || q);
-      var fresh = pre.slash === "quiz" || !explicitAgenda ? null : parseAgenda(pre.rest || q);
-      if (fresh && S.agenda && S.agenda.phase !== "done" &&
-          (S.agenda.awaitingCheck != null || S.agenda.stoppedAt ||
-           !isExplicitLongTopic(pre.rest || q)))
-        fresh = null; // follow-up / Check answer inside the current outline
-      if (fresh) return startAgenda(fresh, q);
-    }
-    // Critique follow-up: agenda + real board summary, adversarial,
-    // textOnly -- fetched first, shown question stays the learner's words.
-    if (typeof opts.chapter !== "number" && !opts.critiqueReady &&
-        (opts.critique || isCritiqueCommand(q))) {
-      var critQ = q, critMine = S, critGen = S.turnGen, critChat = captureGen();
-      setPanel(true);
-      setStatus("Reading your board for the critique\u2026");
-      sceneSummary().then(function (sum) {
-        if (!S || S !== critMine || !genCurrent(critChat) || S.busy || critGen !== S.turnGen || S.stopAsk) return;
-        ask(critiquePrompt(critQ, sum),
-          "design-critique, adversarial. Reply in text only, no [[draw]] block.",
-          { textOnly: true, annotate: true, critique: true, critiqueReady: true,
-            displayQ: critQ });
-      });
-      return true;
-    }
-    var shownQ = opts.displayQ || q, parsed = parseSlash(q), slash = parsed.slash || "";
-    // Quiz follow-up: structured, interactive, agenda-scoped, textOnly.
-    // Retained /quiz slash must not hijack critique/chapter/teach
-    // follow-ups (quiz -> critique sequence): only an explicit quiz
-    // command, or a bare topic while in quiz mode, is a quiz turn.
-    var visualQuiz = !opts.textOnly && /\bquiz\b/i.test(q) && /\b(diagram|draw|visual|board)\b/i.test(q);
-    var quizTurn = !S.questionsDeferred && !visualQuiz && !pacingDirective && !!(opts.quiz || parsed.slash === "quiz" || isQuizCommand(q) ||
-      (S.mode === "quiz" && typeof opts.chapter !== "number" && !opts.textOnly &&
-       !opts.critique && !/^\s*(?:teach|explain|show me|draw|critique|review)\b/i.test(q)));
-    if (!quizTurn && slash === "quiz" && typeof opts.chapter !== "number" && !opts.critiqueReady) {
-      slash = ""; S.slash = ""; if (S.mode === "quiz") S.mode = "teach";
-    }
-    if (typeof opts.chapter === "number" || opts.critique) { slash = ""; S.slash = ""; }
-    if (quizTurn && typeof opts.chapter !== "number") {
-      opts = Object.assign({}, opts, { quiz: true, textOnly: true });
-      if (slash !== "quiz") { S.mode = "quiz"; S.deep = false; S.slash = "quiz"; slash = "quiz";
-        var PQz = packs(); if (PQz) PQz.setOverride("board", "quiz-check"); }
-      var doneLabels = S.agenda
-        ? S.agenda.items.filter(function (it) { return it.status === "done"; })
-            .map(function (it) { return it.label; }) : [];
-      instruction = (instruction ? instruction + " " : "") +
-        "quiz: write exactly 5 questions" +
-        (S.agenda ? " on " + S.agenda.topic +
-          (doneLabels.length ? ", only from chapters already taught (" + doneLabels.join(", ") + ")"
-                             : ", from the agenda chapters") : " on the current topic") +
-        ", mixing recall with one scenario/trade-off question. Use EXACTLY this format and " +
-        "nothing else: Q1: <question>\nA) <option>\nB) <option>\nC) <option>\nD) <option>\n" +
-        "Answer: <A-D>\nExplanation: <one line> -- repeated as Q2..Q5. No [[draw]] block, " +
-        "no hints before the options, plausible wrong options.";
-    }
-    if (slash) {
-      q = parsed.rest || "the current topic";
-      S.slash = slash;
-      if (slash === "deep") { S.deep = true; S.mode = "deep"; }
-      if (slash === "quiz") { S.mode = "quiz"; S.deep = false; var PQ = packs(); if (PQ) PQ.setOverride("board", "quiz-check"); }
-      if (slash === "eli5" || slash === "exam") { S.mode = "teach"; }
-    } else if (!opts.keepSlash) { slash = S.deep && typeof opts.chapter !== "number" ? "deep" : quizTurn ? "quiz" : ""; S.slash = slash; }
-    var depth = opts.depth || (S.deep || slash === "deep" ? "deep" : "quick");
-    // Follow-ups inherit agenda/topic (fault 2): sharding simpler, quiz,
-    // critique, examples... A brand-new teach topic does not.
-    var agendaIdx = typeof opts.agendaChapter === "number" ? opts.agendaChapter
-      : typeof opts.chapter === "number" ? opts.chapter : null;
-    var attachAgenda = !!opts.checkGrade;
-    if (S.agenda && typeof opts.chapter !== "number" && !opts.checkGrade) {
-      var matched = agendaMatchIndex(shownQ + " " + q);
-      var referential = !!(opts.quiz || opts.critique || matched != null ||
-        /\b(simpler|simple|eli5|example|why|how|what about|this|it|continue|deeper|again|shard|quiz|critique)\b/i.test(shownQ) ||
-        shownQ.length < 90);
-      var newTopic = /^\s*(?:teach|explain|show me|draw|walk me through)\b/i.test(shownQ) &&
-        matched == null && !opts.quiz && !opts.critique;
-      attachAgenda = referential && !newTopic && !pacingDirective;
-      if (attachAgenda) {
-        agendaIdx = matched != null ? matched : agendaIndexOf(S.agenda.items);
-        instruction = (instruction ? instruction + " " : "") + agendaContextText(agendaIdx) +
-          " Answer this follow-up inside that topic: if you use an analogy, map every part " +
-          "back to " + S.agenda.topic + " with a concrete example; for sharding name the " +
-          "shard key, the hot-shard risk and rebalancing. Keep the same scale and examples.";
-      } else if (newTopic && S.agenda.phase !== "done") {
-        S.agenda.phase = "paused";
-        S.agendaRun = { active: false, paused: true, error: false, pendingNext: null, waiting: false };
-      }
-    }
+    var shownQ=q, slash="", depth="quick", agendaIdx=null, attachAgenda=false;
+    // The model receives the user's wording; no quiz/outline/critique/greeting
+    // policy intercepts or rewrites it.
     var mine = S; // a reply landing after teardown/re-entry must not paint the new page
     var P0 = packs(); if (P0) P0.clearServer("board");
     S.packpop = false;
@@ -8343,14 +8104,7 @@
     var seq = ++S.askSeq;
     var qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
     S.turnGen = (S.turnGen || 0) + 1; // new turn owns the board; old callbacks stale
-    var turnKind = agentCore() && agentCore().classifyLearnerTurn
-      ? agentCore().classifyLearnerTurn(shownQ, S.teacherSession) : "message";
-    if (turnKind === "new-topic" && typeof opts.chapter !== "number" &&
-        !opts.notCheckAnswer && !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda)
-      syncTeacherSession({ topic: shownQ.replace(/^(?:please\s+)?(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to)\s+/i, "").slice(0, 90),
-        phase: "running", pendingCheck: null, conceptIndex: 0, turnId: qid });
-    else
-      syncTeacherSession({ phase: "running", turnId: qid });
+    syncTeacherSession({ phase: "running", turnId: qid });
     if (!opts.noUser) pushMsg("u", shownQ);
     // N5: the panel state is the user's choice. Composer asks already
     // have it open; compact answer-bar asks keep it closed and the
@@ -8378,12 +8132,7 @@
     }
     var body = { mode: "assist", surface: "board", route: "#/board", stream: true,
       qid: qid, pick: pick, textOnly: true, simpleChat: true, boardMode: !!opts.boardMode, smallChat: false, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
-      question: q + (instruction ? "\n[" + instruction + "]" : "") +
-        (false
-          ? "\n[Short request: infer the goal from the board state, pending question" +
-            (S.turnState && S.turnState.goal ? " (" + S.turnState.goal + ")" : "") +
-            " and history; select the teaching approach and actions that serve the learner.]" : "") +
-        (S.deep && !opts.smallChat && typeof opts.chapter !== "number" ? "\n[Deep mode: explain thoroughly at the learner's preferred pace; questions are optional.]" : ""),
+      question: q,
       history: history, depth: "quick", memory: [], prefs: {},
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
       boardState: opts.boardMode ? boardFullStateText() : "",
@@ -8408,11 +8157,7 @@
     }
     paintAgenda();
     if (!S.steps.length || S.steps.every(function (x) { return x.s === "done" || x.s === "err"; }))
-      stepStart(typeof opts.chapter === "number" && S.agenda
-        ? "Plan: " + S.agenda.items[opts.chapter].label
-        : "Plan: " + (slash ? "/" + slash + " mode" : S.mode + " mode") +
-          (opts.quiz ? ", quiz in text, answers hidden"
-           : opts.textOnly ? ", critique in text, board untouched" : ", draw on the board"));
+      stepStart("Processing request");
     paintSlash();
     var askChatGen = S.chatGen, askChatId = S.chatId;
     saveNow();

@@ -1,0 +1,14 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+const bp=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
+const fn=bp.slice(bp.indexOf('  function boardStoreUpdated('),bp.indexOf('  function agendaRunFor('));
+let current={id:'chat',u:1,msgs:[{r:'a',t:'This turn was interrupted. Retry when you are ready.'}]};
+let pending=false,own=true,applied=[],base={revision:1,board:current};
+const store={status:()=>'Saved locally',boards:()=>[current],baseline:()=>base,hasPending:()=>pending,isOwnAcknowledged:()=>own};
+const S={store,chatId:'chat',el:{querySelector:()=>null},api:{getAppState:()=>({})},busy:false,saveT:0,renaming:false,chatGen:1,savedSignature:JSON.stringify({id:'chat',u:0,msgs:[{r:'a',t:'Completed answer'}]})};
+const invoke=new Function('S','SLSync','cleanChat','paintChats','sessionCamera','canonicalScene','applyChat','newChatId',fn+';return boardStoreUpdated;')(S,{current:()=>true},x=>x,()=>{},()=>null,x=>x,x=>applied.push(x),()=> 'new');
+invoke({},store);assert.equal(applied.length,0,'Own stale interrupted snapshot must not replace completed live answer');
+pending=true;own=false;invoke({},store);assert.equal(applied.length,0,'Pending save must not rehydrate old snapshot');
+pending=false;S.busy=true;S.savedSignature=JSON.stringify({...current,u:0});invoke({},store);assert.equal(S.displayedBase,base,'Matching own baseline can advance while busy');assert.equal(applied.length,0);
+S.busy=false;current={id:'chat',u:2,msgs:[{r:'a',t:'Actual external edit'}]};invoke({},store);assert.equal(applied.length,1);assert.equal(applied[0].msgs[0].t,'Actual external edit');
+assert(bp.includes('This turn was interrupted. Retry when you are ready.'),'Genuine interrupted reload still has retry');
+console.log('PASS live stale interruption suppression, pending save protection, busy matching baseline, actual external hydration, real retry retained');

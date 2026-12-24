@@ -137,7 +137,7 @@ check('log recorded selection', logs.some(l => /board-tool: tool selected: stick
 // prompt + wiring present in shipped code
 check('prompt teaches tool: directive', /never claim a tool is selected/.test(bp))
 check('finishAsk executes directives async', /executeToolDirectivesAsync\(dirs\)/.test(bp))
-check('intent guard wired', /toolIntentFromQuestion\(ctx\.q/.test(bp))
+check('natural learner prose does not execute inferred actions', !/toolIntentFromQuestion\(ctx\.q/.test(bp) && !/userIntentDirs\(ctx\.q/.test(bp))
 
 // ---- NO user-only: every action executes + verifies ----
 const act = (name, arg) => T.boardAction(name, arg || '')
@@ -220,8 +220,8 @@ await new Promise(r => setTimeout(r, 10))
 check('load-scene applied', sceneElements().some(e => e.id === 'z'))
 check('action clear-board', act('clear-board').ok &&
   sceneElements().length === 0 && S.chatId === 'chat-1')
-check('action reset-canvas deletes chat', act('reset-canvas').ok &&
-  S.chatId === 'chat-2')
+check('unconfirmed model reset preserves chat', !act('reset-canvas').ok && S.chatId === 'chat-1')
+check('explicit reset-canvas deletes chat', T.boardAction('reset-canvas','',true).ok && S.chatId === 'chat-2')
 check('log recorded actions', logs.some(l => /board-action/.test(l)))
 
 // ---- FULL VISIBILITY ----
@@ -294,11 +294,13 @@ for (const [q, kind, want] of pureCases) {
 for (const q of ['teach me load balancer', 'explain laser pointer',
     'draw a diagram of DNS', 'what is a sticky note?',
     'use laser pointer to explain this diagram step by step please',
-    'how does export work?']) {
+    'how does export work?', "don't reset canvas", 'never undo', 'do not clear board', "please don't delete selected", 'clear board then write hello', 'constructor']) {
   check('not hijacked: ' + q, T.pureCommandIntent(q) === null)
 }
 check('ask() deterministic path wired before model',
   /pureCommandIntent\(q\)/.test(bp) && /deterministic \(no model\)/.test(bp))
+check('inline quoted directive is not executable',T.parseToolDirectives('Example: [[action: reset-canvas]]').actions.length===0)
+check('directive order preserved',T.parseToolDirectives('toggle: grid on\naction: open-library\ntool: laser').ordered.map(x=>x.kind).join(',')==='toggle,action,tool')
 check('directive markdown tolerant', (() => {
   const d = T.parseToolDirectives('**tool: laser**\n`action: open-library`')
   return d.tools[0] === 'laser' && d.actions[0].name === 'open-library' })())

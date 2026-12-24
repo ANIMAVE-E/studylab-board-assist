@@ -1,0 +1,10 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';
+const bp=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
+const source=bp.slice(bp.indexOf('  function executeToolDirectivesAsync('),bp.indexOf('  // Visible laser trail:'));
+const S={chatId:'one',chatGen:1,turnGen:1,mountGen:1}, calls=[];
+let release;
+const execute=new Function('S','blog','activateBoardToolAsync','boardActionAsync','setBoardToggleAsync',source+';return executeToolDirectivesAsync;')(S,()=>{},async t=>{calls.push(t);return {ok:true,label:t}},async n=>{calls.push(n);if(n==='wait')await new Promise(r=>release=r);return {ok:true,line:n}},async(n,v)=>{calls.push(n);return {ok:true,name:n,value:v}});
+const action={name:'open-library'},toggle={name:'grid',value:'on'};
+await execute({tools:['laser'],actions:[action],toggles:[toggle],ordered:[{kind:'toggle',value:toggle},{kind:'action',value:action},{kind:'tool',value:'laser'}]});assert.deepEqual(calls,['grid','open-library','laser']);
+calls.length=0;const p=execute({actions:[{name:'wait'},{name:'clear-board'}]});await new Promise(r=>setTimeout(r,0));S.chatId='two';S.chatGen++;release();const result=await p;assert.deepEqual(calls,['wait']);assert.equal(result.ok,false);
+console.log('PASS actual directive order, chat switch cancels remaining stale actions and result');
