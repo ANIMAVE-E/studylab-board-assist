@@ -1632,7 +1632,14 @@
           start: { id: e.from }, end: { id: e.to },
           strokeWidth: e.strokeWidth, strokeStyle: e.strokeStyle, roughness: 1,
           customData: { slRoute: e.route, slClass: e.cls } };
-        if (e.route === "elbow") sk.elbowed = true;
+        // Excalidraw automatically recalculates elbow waypoints on native
+        // conversion. Keep planned detours and standalone-label lanes as
+        // ordinary bound polylines, preserving their exact intermediate bends.
+        // Ordinary simple unlabelled elbows remain native auto-elbows.
+        if (e.route === "elbow") {
+          if(xy.length>4||(e.label&&e.label.length>6)){sk.elbowed=false;sk.customData.slPreserveRoute=true;}
+          else sk.elbowed=true;
+        }
         if (e.route === "curved") sk.roundness = { type: 2 };
         if (e.startArrowhead) sk.startArrowhead = e.startArrowhead;
         if (e.type === "arrow") sk.endArrowhead = "arrow";

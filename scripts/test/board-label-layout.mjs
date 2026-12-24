@@ -7,3 +7,8 @@ assert.equal(overlaps,0,'Standalone edge label overlaps arrow shaft');assert.equ
 const detail='1. Buy servers upfront - expensive\n2. You maintain, patch, repair them\n3. You guess capacity - too little = crash, too much = wasted money\n4. One location - slow for far users\n5. You handle security, backups, downtime yourself\n6. Takes weeks/months to set up';
 const long=SLBoardDSL.compile('own-text['+detail.replace(/\n/g,'\\n')+']');const el=long.all.find(x=>x.id==='own-text');assert(el.label.text.replace(/\s+/g,' ')===detail.replace(/\s+/g,' '));assert(!el.label.text.includes('…'));assert.equal(long.errors.length,0);
 console.log('PASS observed long rectangular explanation preserved without ellipsis');
+
+const nic=SLBoardDSL.compile('nic[NIC|service]\nram[RAM|db]\ncpu[CPU]\nnic ->|1. DMA write packet| ram\nnic ->|2. Interrupt IRQ| cpu\ncpu ->|3. Read packet| ram\ninfo[NIC receives frames, DMA-writes them directly to RAM ring buffers with no CPU copy, then raises an interrupt so the CPU driver reads descriptors and processes packets.]');
+const dma=nic.all.find(e=>e.id==='e1_nic_ram');assert(dma.points.length>4);assert.equal(dma.elbowed,false);assert(dma.customData.slPreserveRoute);assert.equal(dma.start.id,'nic');assert.equal(dma.end.id,'ram');assert(SLBoardDSL.verifyGeometry(nic).ok);
+const basic=SLBoardDSL.compile('lb[LB|service] -> s1[S1|service]; lb -> s2[S2|service]; lb -> s3[S3|service]');assert(basic.all.some(e=>e.elbowed&&e.points.length>=4));
+console.log('PASS preserve obstacle-clearing NIC DMA detour and native binding endpoints, ordinary elbows retained');
