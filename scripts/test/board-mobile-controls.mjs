@@ -44,7 +44,7 @@ class N8El {
 
 function n8World(seed = {}) {
   const store = new Map(Object.entries(seed))
-  const records=new Map(); let prefs={}; const copy=x=>x==null?x:JSON.parse(JSON.stringify(x));
+  const records=new Map(); let prefs={};let cloud=false; const copy=x=>x==null?x:JSON.parse(JSON.stringify(x));
   const mounts = []; const downloads = []; const rafQ = []; const created = []
   const sandbox = {}
   sandbox.window = sandbox; sandbox.globalThis = sandbox
@@ -53,11 +53,11 @@ function n8World(seed = {}) {
   const fakeBoardStore={load:async()=>[...records.values()].map(copy),boards:()=>[...records.values()].map(copy),
     preferences:()=>copy(prefs),setPreferences:p=>{prefs=copy(p)},baseline:id=>copy(records.get(id)),
     stage:(id,value)=>value==null?records.delete(id):records.set(id,copy(value)),
-    hasPending:()=>false,isOwnAcknowledged:()=>false,refresh:async()=>{},flush:async()=>{},status:()=> "Saved",legacyRecovery:()=>null,exportLegacy:()=>null}
+    hasPending:()=>false,isOwnAcknowledged:()=>false,refresh:async()=>{},flush:async()=>{},status:()=> "Saved",legacyRecovery:()=>null,exportLegacy:()=>null,cloudEnabled:()=>cloud,enableCloud:v=>(cloud=!!v,true)}
   sandbox.SLBoardStore={open:()=>fakeBoardStore}
   sandbox.console = console; sandbox.setTimeout = setTimeout; sandbox.clearTimeout = clearTimeout
   sandbox.setInterval = setInterval; sandbox.clearInterval = clearInterval
-  sandbox.performance = performance; sandbox.Blob = Blob; sandbox.AbortController = AbortController
+  sandbox.performance = performance; sandbox.TextEncoder = TextEncoder; sandbox.TextDecoder = TextDecoder; sandbox.Blob = Blob; sandbox.AbortController = AbortController
   sandbox.URL = class extends URL { static createObjectURL(b) { downloads.push(b); return 'blob:x' + downloads.length } static revokeObjectURL() {} }
   sandbox.requestAnimationFrame = fn => { rafQ.push(fn); return rafQ.length }
   sandbox.innerWidth = 1280; sandbox.innerHeight = 800
@@ -181,6 +181,43 @@ w.elInner.emit('pointerup',{target:blankCard,pointerType:'touch',clientX:100,cli
 w.elInner.emit('pointerup',{target:blankCard,pointerType:'touch',clientX:100,clientY:100});assert(!S.panel&&S.mobileCollapsed,'second tap collapses');
 w.elInner.emit('click',{target:fab});assert(S.panel&&!S.mobileCollapsed,'single tap restores without long press');
 
+
+// Integration: input -> actual delegated arrow click -> provider; keyboard and native submit exercise same path.
+// Default Meta max token value (2500) is not divisible by the old step=64.
+// The previous mobile reparenting enrolled this hidden, invalid input in the chat form.
+assert(w.elInner.innerHTML.includes('class="bd-form" novalidate'));
+assert(w.elInner.innerHTML.includes('formnovalidate class="bd-send" data-bd="composer-send"'));
+assert(w.elInner.querySelector('#bdMetaSettings').innerHTML.includes('step="1" value="2500"'));
+const input=w.elInner.querySelector('#bdIn');input.id='bdIn';input.closest=()=>null;
+let count=payloads.length;S.boardAI=false;
+input.value='Mobile arrow event check';w.elInner.emit('input',{target:input});
+mobileClick('composer-send');await n8Tick(30);assert.equal(payloads.length,count+1,'arrow click calls actual provider');assert.equal(input.value,'');
+count=payloads.length;input.value='Mobile keyboard event check';w.elInner.emit('input',{target:input});
+w.elInner.emit('keydown',{target:input,key:'Enter',shiftKey:false,isComposing:false});await n8Tick(30);
+assert.equal(payloads.length,count+1,'keyboard Enter sends once');assert.equal(input.value,'');
+count=payloads.length;input.value='Mobile native form event check';
+const form=new N8El('form');form.closest=sel=>sel==='.bd-form'?form:null;
+w.elInner.emit('submit',{target:form});await n8Tick(30);assert.equal(payloads.length,count+1,'native form submit sends once');
+count=payloads.length;input.value='Keep draft while adjusting settings';mobileClick('mobile-gear');
+w.elInner.emit('submit',{target:form});await n8Tick(15);assert.equal(payloads.length,count,'settings Enter never sends draft');
+assert.equal(input.value,'Keep draft while adjusting settings');mobileClick('mobile-gear');input.value='';
+
+mobileClick('composer-plus');assert(!w.elInner.querySelector('#bdComposerMenu').hidden);
+mobileClick('attach');assert(w.elInner.querySelector('#bdFileIn').clicked,'attachment opens file picker');
+mobileClick('model');assert(S.modelpop);assert(w.elInner.querySelector('#bdModelPop').innerHTML.includes('data-bd-effort-value="max"'));
+const modelChoice=new N8El('button');modelChoice.setAttribute('data-bd-meta-model','muse-ember-1.1');
+modelChoice.closest=sel=>sel==='[data-bd-meta-model]'?modelChoice:null;
+w.elInner.emit('click',{target:modelChoice});assert.equal(JSON.parse(w.store.get(webKey)).model,'muse-ember-1.1');assert(!S.modelpop);
+modelChoice.setAttribute('data-bd-meta-model','muse-spark-1.3');w.elInner.emit('click',{target:modelChoice});
+mobileClick('mobile-gear');const wasBoard=S.boardAI;mobileClick('board-ai');assert.equal(S.boardAI,!wasBoard);mobileClick('board-ai');assert.equal(S.boardAI,wasBoard);
+mobileClick('mobile-storage');mobileClick('cloud-enable');assert(w.fakeBoardStore.cloudEnabled());mobileClick('cloud-pause');assert(!w.fakeBoardStore.cloudEnabled());
+mobileClick('import-chats');assert(w.elInner.querySelector('#bdImport').clicked,'Import opens file chooser');
+const dlBefore=w.downloads.length;mobileClick('export-chats');assert(w.downloads.length>dlBefore,'Export produces file');
+mobileClick('mobile-back');mobileClick('mobile-log');let copied='';w.sandbox.navigator.clipboard={writeText:t=>{copied=t;return Promise.resolve();}};
+mobileClick('log-copy');assert(copied.length>0,'Copy log puts trace on clipboard');
+const logBefore=w.downloads.length;mobileClick('log-export');assert(w.downloads.length>logBefore,'Export log produces file');
+mobileClick('log-clear');assert(w.records.has('one'),'clearing log does not delete chats');
+mobileClick('mobile-back');mobileClick('mobile-back');
 for(const val of ['medium','high','max','low']){
   const option=new N8El('button');option.setAttribute('data-bd-effort-value',val);option.closest=sel=>sel==='[data-bd-effort-value]'||sel==='.bd-effort-chip'?option:null;
   S.effortChoices=['low','medium','high','max'];S.effortpop=true;w.elInner.emit('pointerdown',{target:option,pointerId:14});w.elInner.emit('click',{target:option});

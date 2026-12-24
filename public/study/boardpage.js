@@ -3700,6 +3700,13 @@
     var scrim=S.el.querySelector(".bd-pane-scrim");
     if(mobile&&body&&pane.nodeType===1&&pane.parentNode!==body) body.appendChild(pane);
     if(!mobile&&scrim&&scrim.parentNode&&pane.nodeType===1&&pane.parentNode!==scrim.parentNode) scrim.parentNode.insertBefore(pane,scrim);
+    // Mobile moves the real settings into the composer card. Their fields
+    // must not become members of the chat form, including hidden fields
+    // whose constraint validation otherwise blocks the native Send button.
+    pane.querySelectorAll("input,select,textarea,button").forEach(function(field){
+      if(mobile)field.setAttribute("form","bdDetachedSettings");
+      else if(field.getAttribute("form")==="bdDetachedSettings")field.removeAttribute("form");
+    });
     view.hidden=!page;
     card.classList.toggle("is-mobile-settings",!!page);
     card.classList.toggle("is-board-on",S.boardAI!==false);
@@ -3741,6 +3748,14 @@
   function mobileDrawingStarted() {
     if(!S||!S.busy)return;
     S.mobileDrawing=true;S.mobileThinking=false;paintMobileComposer();
+  }
+  function submitComposerInput() {
+    if(!S||!S.el||S.busy||(mobileComposer()&&S.mobilePage))return false;
+    var input=S.el.querySelector("#bdIn");if(!input||!input.value.trim())return false;
+    var accepted=ask(input.value);
+    if(accepted){input.value="";saveNow();}
+    paintComposer();paintCtx();
+    return !!accepted;
   }
   function paintComposer() {
     if (!S || !S.el) return;
@@ -4442,7 +4457,7 @@
       '<div class="bd-pane__storage bd-meta-settings">' +
       '<p><b>' + E(lm.model) + '</b></p>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
-      '<label>Max tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
+      '<label>Max tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="1" value="' + set.max_output_tokens + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
       '<p>Reasoning effort stays in the composer picker.</p>' +
       '<label class="bd-meta-settings__row"><input data-meta-set="stream" type="checkbox"' +
@@ -4467,6 +4482,7 @@
         "<p>Custom function declarations are a Board Off playground feature. No local implementation is connected; requests are shown as not executed. Argument values are not logged. Board On uses the native board tools.</p>" +
         "</div>" : "") +
       "</div>";
+    if(mobileComposer()&&box.querySelectorAll)box.querySelectorAll("input,select,textarea,button").forEach(function(field){field.setAttribute("form","bdDetachedSettings");});
   }
   function diag(stage, error) {
     if (!S) return;
@@ -6014,7 +6030,7 @@
           /* Composer card only: writing area + bare-icon bottom row
              (attach/refine/slash left, mic+send right). Pack, model,
              context and controls live in the right options pane. */
-          '<form class="bd-form"><label class="sr-only" for="bdIn">Ask AI Assist to teach on the board</label>' +
+          '<form class="bd-form" novalidate><label class="sr-only" for="bdIn">Ask AI Assist to teach on the board</label>' +
             '<div class="bd-card"><textarea id="bdIn" class="bd-input" rows="1" autocomplete="off" placeholder="Ask anything"></textarea>' +
             '<div class="bd-form__bar"><span class="bd-form__l">' +
               '<button type="button" class="bd-tool" data-bd="composer-plus" aria-haspopup="true" aria-expanded="false" aria-controls="bdComposerMenu" aria-label="Add context or commands" title="Add context">' + composerIcon("plus") + '<span class="bd-mobile-only bd-mobile-clip">'+composerIcon("clip")+"</span></button>" +
@@ -6026,7 +6042,7 @@
             '</span><span class="bd-form__r">' +
             '<button type="button" class="bd-queue-btn" data-bd="composer-queue" hidden title="Send after this verified turn">Queue</button>' +
               '<button type="button" class="bd-tool" data-bd="mic" aria-label="Voice input" title="Voice">' + composerIcon("mic") + "</button>" +
-              '<button type="submit" class="bd-send" disabled aria-label="Send" title="Send (Enter)">' + composerIcon("up") + "</button>" +
+              '<button type="submit" formnovalidate class="bd-send" data-bd="composer-send" disabled aria-label="Send" title="Send (Enter)">' + composerIcon("up") + "</button>" +
             '<button type="button" class="bd-tool bd-composer-stop" data-bd-stop="1" hidden aria-label="Stop now" title="Stop now">' + composerIcon("stop") + '</button>' +
             "</span></div>"+
             '<button type="button" class="bd-mobile-only bd-mobile-orb" data-bd="mobile-history" aria-label="Show chat history" aria-expanded="false"></button>'+
@@ -6158,7 +6174,7 @@
       if (S && S.slashpop && e.target && e.target.id === "bdIn" && e.key === "Escape") { e.preventDefault(); S.slashpop = false; var sp = elInner.querySelector("#bdSlashPop"); if (sp) sp.hidden = true; return; }
       if (S && S.slashpop && e.target && e.target.id === "bdIn" && e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { var first = elInner.querySelector("[data-bd-slashpick]"); if (first) { e.preventDefault(); first.click(); return; } }
       if (e.target && e.target.id === "bdIn" && e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault(); if (S && !S.busy && ask(e.target.value)) { e.target.value = ""; saveNow(); } paintComposer(); paintCtx(); return;
+        e.preventDefault(); submitComposerInput(); return;
       }
       if (e.key === "Escape" && S) {
         if(mobileComposer()&&S.mobilePage){e.preventDefault();mobilePage(S.mobilePage==="settings"?"":"settings");return;}
@@ -6290,11 +6306,7 @@
       }
       if (!e.target.closest(".bd-form")) return;
       e.preventDefault();
-      if(S&&mobileComposer()&&S.mobilePage)return; // nested settings fields must never send a draft
-      var inp = elInner.querySelector("#bdIn");
-      if (!inp) return;
-      if (S && !S.busy && ask(inp.value)) { inp.value = ""; saveNow(); }
-      paintComposer(); paintCtx();
+      submitComposerInput();
     });
     elInner.addEventListener("click", function (e) {
       var slashPick = e.target.closest("[data-bd-slashpick]");
@@ -6393,7 +6405,8 @@
         else setStatus("This Check is no longer on the board. Ask to restore it before answering.");
         return;
       }
-      if (act === "mobile-gear") { mobilePage(S.mobilePage?"":"settings"); return; }
+      if (act === "composer-send") { e.preventDefault();if(!b.disabled)submitComposerInput();return; }
+      else if (act === "mobile-gear") { mobilePage(S.mobilePage?"":"settings"); return; }
       else if (act === "mobile-back") { mobilePage(S.mobilePage==="settings"?"":"settings"); return; }
       else if (act === "mobile-chats") { mobilePage("chats"); return; }
       else if (act === "mobile-modelsettings") { mobilePage("modelsettings"); return; }
