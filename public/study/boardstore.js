@@ -222,6 +222,10 @@
         var next = null;
         do {
           var r = await api(next ? "?after=" + encodeURIComponent(next) : "");
+          if (r.headers && r.headers.get && r.headers.get("x-assist-boards-mode") === "local-only") {
+            status("Saved locally on this device");
+            return;
+          }
           if (!r.ok) throw new Error("Could not refresh account boards");
           var page = await r.json();
           for (var meta of page.boards) {

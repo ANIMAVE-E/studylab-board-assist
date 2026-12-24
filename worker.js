@@ -8,12 +8,66 @@
 // GitHub Pages keeps working unchanged: it serves index.html directly
 // and never runs this file.
 
+const META_MODELS = ["muse-spark-1.3", "muse-ember-1.1", "muse-wonder-1.0"];
+const META_EFFORTS = ["low", "medium", "high", "max"];
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/meta") {
+      if (request.method === "GET") {
+        return json({
+          ok: true,
+          configured: !!env.META_API_KEY,
+          models: META_MODELS,
+          efforts: META_EFFORTS,
+        }, 200);
+      }
       return proxyMeta(request, env);
+    }
+
+    if (url.pathname === "/api/tutor") {
+      if (request.method === "GET") {
+        return json({
+          ok: true,
+          mode: "worker-meta",
+          model: META_MODELS[0],
+          configured: !!env.META_API_KEY,
+          choices: {
+            models: META_MODELS.map((id) => ({ id, name: id, provider: "meta" })),
+            efforts: META_EFFORTS,
+          },
+          providers: [
+            { id: "meta", label: "Meta AI", model: META_MODELS[0], available: !!env.META_API_KEY },
+          ],
+        }, 200);
+      }
+      return json({
+        error: "tutor_not_enabled",
+        message: "This Worker uses Meta AI via /api/meta. Select a Meta model to continue.",
+      }, 501);
+    }
+
+    if (url.pathname === "/api/assist-boards") {
+      if (request.method === "GET") {
+        return new Response(JSON.stringify({ boards: [], next: null, localOnly: true }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "x-assist-boards-mode": "local-only",
+          },
+        });
+      }
+      return new Response(JSON.stringify({ ok: false, localOnly: true, error: "local_only" }), {
+        status: 501,
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          "x-assist-boards-mode": "local-only",
+        },
+      });
     }
 
     // Everything else: static assets (index.html, public/study/**, ...).

@@ -684,16 +684,21 @@
   var CONFUSION_TURN_RE = /(don'?t understand|do not understand|can'?t understand|cannot understand|i'?m (?:confused|lost|stuck)|still (?:don'?t|do not|confused|lost|stuck|not)|confused|confusing|lost me|not getting it|doesn'?t make sense|too fast|too hard|samajh nahi|samajh mein nahi|nahi samjha|समझ नहीं|समझ में नहीं|no entiendo|estoy confundido|je ne comprends pas)/i;
   var CONTINUE_TURN_RE = /^(?:please\s+)?(?:continue|next(?:\s+(?:concept|chapter|one|please))?|go on|move on|aage(?:\s+badho)?|आगे(?:\s+बढ़ो)?|siguiente|continua|continuar|ok(?:ay)?|yes|got it|haan|theek hai|thik hai|ठीक है|and then|then what)[.!?\s]*$/i;
   var SKIP_TURN_RE = /^(?:please\s+)?(?:skip(?:\s+(?:this|the|check|question|it))?|skip karo|chhod do|छोड़ दो|saltar|omitir)[.!?\s]*$/i;
+  var SMALL_CHAT_TURN_RE = /^(?:hi+|hlo+|helo+|hello+|hey+|yo+|sup|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you|धन्यवाद|शुक्रिया)[.!?\s।]*$/i;
+  var FILLER_LEAD_RE = /^(?:(?:mmm+|hm+|uh+|um+|oh+|well|so|ok(?:ay)?|hey+|hi+|hlo+|helo+|hello+|actually|please|just|first|now|also|wait)\s*[,.!]?\s*)+/iu;
+  var META_Q_TURN_RE = /(?:\b(?:grading again meaning|what do(?:es)? (?:it|that|this|grading) mean|what happened|why (?:did|are) you (?:stop\w*|stuck)|where did you sav\w*|i already (?:gave|give|sent|answered)|meaning\??$)\b)/i;
   function questionPreference(text) {
     var t = String(text || "").split("\n[")[0];
-    if (/\b(?:ask(?: me)? (?:later|after|when)|(?:don['’]?t|do not|stop|no) (?:ask(?:ing)? )?(?:any )?(?:questions?|quizz(?:es|ing)|checks?)|(?:defer|postpone|delay|save|leave) (?:the )?(?:questions?|quiz|checks?)|(?:questions?|quiz|checks?) (?:later|after|at the end)|(?:teach|explain|cover) .{0,100}\bfirst\b.{0,55}\b(?:quiz|questions?|ask)|quiz me later)\b|(?:sawaal|sawal|questions?) (?:mat|baad mein)|सवाल मत|प्रश्न मत|सवाल बाद में/iu.test(t)) return "defer";
+    if (/\b(?:ask(?: me)? (?:later|after|when)|(?:don['’]?t|do not|stop|no) (?:ask(?:ing)? )?(?:any )?(?:questions?|quizz(?:es|ing)|checks?)|(?:defer|postpone|delay|save|leave) (?:the )?(?:questions?|quiz|checks?)|(?:questions?|quiz|checks?) (?:later|after|at the end)|(?:teach|explain|cover|tell(?: me)?|give(?: me)?|show(?: me)?|walk(?: me)? through|describe) .{0,100}\b(?:first|full|whole|entire|complete)\b.{0,70}\b(?:quiz|questions?|ask|checks?)|(?:first|before)\b.{0,80}\b(?:teach|explain|cover|tell(?: me)?|give(?: me)?|show(?: me)?|concept|topic|lesson)\b.{0,70}\b(?:then|after|later)\b.{0,40}\b(?:ask|questions?|quiz|checks?)|quiz me later)\b|(?:sawaal|sawal|questions?) (?:mat|baad mein)|सवाल मत|प्रश्न मत|सवाल बाद में/iu.test(t)) return "defer";
     if (/^(?:please )?(?:i(?: am|'m) ready(?: for (?:the )?(?:quiz|questions|check))?|(?:ask|quiz) me(?: now| a question)?(?:[.!?]|$)|(?:sawal|sawaal) pucho|अब सवाल पूछो)/iu.test(t)) return "allow";
     return null;
   }
 function classifyLearnerTurn(text, session) {
     const t = String(text == null ? '' : text).trim(), low = t.toLowerCase();
     if (!t) return 'empty';
-    if (questionPreference(t) || /^(?:(?:actually|please|just|first)\s+)*(?:remove|delete|erase|move|highlight|focus|pan|label|write|annotate|change|replace|text[ -]only|can you|could you)\b|\b(?:no diagrams?|only text)\b|(?:हटा दो|सिर्फ टेक्स्ट|diagram mat)/iu.test(t)) return 'clarification';
+    const trimmedCmd = low.replace(FILLER_LEAD_RE, '').trim();
+    if (/\b(?:clean|clear|reset|wipe|erase)\b.{0,30}\b(?:board|bord|canvas)\b.{0,20}\b(?:and\s+)?(?:teach|explain|show|draw)\b/i.test(low) && !questionPreference(t)) return 'new-topic';
+    if (questionPreference(t) || /^(?:(?:actually|please|just|first)\s+)*(?:remove|delete|erase|move|highlight|focus|pan|label|write|annotate|change|replace|clean|clear|reset|wipe|text[ -]only|can you|could you)\b|\b(?:no diagrams?|only text)\b|(?:हटा दो|सिर्फ टेक्स्ट|diagram mat)/iu.test(t)) return 'clarification';
     if (/^(?:please\s+)?(?:stop|halt|ruk jao|bas karo|रुको|बस करो|para|detente)(?=$|[\s.!?,;।])(?!\s+(?:after|at)\s+chapter\b)/i.test(low) ||
         /\b(?:stop|halt) (?:now|please|the lesson|teaching|drawing)\b/i.test(low)) return 'stop';
     if (/^(?:pause|wait|hold on|ruko|pausa|espera)(?=$|[\s.!?,;।])(?!\s+(?:after|at)\s+chapter\b)/i.test(low)) return 'pause';
@@ -701,11 +706,13 @@ function classifyLearnerTurn(text, session) {
     if (SKIP_TURN_RE.test(low)) return 'skip';
     if (CONFUSION_TURN_RE.test(low)) return 'confusion';
     if (CONTINUE_TURN_RE.test(low)) return 'continue';
-    if (/^(?:thanks|thank you|धन्यवाद|शुक्रिया)[.!?।\s]*$/i.test(low)) return 'message';
-    if (/\b(?:no|skip|without|hold|save|leave|delay|postpone|defer)\s+(?:the\s+)?(?:questions?|checks?|quizzes?|q\s*[&/-]\s*a)\b|\b(?:questions?|checks?|quiz|q\s*[&/-]\s*a)\s+(?:later|after|at the end)\b|\b(?:first|before)\b.{0,120}\b(?:explain|teach|cover|topic|lesson)\b|\b(?:explain|teach|cover)\b.{0,120}\b(?:whole|entire|complete|first|then|later)\b|(?:पहले|बाद में|पूरे? टॉपिक|सवाल मत|प्रश्न मत)/iu.test(t)) return 'clarification';
-    if (/^(?:please\s+)?(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to|ab|अब)(?=$|[\s.!?,;।])/i.test(low) &&
-        t.split(/\s+/).length >= 2 && !/^(?:explain|show me|draw)\s+(?:it|this|that|again|simpler|the same|more)(?=$|[\s.!?,;।])/i.test(low)) return 'new-topic';
-    if (/^(?:why|how|what|when|where|which|who|explain|simpler|example|again|repeat|deeper|kyun|kaise|kya|क्यों|कैसे|क्या|por que|por qué|como|cómo)(?=$|[\s.!?,;।])/i.test(low) &&
+    if (SMALL_CHAT_TURN_RE.test(low)) return 'message';
+    if (META_Q_TURN_RE.test(low)) return 'clarification';
+    if (/\b(?:no|skip|without|hold|save|leave|delay|postpone|defer)\s+(?:the\s+)?(?:questions?|checks?|quizzes?|q\s*[&/-]\s*a)\b|\b(?:questions?|checks?|quiz|q\s*[&/-]\s*a)\s+(?:later|after|at the end)\b|\b(?:first|before)\b.{0,120}\b(?:explain|teach|cover|tell|give|topic|lesson|concept)\b|\b(?:explain|teach|cover|tell)\b.{0,120}\b(?:whole|entire|complete|full|first|then|later)\b|(?:पहले|बाद में|पूरे? टॉपिक|सवाल मत|प्रश्न मत)/iu.test(t)) return 'clarification';
+    if ((/^(?:please\s+)?(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to|ab|अब)(?=$|[\s.!?,;।])/i.test(trimmedCmd) ||
+         /\b(?:clean|clear|reset|wipe|erase)\b.{0,30}\b(?:board|bord|canvas)\b.{0,20}\b(?:and\s+)?(?:teach|explain|show|draw)\b/i.test(low)) &&
+        t.split(/\s+/).length >= 2 && !/^(?:explain|show me|draw)\s+(?:it|this|that|again|simpler|the same|more)(?=$|[\s.!?,;।])/i.test(trimmedCmd)) return 'new-topic';
+    if (/^(?:why|how|what|when|where|which|who|explain|simpler|example|again|repeat|deeper|kyun|kaise|kya|क्यों|कैसे|क्या|por que|por qué|como|cómo)(?=$|[\s.!?,;।])/i.test(trimmedCmd) &&
         !/\bbecause\b/i.test(low)) return 'clarification';
     if (session && session.pendingCheck) return 'answer';
     return 'message';

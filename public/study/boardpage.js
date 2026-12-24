@@ -5903,9 +5903,12 @@
       var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
       var set = metaSettings(lm);
+      var isGrading = !!(body.checkGrade && !body.smallChat);
       var sys = body.textOnly
         ? "You are AI Assist. Reply in short prose only. Never output a [[draw]] block, diagram, Check question or lesson unless the user explicitly asked for a quiz/critique in this turn."
-        : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block exactly like:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting or simple chat, reply in prose only, no draw block.";
+        : isGrading
+          ? "You are AI Assist, a warm and accurate teacher on an Excalidraw whiteboard. Respond directly to the learner's reply to the pending Check question (" + String(body.checkGrade.question || "").slice(0, 220) + "). Give clear, encouraging feedback first. If the learner is asking a side question, greeting you, or wants a different topic, answer that helpfully instead of forcing a grade. Only add ONE [[draw]] block if a correction or new concept diagram helps (drawing is optional during feedback). At the very end append exactly one marker: [[grade]]{\"outcome\":\"correct|incorrect|partly_correct|uncertain\",\"evidence\":\"short reason\"}[[/grade]]. Use uncertain if the learner asked a side question or said hi instead of answering."
+          : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block when teaching a concept:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting, meta-question, or simple chat, reply in prose only, no draw block.";
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
@@ -5947,6 +5950,9 @@
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: body.smallChat ? 300 : set.max_output_tokens,
         stream: set.stream };
+      var stripGradeStream = function (s) {
+        return String(s || "").replace(/\[\[\s*grade\s*\]\][\s\S]*?(?:\[\[\s*\/grade\s*\]\]|$)/gi, "").trim();
+      };
       req = fetch("/api/meta", { method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
@@ -5962,7 +5968,7 @@
                 line = line.trim(); if (line.indexOf("data:") !== 0) return;
                 var data = line.slice(5).trim(); if (!data || data === "[DONE]") return;
                 try { var ev = JSON.parse(data);
-                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(t); }
+                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(stripGradeStream(t)); }
                   else if (ev.type === "response.completed" && ev.response && ev.response.output_text) t = ev.response.output_text;
                   else if (ev.error) t = t || "";
                 } catch (e) {}
@@ -5987,11 +5993,39 @@
           }
           if (r.ok && t) {
             t = String(t);
+            var gradeObj = undefined;
+            if (isGrading) {
+              var gm = /\[\[\s*grade\s*\]\]([\s\S]*?)\[\[\s*\/grade\s*\]\]/i.exec(t);
+              t = t.replace(/\[\[\s*grade\s*\]\][\s\S]*?(?:\[\[\s*\/grade\s*\]\]|$)/gi, "").trim();
+              var gOutcome = null, gEvidence = "";
+              if (gm) {
+                try {
+                  var gp = JSON.parse(gm[1].trim());
+                  if (gp && ["correct", "incorrect", "partly_correct", "uncertain"].indexOf(gp.outcome) >= 0) {
+                    gOutcome = gp.outcome;
+                    gEvidence = String(gp.evidence || "").slice(0, 500);
+                  }
+                } catch (e) {}
+              }
+              if (!gOutcome && agentCore() && agentCore().parseCheckGrade) {
+                var parsedFallback = agentCore().parseCheckGrade(t);
+                gOutcome = parsedFallback && parsedFallback.outcome || "uncertain";
+                gEvidence = parsedFallback && parsedFallback.evidence || "";
+              }
+              gradeObj = {
+                outcome: gOutcome || "uncertain",
+                evidence: gEvidence || t.slice(0, 200),
+                checkId: body.checkGrade.checkId,
+                answerId: body.checkGrade.answerId,
+                turnId: body.turnId,
+                generation: body.teacherSession && body.teacherSession.generation
+              };
+            }
             if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
             if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
               "Hi! What would you like to learn today?";
             diag("reply received", ""); onText(t);
-            return { _status: 200, text: t };
+            return { _status: 200, text: t, grade: gradeObj, metaDirect: true };
           }
           var emptyReason = "Meta API returned no text (HTTP " + r.status + ", model " + lm.model + ", effort " + effort + ").";
           diag("empty reply", emptyReason);
@@ -6072,9 +6106,15 @@
     var body = stripMarkers(feedback || "").trim();
     var GA = agentCore();
     var gradeInput = ctx.serverGrade;
-    failed = failed || !verified || !verified.ok || !gradeInput ||
-      gradeInput.turnId !== ctx.qid || gradeInput.generation !== S.turnGen ||
-      gradeInput.answerId !== g.answerId || gradeInput.checkId !== g.checkId;
+    var rejectReason = "";
+    if (failed) rejectReason = "grading turn failed";
+    else if (!verified || !verified.ok) rejectReason = "drawing/feedback not verified";
+    else if (!gradeInput) rejectReason = "missing serverGrade";
+    else if (gradeInput.turnId !== ctx.qid) rejectReason = "turnId mismatch";
+    else if (gradeInput.generation !== S.turnGen) rejectReason = "generation mismatch";
+    else if (gradeInput.answerId !== g.answerId) rejectReason = "answerId mismatch";
+    else if (gradeInput.checkId !== g.checkId) rejectReason = "checkId mismatch";
+    failed = !!rejectReason;
     var applied = null;
     if (S.teacherSession && GA && GA.applyCheckGrade)
       applied = GA.applyCheckGrade(S.teacherSession, gradeInput,
@@ -6083,11 +6123,19 @@
     var uncertain = !failed && !!body && outcome === "uncertain" && applied?.ok;
     var gradeFailed = !!failed || !body || !outcome || !applied || !applied.ok;
     if (gradeFailed) {
+      if (!rejectReason) rejectReason = !body ? "empty feedback" : (!outcome ? "missing grade outcome" : "applyCheckGrade rejected");
+      diag("grade rejected", rejectReason);
       // Explicit grade failure: retryable, pending Check + answer intact,
       // concept index untouched, gate restored exactly as it was.
-      body = uncertain ? body + "\n\nMastery is unverified. You can clarify your answer or skip the Check." :
-        "Your answer is saved. Tap Retry to try grading again.";
-      ctx.live.retry = !uncertain;
+      if (ctx.metaDirect && body) {
+        ctx.live.retry = false;
+        ctx.live.t = body;
+      } else {
+        body = uncertain ? body + "\n\nMastery is unverified. You can clarify your answer or skip the Check." :
+          "Your answer is saved. Tap Retry to try grading again.";
+        ctx.live.retry = !uncertain;
+        ctx.live.t = "Check feedback: " + body;
+      }
       if (applied && applied.session) S.teacherSession = applied.session;
       if (a) {
         if (g.concept) { a.conceptWait = g.ch; a.checkChapter = g.ch; a.checkQ = g.question; }
@@ -6098,9 +6146,9 @@
         gateRun(g.concept ? g.ch : g.final ? null : g.next);
       }
       syncTeacherSession({ phase: "waiting_answer" });
-      ctx.live.t = "Check feedback: " + body;
       setPanel(true); paintMsgs(); paintAgenda(); paintPlayer(); if (!S.nativeTxn && !S.committingTeacher) saveNow();
-      setStatus(uncertain ? "Mastery unverified. The Check remains open." : "Grading did not finish. Your answer is saved.");
+      setStatus(ctx.metaDirect && body ? "Feedback ready — reply anytime or continue."
+        : uncertain ? "Mastery unverified. The Check remains open." : "Grading did not finish. Your answer is saved.");
       return true;
     }
     if (uncertain) body += "\n\nMastery is unverified; no mastery progress was awarded.";
@@ -6410,6 +6458,7 @@
       return; // reply for a previous chat never appends to this one
     if (ctx.seq <= (S.stopSeq || 0)) return; // Stop handled immediately: no further draw
     ctx.serverGrade = j && j.grade; // Never reuse a previous repair round.
+    ctx.metaDirect = !!(j && j.metaDirect);
     var text = (j && (j.text || j.partial)) || "";
     var pr = j && j.providerResult;
     var incomplete = pr && (pr.complete === false || pr.truncated || pr.blocked ||
@@ -6550,10 +6599,14 @@
       failAsk(ctx.live, { _status: 502, error: "incomplete-drawing" }, "", ctx);
       return;
     }
-    if (ctx.checkGrade && (!got.lessons.length || !ctx.serverGrade || !["correct", "incorrect", "partly_correct"].includes(ctx.serverGrade.outcome) ||
+    if (ctx.checkGrade && ((!got.lessons.length && !ctx.metaDirect) || !ctx.serverGrade || !["correct", "incorrect", "partly_correct", "uncertain"].includes(ctx.serverGrade.outcome) ||
         ctx.serverGrade.turnId !== ctx.qid || ctx.serverGrade.generation !== S.turnGen ||
         ctx.serverGrade.answerId !== ctx.checkGrade.answerId || ctx.serverGrade.checkId !== ctx.checkGrade.checkId)) {
-      finishCheckGrade(ctx, "", true);
+      finishCheckGrade(ctx, ctx.metaDirect ? prose : "", true);
+      return;
+    }
+    if (ctx.checkGrade && ctx.metaDirect && !got.lessons.length && prose) {
+      finishCheckGrade(ctx, prose, false, { ok: true, metaDirect: true });
       return;
     }
     if (got.lessons.length) {
@@ -6585,8 +6638,9 @@
     }
     // No usable drawing. One repair round (same qid, assist_data) when a
     // drawing was expected: teach/deep mode, a [[draw]] that did not parse,
-    // or a teach/draw question. Quiz/small follow-ups may answer in text.
-    var wantDraw = !ctx.smallChat && !ctx.textOnly &&
+    // or a teach/draw question. Quiz/small follow-ups and meta-questions may answer in text.
+    var isMetaAsk = /\b(?:grading|retry|saved? my answer|where did you sav|what do(?:es)? (?:it|that|this|grading) mean|meaning\??$|what happened|why (?:did|are) you)\b/i.test(String(ctx.displayQ || ctx.q || ""));
+    var wantDraw = !ctx.smallChat && !ctx.textOnly && !isMetaAsk && !(ctx.metaDirect && ctx.checkGrade) &&
       (typeof ctx.chapter === "number" || ctx.continuation || ctx.checkGrade ||
       (S.mode !== "quiz" &&
       (got.ex.blocks.length > 0 || S.deep || S.mode === "teach" ||
@@ -6693,7 +6747,7 @@
   // Bare greetings/small chat are chat only: never a drawing, Check,
   // grade, repair or verifier turn, whatever mode/model is selected.
   function isSmallChat(q) {
-    return /^(?:hi+|hello+|hey+|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
+    return /^(?:hi+|hlo+|helo+|hello+|hey+|yo+|sup|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
       .test(String(q || "").trim());
   }
   function ask(q, instruction, opts) {
@@ -7565,6 +7619,11 @@
       var retryBtn = e.target.closest("[data-bd-retry]");
       if (retryBtn) {
         if (!S.busy) {
+          var lastMsg = S.msgs && S.msgs[S.msgs.length - 1];
+          if (lastMsg && lastMsg.r === "a" && (lastMsg.err || lastMsg.retry) && !lastMsg.quiz) {
+            S.msgs.pop();
+            paintMsgs();
+          }
           // Exact retry (lastAsk persists): never re-derive the question
           // from chat history, which could re-parse as a new outline or
           // repeat a completed chapter. With an active agenda and no
