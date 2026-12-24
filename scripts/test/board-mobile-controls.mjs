@@ -253,6 +253,25 @@ assert.equal(w.mounts.at(-1).appState.activeTool?.type,'laser','model tool selec
 assert.equal(w.created.filter(e=>e.getAttribute('class')==='bd-laser-trail').length,beforeLaser,'model selection never invents a host demo stroke');
 assert(S.msgs.at(-1).t.includes('Okay, let us continue.'),'normal prose not replaced by tool receipt');
 assert(!S.busy);
+// Real UI dispatcher + model-driven native tool mutation, with no paid request.
+const originalFetch=w.sandbox.fetch;
+const toolText='tool: rectangle';
+const sseEvent=ev=>'data: '+JSON.stringify(ev)+'\n\n';
+const nativeBefore=w.mounts.at(-1).appState.activeTool?.type;
+const sceneBefore=JSON.stringify(w.mounts.at(-1).elements);
+let completeStream=false;
+w.sandbox.fetch=async(url,init)=>url==='/api/meta'?new Response(
+  sseEvent({type:'response.output_text.delta',delta:toolText})+
+  (completeStream?sseEvent({type:'response.completed',response:{status:'completed',output_text:toolText}}):''),
+  {headers:{'content-type':'text/event-stream'}}):originalFetch(url,init);
+assert(w.T.ask('Select the shape that best fits my lesson'));await n8Tick(70);
+assert.equal(w.mounts.at(-1).appState.activeTool?.type,nativeBefore,'interrupted model tool directive is not executed');
+assert.equal(JSON.stringify(w.mounts.at(-1).elements),sceneBefore,'interrupted turn does not mutate existing scene');
+assert(S.msgs.at(-1).err&&!S.busy,'interrupted turn is reported as retryable');
+completeStream=true;
+assert(w.T.ask('Select the shape that best fits my lesson'));await n8Tick(70);
+assert.equal(w.mounts.at(-1).appState.activeTool?.type,'rectangle','completed response executes normal model-chosen native tool');assert(!S.busy);
+w.sandbox.fetch=originalFetch;
 providerReply='[[action: delete-all-chats]]';S.boardAI=false;
 assert(w.T.ask('Please manage my unwanted conversations'));await n8Tick(20);
 assert(dialog()?.innerHTML.includes('Delete 3 chats?'));assert.equal(w.records.size,3,'provider cannot delete before user tap');

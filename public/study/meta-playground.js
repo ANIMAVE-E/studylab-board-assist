@@ -64,18 +64,26 @@ function collector(){
     if(ev.type==="response.output_text.delta"&&typeof ev.delta==="string")text+=ev.delta;
     else if(ev.type==="response.output_text.annotation.added")cite(ev.annotation);
     else if(ev.type==="response.output_item.done")output([ev.item],false);
-    else if(ev.type==="response.completed"&&ev.response){completed=true;response(ev.response);}
-    if(ev.error||["response.failed","response.incomplete","error"].includes(ev.type))failed=true;
+    else if(ev.type==="response.completed"){
+      if(ev.response&&typeof ev.response==="object"&&!Array.isArray(ev.response)){completed=true;response(ev.response);}
+      else failed=true;
+    }
+    if(ev.error||["response.failed","response.incomplete","response.cancelled","error"].includes(ev.type))failed=true;
   }
   function response(r){
     if(!r)return;
-    if(["failed","incomplete","cancelled"].includes(r.status)||r.incomplete_details||r.error)failed=true;
+    if((r.status!=null&&r.status!=="completed")||r.incomplete_details||r.error||
+      (Array.isArray(r.choices)&&r.choices.some(c=>c?.finish_reason&&["length","content_filter"].includes(c.finish_reason))))failed=true;
     if(typeof r.output_text==="string"&&r.output_text.length)text=r.output_text;
     else if(Array.isArray(r.output)){const t=r.output.flatMap(o=>o?.content||[]).map(c=>c?.text||"").join("");if(t)text=t;}
     else if(r.choices?.[0]?.message?.content)text=String(r.choices[0].message.content);
     output(r.output,true);
   }
-  return {event,response,result:()=>({text,failed,completed,calls,searches,citations})};
+  // An SSE response is complete only after its terminal response.completed event.
+  // A closed connection (even after a syntactically complete draw block) is not that event.
+  function finish(streamed){if(streamed&&!completed)failed=true;return result();}
+  function result(){return {text,failed,completed,calls,searches,citations};}
+  return {event,response,finish,result,malformed:()=>{failed=true;}};
 }
 const api={settings,extras,collector,shape,safeCitation};if(typeof module!=="undefined"&&module.exports)module.exports=api;root.SLMetaPlayground=api;
 })(typeof window!=="undefined"?window:globalThis);

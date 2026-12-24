@@ -5481,18 +5481,23 @@
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
           var collector=window.SLMetaPlayground.collector(),t="",j=null;
-          if (set.stream && r.ok && r.body && r.body.getReader) {
-            var reader=r.body.getReader(),dec=new TextDecoder(),buf="";
-            function lineIn(line){
-              line=line.trim();if(line.indexOf("data:")!==0)return;
-              var dat=line.slice(5).trim();if(!dat||dat==="[DONE]")return;
+          var contentType=r.headers&&r.headers.get?r.headers.get("content-type")||"":"",
+            streamed=set.stream&&r.ok&&r.body&&r.body.getReader&&!/\bapplication\/(?:[\w.+-]*\+)?json\b/i.test(contentType);
+          if (streamed) {
+            var reader=r.body.getReader(),dec=new TextDecoder(),buf="",dataLines=[];
+            function dispatchEvent(){
+              var dat=dataLines.join("\n").trim();dataLines=[];if(!dat||dat==="[DONE]")return;
               try{var ev=JSON.parse(dat);collector.event(ev);
                 if(ev.type==="response.output_text.delta")onText(collector.result().text);
                 else if(ev.type==="response.in_progress")onProgress({stage:"thinking"});
-              }catch(e){}
+              }catch(e){collector.malformed();}
+            }
+            function lineIn(line){
+              line=line.replace(/\r$/,"");if(!line){dispatchEvent();return;}
+              if(line.indexOf("data:")===0)dataLines.push(line.slice(5).replace(/^ /,""));
             }
             for(;;){var chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});var lines=buf.split("\n");buf=lines.pop();lines.forEach(lineIn);}
-            buf+=dec.decode();if(buf)buf.split("\n").forEach(lineIn);
+            buf+=dec.decode();if(buf)buf.split("\n").forEach(lineIn);dispatchEvent();
           } else {
             j=await r.json().catch(function(){return {};});collector.response(j);
             if(!r.ok){
@@ -5501,7 +5506,7 @@
               diag("model call failed",reason);return {_status:r.status||502,error:"model_failed",reason:reason};
             }
           }
-          var result=collector.result();t=result.text;
+          var result=collector.finish(!!streamed);t=result.text;
           if(result.failed||body.boardMode&&window.SLBoardDSL.extract(t).pending)
             return {_status:502,error:"incomplete-provider-response",reason:"Model response did not finish; no board action executed."};
           if(result.searches||result.citations.length)blogDetail("tool-result",{surface:"provider",op:"web_search",calls:result.searches,citations:result.citations.length,elapsedMs:Date.now()-started});
