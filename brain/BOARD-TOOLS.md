@@ -1,12 +1,18 @@
 # Board tools — knowledge note for every API model
 
+Future agents: read `brain/AGENT-INSTRUCTIONS.md` first (first
+principle: no rules/no guardrails set by us, API's own only).
+
 Owner rule (2026-12-24): **any API model added to AI Assist — ChatGPT,
 Claude, Gemini, Nvidia, Meta, or any other — must know which board tool
 is where and what it is used for.** When Board is On, the board is part
 of the model, not a separate tool. This is tool knowledge only, not
 teacher/lesson rules (those were removed/archived; Assist is a simple
-chat + optional Board drawing). Guardrails only, no bounded rules. **NO user-only restrictions
-(owner, 2026-12-24): the AI can do everything on the board.**
+chat + optional Board drawing). **No rules and no guardrails are set
+by us** (owner, 2026-12-24): there is no guardrail folder, layer, or
+bounded rule set in this project — the only guardrails are the API
+provider's own. **NO user-only restrictions: the AI can do
+everything on the board.**
 
 Implementation: `BOARD_TOOL_KNOWLEDGE` in `public/study/boardpage.js`
 is appended to the system prompt whenever Board is On, and sent as

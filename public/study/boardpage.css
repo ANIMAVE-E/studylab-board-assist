@@ -930,10 +930,17 @@ button.bd-shelf__chip:hover { background: var(--hover); color: var(--ink); }
 .bd { width: auto; max-width: 100dvw; }
 .bd-fab { right: calc(10px + env(safe-area-inset-right, 0px));
   top: clamp(132px, 50%, calc(100dvh - 132px)); z-index: 30; }
-.bd:has(.bd-board .sidebar) .bd-fab,
 .bd:has(.bd-board .dropdown-menu) .bd-fab,
 .bd:has(.bd-board [class*="Dialog"]) .bd-fab,
 .bd.is-sheet .bd-fab { visibility: hidden; pointer-events: none; }
+/* Phone fix: library/find sidebar must not make Assist disappear.
+   Keep stars reachable in their normal spot, above the sidebar;
+   tapping opens Assist and closes the sidebar (setPanel). Position
+   must not move on pointerdown or the click lands on canvas. */
+.bd:not(.is-sheet):has(.bd-board .sidebar) .bd-fab {
+  visibility: visible; pointer-events: auto; z-index: 94;
+  right: auto; left: calc(10px + env(safe-area-inset-left, 0px));
+  top: 50%; bottom: auto; transform: translateY(-50%); }
 .bd-chat { max-width: 100dvw; box-sizing: border-box; }
 .bd-main, .bd-msgs, .bd-msg, .bd-msg__body, .bd-form, .bd-shelf { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .bd-msg__body { overflow-wrap: anywhere; word-break: break-word; }

@@ -21,6 +21,20 @@ export default {
     if (url.pathname === "/api/log/latest") {
       return latestLog(request, env, url);
     }
+    if (url.pathname === "/api/tutor") {
+      if (request.method === "GET" && url.searchParams.get("info"))
+        return json({ model: "muse-spark-1.3",
+          choices: { models: [], efforts: [] }, providers: [] }, 200);
+      return json({ error: "local_only",
+        message: "Use /api/meta on this host." }, 501);
+    }
+    if (url.pathname === "/api/assist-boards") {
+      return new Response(JSON.stringify({ error: "local_only",
+        message: "Boards are saved on this device on this host." }),
+        { status: 501, headers: { "content-type": "application/json",
+          "cache-control": "no-store",
+          "x-assist-boards-mode": "local-only" } });
+    }
 
     // Everything else: static assets (index.html, public/study/**, ...).
     return env.ASSETS.fetch(request);

@@ -321,5 +321,16 @@ check('laser trail demo guarded without host',
 check('laser trail code present', /bd-laser-trail/.test(bp) &&
   /laserTrailDemo\(\)/.test(bp))
 
+check('phone: opening Assist closes library sidebar', /openSidebar: null, openMenu: null, openDialog: null/.test(bp))
+check('worker tutor info + local-only boards', (() => {
+  const w = readFileSync(join(root, 'worker.js'), 'utf8')
+  return w.includes('"/api/tutor"') && w.includes('"/api/assist-boards"') })())
+check('dsl tolerant box/arrow aliases', (() => {
+  const dsl = readFileSync(join(root, 'public/study/boarddsl.js'), 'utf8')
+  globalThis.window = globalThis
+  eval(dsl)
+  const c = globalThis.SLBoardDSL.compile('box dns "DNS"\nbox ip "IP address"\narrow dns ip')
+  return !(c.errors || []).length && (c.all || []).length >= 2 })())
+
 console.log('\n' + pass + ' pass, ' + fail + ' fail')
 process.exit(fail ? 1 : 0)

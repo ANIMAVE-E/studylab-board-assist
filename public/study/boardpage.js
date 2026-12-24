@@ -3691,6 +3691,12 @@
   // ---- dashboard panel (left rail on desktop, bottom sheet on phones) ---
   function setPanel(open) {
     if (!S) return;
+    if (open) { // Phone fix: library/find sidebar (z93) covered the Assist
+      // sheet (z92), so after "open the library" the composer was
+      // unclickable and Assist looked dead. Opening Assist closes it.
+      try { var _api = rawApi(); if (_api) _api.updateScene({ appState:
+        { openSidebar: null, openMenu: null, openDialog: null } }); } catch (e) {}
+    }
     if(!open){setPacePop(false,false);S.packpop=false;}S.panel = !!open; if(!open) { S.controls=false; S.modelpop=false; setBoardEffortOpen(false,false); paintPanel(); }
     if (S.panel && innerWidth < 1200) { S.chatsOpen = false; if (S.controls) { S.controls = false; paintPanel(); } } // phone drawers start closed, chat full-screen
     if (S.panel) paintChats();
@@ -7700,7 +7706,7 @@
             "I could not do that on the board.";
           if (!res.ok) ctx.live.retry = true;
           setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
-          if (innerWidth < 900) setPanel(false); // never cover the board
+          setPanel(false); // never cover the board/library (phone + laptop)
           var isLaser2 = (dirs.tools || []).some(function (t) {
             return /laser/.test(String(t).toLowerCase()); });
           if (res.ok && isLaser2) laserTrailDemo();
@@ -7970,7 +7976,7 @@
           pushMsg("a", line);
           setStatus(res.ok ? res.lines[0] : "Could not do that \u2014 " +
             (res.failures[0] || "unknown error"));
-          if (innerWidth < 900) setPanel(false); // never cover the board
+          setPanel(false); // never cover the board/library (phone + laptop)
           paintMsgs(); save();
           var isLaser = (pureDirs.tools || []).some(function (t) {
             return /laser/.test(String(t).toLowerCase()); });
@@ -8667,6 +8673,12 @@
         commitRename(S.renaming, ren.value);
     });
     elInner.addEventListener("pointerdown", function (e) {
+      // Phone fix: with library/find sidebar open the stars FAB sits
+      // left-middle; pointerdown closes the sidebar and the FAB jumps
+      // back right before click fires, so the click landed on canvas
+      // and Assist looked dead. Act on pointerdown, suppress the click.
+      if (S && e.target.closest && e.target.closest(".bd-fab")) {
+        S._fabPointerAt = Date.now(); setPanel(true); return; }
       if (S && !e.target.closest('#bdComposerMenu, [data-bd="composer-plus"]')) closeComposerMenu();
       if(S&&S.pacepop&&!e.target.closest('.bd-pace-chip, [data-bd="pace"]'))setPacePop(false,false);
       if (S && S.effortpop && !e.target.closest(".bd-effort-chip")) setBoardEffortOpen(false,false);
@@ -8879,7 +8891,7 @@
         else setStatus("This Check is no longer on the board. Ask to restore it before answering.");
         return;
       }
-      if (act === "panel") setPanel(!S.panel);
+      if (act === "panel") { if (Date.now() - (S._fabPointerAt || 0) > 700) setPanel(!S.panel); }
       else if (act === "chats") { if (!S.chatsOpen && innerWidth < 1200 && S.controls) { S.controls = false; paintPanel(); } setPane(!S.chatsOpen, S.chatsOpen ? "toggle" : "pane"); }
       else if (act === "opts-close") { S.controls = false; paintPanel(); var teach=elInner.querySelector(".bd-composer-mode"); if(teach)teach.focus(); }
       else if (act === "pane-close") setPane(false, "toggle");

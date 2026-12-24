@@ -427,6 +427,17 @@
   // Parse one node token: id[Label|kind] id{Label} id((Label)) id(Label),
   // optionally prefixed by sticky/text/image/frame. Returns null if not a node.
   function parseNode(tok) {
+    // Tolerant aliases models naturally emit: box dns "DNS",
+    // rectangle api API Server, ellipse start Start, diamond ok OK?
+    var am = /^(box|rectangle|rect|ellipse|oval|circle|diamond|rounded)\s+([A-Za-z][A-Za-z0-9_-]{0,23})\s*:?\s*(?:"([^"]+)"|'([^']+)'|(.+))?$/i.exec(tok.trim());
+    if (am) {
+      var at = /ellipse|oval|circle/i.test(am[1]) ? "ellipse"
+        : /diamond/i.test(am[1]) ? "diamond" : "rectangle";
+      var al = clean(scrubPlain(am[3] || am[4] || am[5] || am[2]), MAX_LABEL);
+      return { id: am[2], type: at, label: al || am[2],
+        kind: inferKind(al, false), dashed: false, bold: false,
+        faded: false, round: /rounded/i.test(am[1]), members: [] };
+    }
     var m = /^(?:(sticky|text|image|frame|sketch|freedraw)\s+)?([A-Za-z][A-Za-z0-9_-]{0,23})\s*(\(\(|\[|\{|[(])(.*)$/.exec(tok.trim());
     if (!m) return null;
     var kw = m[1] || "", id = m[2], open = m[3], rest = m[4];
@@ -595,6 +606,15 @@
         if (/^(embed|iframe|link|magicframe)\b/i.test(stmt.trim())) {
           errors.push((ln ? "line " + ln + ": " : "") + "student-only tool not in DSL: " + stmt.trim().slice(0, 40) +
             " (draw it with shapes/arrows/text instead)"); return;
+        }
+        var awm = /^(arrow|line)\s+([A-Za-z][\w-]*)\s*(?:->|--|to)?\s*([A-Za-z][\w-]*)(?:\s*\|([^|]{0,120})\|)?\s*$/i.exec(stmt.trim());
+        if (awm) {
+          var aa = endpoint(awm[2], si, ln), ab = endpoint(awm[3], si, ln);
+          if (aa && ab) edges.push({ id: "e" + (edges.length + 1) + "_" + aa.id + "_" + ab.id,
+            from: aa.id, to: ab.id, label: clean(scrubPlain(awm[4] || ""), 120),
+            step: si, type: /line/i.test(awm[1]) ? "line" : "arrow",
+            startArrowhead: null, strokeStyle: "solid", strokeWidth: 2, curvedHint: false });
+          return;
         }
         var em = EDGE_RE.exec(stmt);
         if (em) {
