@@ -2,9 +2,7 @@
 # Dashboard build settings: Build command = (empty),
 # Deploy command = npx wrangler deploy, Root directory = (empty).
 # The board is served as Workers Static Assets from the repo root;
-# worker.js handles POST /api/meta (Meta proxy, META_API_KEY secret),
-# POST /api/qwen (Qwen proxy, QWEN_API_KEY secret + QWEN_BASE_URL
-# runtime variable — see brain/QWEN-API.md; no key/URL committed here)
+# worker.js handles POST /api/meta (Meta proxy, META_API_KEY secret)
 # and passes everything else to the assets. .assetsignore keeps
 # server/docs code out of the public asset upload.
 # GitHub Pages is unaffected: it serves index.html directly.

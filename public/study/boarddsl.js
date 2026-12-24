@@ -525,7 +525,7 @@
       cur = { narration: cleanNarration(narration), stmts: [] };
       out.steps.push(cur); return cur;
     }
-    // Join multi-line labels: models (Qwen) emit
+    // Join multi-line labels: models sometimes emit
     //   sticky note[Line one
     //   - bullet two]
     // One statement per line is the contract, but a label spanning lines
@@ -2191,7 +2191,7 @@
     var prose = src.replace(/\[\[\s*draw\s*\]\]([\s\S]*?)\[\[\s*\/draw\s*\]\]/gi, function (_m, body) {
       blocks.push(body.trim()); return "\n";
     });
-    // Fenced drift: Qwen emits ```excalidraw with DSL inside (observed
+    // Fenced drift: a model emits ```excalidraw with DSL inside (observed
     // live 2026-12-24: firmware explanation landed in chat, no board
     // action). Accept excalidraw-family fences, and any other fence whose
     // body is plainly DSL statements (never code/JSON: those stay prose).
