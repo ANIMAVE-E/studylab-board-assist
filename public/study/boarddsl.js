@@ -81,7 +81,7 @@
 (function (root) {
   "use strict";
 
-  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 160, MAX_NARRATION = 420, MAX_NOTE = 240;
+  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 160, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
   var GAP_MAIN = 104, GAP_CROSS = 52; // channel fits a wrapped 22px edge label between boxes
   var PORT_SPACING = 26, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
@@ -371,7 +371,7 @@
       return best;
     }
     if (n.type === "text") {
-      var tw = bestWrap([26, 32, 38], 6);
+      var tw = label.length>160?wrapLabel(label,38,60):bestWrap([26, 32, 38], 6);
       return { w: Math.max(72, Math.ceil(Math.max.apply(null, tw.lines.map(function (l) { return measure(l, 20); }))) + 8),
                h: tw.lines.length * 26 + 6, text: tw.text, fontSize: 20, truncated: tw.truncated };
     }
@@ -445,8 +445,8 @@
     var end = rest.lastIndexOf(close);
     if (end < 0) return null;
     var inner = rest.slice(0, end), tail = rest.slice(end + close.length).trim();
-    var parts = inner.split("|");
-    var norm = normaliseLabel(clean(scrubPlain(parts[0]), MAX_LABEL));
+    var parts = kw==="text"||kw==="sticky"?[inner]:inner.split("|");
+    var norm = normaliseLabel(clean(scrubPlain(parts[0]), kw==="text"?MAX_TEXT:kw==="sticky"?MAX_NOTE:MAX_LABEL));
     var label = norm.label;
     var kind = clean(parts[1] || "", 32).toLowerCase(), dashed = false, bold = false, faded = false;
     kind = { database: "db", servers: "server", svc: "service", user: "client" }[kind] || kind;
@@ -472,6 +472,46 @@
              bold: bold, faded: faded, round: open === "(" && !kw, members: members };
   }
 
+  // Scan the DSL at depth zero. Delimited label content is data, not
+  // a connector or statement. The same scanner drives both parser and
+  // sequence reveal so ordinary prose like "User -> App -> DB" survives.
+  function surfaceTokens(src, kind) {
+    var stack=[], quote="", out=[], open={"[":"]","(":")","{":"}"};
+    var re=kind==="edge"?/^(<->|-\.->|==>|~>|->|--)/:kind==="semicolon"?/^;/:/^::/;
+    for(var i=0;i<src.length;i++){
+      var ch=src[i];
+      if(quote){if(ch===quote&&src[i-1]!=="\\")quote="";continue;}
+      if(stack.length){
+        if(ch===stack[stack.length-1])stack.pop();
+        else if(open[ch])stack.push(open[ch]);
+        continue;
+      }
+      if(open[ch]){stack.push(open[ch]);continue;}
+      // Quoted aliases: box api "A -> B". Apostrophes inside prose
+      // are not delimiters; only start a quote after whitespace/start.
+      if((ch==='"'||ch==="'")&&(i===0||/\s/.test(src[i-1]))){quote=ch;continue;}
+      if(kind!=="edge"){var labelOp=/^(?:<->|-\.->|==>|~>|->|--)\s*\|[^|]{0,120}\|/.exec(src.slice(i));if(labelOp){i+=labelOp[0].length-1;continue;}}
+      var m=re.exec(src.slice(i));
+      if(!m)continue;
+      var end=i+m[0].length,label="";
+      if(kind==="edge"){
+        var rest=src.slice(end), lab=/^\s*\|([^|]{0,120})\|\s*/.exec(rest);
+        if(lab){label=lab[1];end+=lab[0].length;}
+      }
+      out.push({index:i,end:end,op:m[0],label:label});i=end-1;
+    }
+    return out;
+  }
+  function surfaceSplit(src, kind) {
+    var at=0,out=[];
+    surfaceTokens(src,kind).forEach(function(t){out.push(src.slice(at,t.index));at=t.end;});
+    out.push(src.slice(at));return out;
+  }
+  function edgeParts(stmt) {
+    var ops=surfaceTokens(stmt,"edge"),at=0,segs=[];
+    ops.forEach(function(o){segs.push(stmt.slice(at,o.index));at=o.end;});
+    segs.push(stmt.slice(at));return {ops:ops,segs:segs};
+  }
   function parse(src) {
     var out = { title: "", layout: "lr", steps: [], errors: [], warnings: [] };
     var cur = null, noteN = 0;
@@ -500,10 +540,10 @@
         return;
       }
       // "stmt :: narration" on any line starts a step carrying that statement
-      var split = line.split("::");
+      var split = surfaceSplit(line,"narration");
       if (split.length > 1 && split[0].trim()) { step(split.slice(1).join("::")); line = split[0].trim(); }
       if (!cur) step("");
-      line.split(";").forEach(function (stmt) {
+      surfaceSplit(line,"semicolon").forEach(function (stmt) {
         stmt = stmt.trim(); if (!stmt) return;
         var nm = /^(?:note|sticky)\s*:\s*(.+)$/i.exec(stmt);
         if (nm) { noteN++; cur.stmts.push({ node: { id: "note" + noteN, type: "stickynote", label: clean(scrubLeaks(nm[1]), MAX_NOTE), kind: "note", dashed: false, members: [] } }); return; }
@@ -522,8 +562,11 @@
     // so each arrow appears exactly when it is narrated.
     var seqEdge = function (stmt) {
       var t = stmt && stmt.text != null ? String(stmt.text) : "";
-      var m = /^([A-Za-z][\w-]*)(?:\s*(?:\(\(|\[|\{|\()[^)]*(?:\)\)|\]|\}|\)))?\s*(<->|-\.->|==>|~>|->|--)\s*(?:\|([^|]{0,120})\|\s*)?([A-Za-z][\w-]*)/.exec(t.trim());
-      return m ? { from: m[1], to: m[4], label: (m[3] || "").trim() } : null;
+      var parts=edgeParts(t.trim());
+      if(!parts.ops.length)return null;
+      function ref(v){v=v.trim();var n=parseNode(v);return n?n.id:ID_RE.test(v)?v:null;}
+      var from=ref(parts.segs[0]),to=ref(parts.segs[1]);
+      return from&&to?{from:from,to:to,label:parts.ops[0].label.trim()}:null;
     };
     var splitSteps = [];
     out.steps.forEach(function (st) {
@@ -616,11 +659,9 @@
             startArrowhead: null, strokeStyle: "solid", strokeWidth: 2, curvedHint: false });
           return;
         }
-        var em = EDGE_RE.exec(stmt);
-        if (em) {
-          var opRe = /(<->|-\.->|==>|~>|->|--)\s*(?:\|([^|]{0,120})\|\s*)?/g, segs = [], ops = [], last = 0, om;
-          while ((om = opRe.exec(stmt))) { segs.push(stmt.slice(last, om.index)); ops.push({ op: om[1], label: om[2] || "" }); last = opRe.lastIndex; }
-          segs.push(stmt.slice(last));
+        var ep=edgeParts(stmt);
+        if (ep.ops.length) {
+          var segs=ep.segs, ops=ep.ops;
           if (segs.length !== ops.length + 1 || segs.some(function (x) { return !x.trim(); })) {
             errors.push((ln ? "line " + ln + ": " : "") + "bad edge chain: " + stmt.slice(0, 60)); return;
           }
@@ -1425,7 +1466,7 @@
           // covers tb/recap frames
           width: Math.round(Math.max(Math.abs(p2.x - p1.x) + 60, frameTitleW(f.node.label))),
           height: Math.round(Math.abs(p2.y - p1.y) + 76),
-          name: f.node.label, customData: { slMembers: f.members.slice(), slChapter: !f.recap, slRecap: !!f.recap } };
+          name: f.node.label, customData: { slMembers: f.members.slice(), slExplicitMembers: (f.node.members||[]).slice(), slChapter: !f.recap, slRecap: !!f.recap } };
       }
       var frameSkels = {}; // frameId -> {skel, step}
       blocks.forEach(function (b, bi) {
@@ -2779,7 +2820,7 @@
       if (p.skeleton) return stampTeacher(p.skeleton, context().region);
       var label = String(p.label || p.text || "");
       if (action.op === "annotate") {
-        var lines = wrapLabel(label, 34, 12).lines;
+        var lines = wrapLabel(label, 38, 60).lines;
         var w = Math.max(120, Math.min(420,
           Math.max.apply(null, lines.map(function (l) { return measure(l, 20); })) + 8));
         var h = Math.max(30, lines.length * 26);
@@ -3703,8 +3744,9 @@
             return;
           }
           if (sk.type === "frame") {
-            var members = ((sk.customData && sk.customData.slMembers) || [])
-              .filter(function (id) { return live[id] || bySkel[id]; });
+            var cd=sk.customData||{}, members=((cd.slExplicitMembers&&cd.slExplicitMembers.length?cd.slExplicitMembers:cd.slMembers)||[])
+              .filter(function(id){return live[id]||bySkel[id];});
+            moved.customData=Object.assign({},moved.customData,{slMembers:members.slice()});
             if (members.length) {
               var mbs = members.map(function (id) {
                 return live[id] ? boundsOfEl(live[id])
@@ -3715,8 +3757,8 @@
               moved.width = Math.max.apply(null, mbs.map(function (b) { return b[0] + b[2]; })) - moved.x + 36;
               moved.height = Math.max.apply(null, mbs.map(function (b) { return b[1] + b[3]; })) - moved.y + 36;
             }
-            push(members.length ? "group" : "newRegion",
-              { id: sk.id, label: sk.name || "", members: members, skeleton: moved });
+            if(members.length)push("group",{id:sk.id,label:sk.name||"",members:members,skeleton:moved});
+            else push("newRegion",{id:sk.id,label:sk.name||"",skeleton:moved});
             return;
           }
           if (sk.type === "text" || (sk.customData && sk.customData.slSticky))
@@ -3741,12 +3783,12 @@
               push("group", { id: "group-" + turnId + "-" + (n + 1), members: ids.slice() });
             else if (a.type === "clear") {
               if (applyOpts.clearTeacherOnly) {
-                // Compiled clear: = remove the old teacher region only;
-                // student/library work is never wiped by a lesson step.
-                var pre = observeScene({ elements: els }, context());
-                pre.elements.concat(pre.relations)
-                  .filter(function (e) { return e.owner === "teacher"; })
-                  .forEach(function (e) { push("erase", { id: e.id }); });
+                var keep=new Set();
+                all.forEach(function(sk) {keep.add(sk.id);if(sk.start)keep.add(sk.start.id);if(sk.end)keep.add(sk.end.id);
+                  ((sk.customData&&sk.customData.slMembers)||[]).forEach(function(id){keep.add(id);});});
+                ((compiled&&compiled.steps)||[]).forEach(function(st){(st.actions||[]).forEach(function(x){if(x.type!=="clear")(x.ids||[]).forEach(function(id){keep.add(id);});});});
+                els.forEach(function(e){if(e&&e.id&&!e.isDeleted&&!isPulseEl(e)&&teacherIds0[e.id]&&!keep.has(e.id))
+                  push("erase",{id:e.id});});
               } else push("erase", { scope: "board" });
             }
           });
@@ -3758,10 +3800,12 @@
           turnId: turnId, observation: observe() };
       },
       applyCompiled: function (compiled, applyOpts) {
-        var plan = this.planCompiled(compiled, applyOpts);
-        if (!plan.ok) return plan;
-        var rs = executeActions(plan.actions);
+        var clock=typeof performance!=="undefined"&&performance.now?function(){return performance.now();}:function(){return Date.now();};
+        var begin=clock(),plan = this.planCompiled(compiled, applyOpts),planned=clock();
+        if (!plan.ok) return Object.assign({},plan,{timing:{planMs:Math.round(planned-begin),executeMs:0}});
+        var rs = executeActions(plan.actions),finished=clock();
         return { ok: rs.every(function (r) { return r.ok; }), results: rs,
+          timing:{planMs:Math.round(planned-begin),executeMs:Math.round(finished-planned),totalMs:Math.round(finished-begin)},
           actions: plan.actions,
           observation: rs.length ? rs[rs.length - 1].observation : observe(),
           appliedIds: rs.reduce(function (acc, r) {

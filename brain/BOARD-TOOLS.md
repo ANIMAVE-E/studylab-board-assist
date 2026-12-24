@@ -31,7 +31,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
   `[[observe: viewport]]`, `[[observe: page 2]]` or
   `[[observe: ids a,b]]`. No screenshots or mandatory model warm-up.
   See [BOARD-AWARENESS.md](BOARD-AWARENESS.md).
-- Model output: prose + at most one `[[draw]]...[[/draw]]` DSL block.
+- Model output: normal conversational prose + at most one `[[draw]]...[[/draw]]` DSL block.
   Client compiles (`boarddsl.js`) and applies directly
   (`nativeBoard.applyCompiled`); no lesson/check/player in between.
 - Errors are visible, never silent: draw parse failure, apply failure
@@ -60,7 +60,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 | Eraser | Tap element to delete it | `erase: a`; `clear:` all elements (chat stays) |
 | Rectangle | Box / step / service | `id[Label\|kind]`; variants: diamond `id{Question?}`, ellipse `id((Label))`, rounded `id(Label)` |
 | Arrow | Connect / flow | `a -> b`, `a ->\|label\| b`, `a ~> b` curved, `a -.-> b` dashed, `a ==> b` thick, `a <-> b` two-way; line `a -- b` |
-| Text (A) | Free label / title | `text id[Caption]` |
+| Text (A) | Explanations, examples, questions, notes and labels (up to 980 characters per annotation) | `text id[Caption]` |
 | More (⋮) | Opens More tools menu | — |
 
 ## More menu (bottom-right ⋮)
@@ -215,3 +215,5 @@ also merges into model replies even when a diagram drew; sheet closes
 on phone for every board command; laser shows a visible red trail demo
 (synthetic canvas drag + overlay) and stays active for the user's drag.
 Teaching/question/draw requests are never hijacked as pure commands.
+
+On mixed drawing + unrequested clear, new content is added without erasing existing material; a clear-only model action can clear its own generated elements. Explicit learner clear still uses the existing board action. Literal arrows, semicolons and pipes inside a text label are written as text, not interpreted as tools. Native action verification and trace distinguish chat output from actual board writes.

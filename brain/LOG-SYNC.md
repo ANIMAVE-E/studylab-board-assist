@@ -51,3 +51,24 @@ curl -H "Authorization: Bearer <LOG_READ_TOKEN>" \
   (Bearer tokens / key-shaped strings). No API key is recorded or sent.
 - Clearing the log in the pane clears this browser's copy; the server
   copy remains until overwritten by newer entries (800 cap).
+
+
+## Detailed execution trace
+
+The exported local log includes correlated chat/turn identifiers,
+`model-request` (provider/model/effort, task, observation size),
+`model-output` (visible response and DSL, not private reasoning),
+`chat-output` (the final content actually displayed in chat),
+`board-compile` (commands, compilation duration, parser errors),
+`tool-call` / `tool-result` (typed action, exact target, success/error,
+batch planning/execution time or individual direct-tool duration),
+`board-output` / `board-write` (actual scene additions/updates/removals
+with text, object ID and coordinates), and camera/laser/reveal details.
+The recorded purpose comes from the user task and any visible model
+explanation; hidden reasoning and invented reasons are not logged.
+Long events are split into numbered entries. Recent 800 events are
+kept; local quota may shorten retention. The export includes redacted
+detail while the panel shows a short recent preview. Logs still follow
+the existing optional LOGS binding; no API headers, provider secrets
+or image file bytes are included. Known credential-shaped strings and
+sensitive JSON fields are redacted before logging and again server-side.

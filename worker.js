@@ -114,6 +114,8 @@ function logRedact(t) {
   return String(t == null ? "" : t)
     .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
     .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/g, "[REDACTED-KEY]")
+    .replace(/(["']?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, "$1[REDACTED]")
     .slice(0, 4000);
 }
 function logEntry(e) {
@@ -126,6 +128,7 @@ function logEntry(e) {
     id: String(e.id || at + "|" + k + "|" + t.slice(0, 80)).slice(0, 160),
     at, k, t,
     chat: String(e.chat || "").slice(0, 40),
+    turn: String(e.turn || "").slice(0, 40),
     phase: String(e.phase || "").slice(0, 40),
     pendingCheck: !!e.pendingCheck,
     awaiting: typeof e.awaiting === "number" ? e.awaiting : null,
