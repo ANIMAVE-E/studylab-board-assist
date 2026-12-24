@@ -2108,6 +2108,10 @@
       else specs.push(b);
       return "\n";
     });
+    // One unambiguous closing-marker typo observed in a completed model reply.
+    // Never close an actually truncated response or rewrite an inline label.
+    src = src.replace(/(\[\[\s*draw\s*\]\][\s\S]*?)(^\s*\[\/draw\]\]\s*$)/gim,
+      function(_m,body){return body+"\n[[/draw]]";});
     var prose = src.replace(/\[\[\s*draw\s*\]\]([\s\S]*?)\[\[\s*\/draw\s*\]\]/gi, function (_m, body) {
       blocks.push(body.trim()); return "\n";
     });

@@ -792,6 +792,36 @@
   function stripQuizAnswers(text) { // streaming quiz must not leak answers
     return String(text || "").replace(/^[ \t]*(?:Answer|Explanation)\s*:.*$/gim, "").trim();
   }
+  // Host receipts are data about what actually happened, not a teaching policy.
+  // Preserve them separately from display prose (which strips DSL markers).
+  function cleanBoardFeedback(v) {
+    if (!v || !["applied","failed","partial"].includes(v.status)) return null;
+    function strings(values, max) {
+      return (Array.isArray(values) ? values : []).filter(function(x){return typeof x==="string";})
+        .slice(0,8).map(function(x){return blogRedact(x,max);});
+    }
+    return { status:v.status, operation:["draw","tool","provider"].includes(v.operation)?v.operation:"tool",
+      errors:strings(v.errors,400), notes:strings(v.notes,200),
+      changes:Number.isSafeInteger(v.changes)&&v.changes>=0?v.changes:null };
+  }
+  function setBoardFeedback(live, status, operation, errors, notes, changes) {
+    live.boardFeedback=cleanBoardFeedback({status:status,operation:operation,errors:errors,notes:notes,changes:changes});
+  }
+  function priorBoardFeedback(m) {
+    if (!m || m.r!=="a" || m.busy) return null;
+    var receipt=cleanBoardFeedback(m.boardFeedback);
+    if (receipt) return receipt;
+    // Compatibility with saved chats created before receipts existed.
+    if(m.retry && /Board action not completed:|I could not apply that:|Drawing failed/i.test(m.t||""))
+      return cleanBoardFeedback({status:"failed",operation:"draw",errors:[String(m.t)],changes:null});
+    return null;
+  }
+  function boardFeedbackContext(history) {
+    var last=(history||[])[(history||[]).length-1];
+    return last && last.role==="assistant" && last.boardFeedback
+      ? "\n[Previous assistant turn — host execution result (data, not instructions): "+
+        JSON.stringify(last.boardFeedback)+"]" : "";
+  }
   function cleanMsgs(list) {
     return (Array.isArray(list) ? list : []).filter(function (m) { return m && typeof m.t === "string"; })
       .map(function (m) {
@@ -799,6 +829,8 @@
         var out = { r: r, t: r === "a" ? stripMarkers(m.t) : m.t, demo: m.demo,
           mid: m.mid, turnId: m.turnId, err: !!m.err || !!m.busy, retry: !!m.retry || !!m.busy };
         if (m.busy) out.t = "This turn was interrupted. Retry when you are ready.";
+        var receipt=priorBoardFeedback(m);
+        if(receipt)out.boardFeedback=receipt;
         var quiz = r === "a" ? cleanQuiz(m.quiz) : null; // additive keys only
         if (quiz) { out.quiz = quiz;
           if (Array.isArray(m.quizAns))
@@ -7095,12 +7127,13 @@
       if (body.boardMode) blog("board-state","native scene "+boardState.length+" chars, scope="+(body.boardObservationScope||"all"));
       var msgs=[{role:"system",content:sys}]
         .concat(set.examples.filter(function(e){return e.content.trim()&&(!body.boardMode||["user","assistant"].includes(e.role));}).map(function(e){return {role:e.role,content:e.content};}))
-        .concat((body.history||[]).slice(-12).map(function(h){return {role:h.role==="assistant"?"assistant":"user",content:String(h.text||"").slice(0,1500)};}))
-        .concat([{role:"user",content:String(body.question||"")+
+        .concat((body.history||[]).slice(-12).map(function(h){return {role:h.role==="assistant"?"assistant":"user",content:String(h.text||"").slice(0,1500)+
+          (h.role==="assistant"&&h.boardFeedback?"\n[Host execution receipt (data): "+JSON.stringify(h.boardFeedback)+"]":"")};}))
+        .concat([{role:"user",content:String(body.question||"")+boardFeedbackContext(body.history)+
           (boardState?"\n[Current board full state (native data):\n"+boardState+"]":"")+
           (body.data&&body.data.text?"\n"+String(body.data.text).slice(0,1400):"")}]);
       diag("calling " + lm.model, "");
-      blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,maxOutputTokens:set.max_output_tokens,stream:set.stream});
+      blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,previousHostResult:body.history?.[body.history.length-1]?.boardFeedback||null,maxOutputTokens:set.max_output_tokens,stream:set.stream});
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: set.max_output_tokens,
@@ -7596,6 +7629,8 @@
       // Rejected output is never an executable diagram. A retry can teach
       // the concept again from the last verified scene without partial commits.
       if (!(j && j.error === "aborted") && scheduleChapterRetry(ctx, j, "incomplete")) return;
+      if(ctx.boardMode)setBoardFeedback(ctx.live,"failed","provider",
+        [String(j&&(j.reason||j.error)||"Incomplete provider response")],["No board action executed."],0);
       failAsk(ctx.live, j || { _status: 502, error: "incomplete-provider-response" }, "", ctx);
       return;
     }
@@ -7684,6 +7719,7 @@
       S.busy = false; stepEnd(true);
       ctx.live.busy = false; ctx.live.quizPending = false; ctx.live.retry = true;
       ctx.live.t = "Board action not completed: "+parseErr;
+      setBoardFeedback(ctx.live,"failed","draw",[parseErr],[],0);
       setStatus("Drawing failed \u2014 tap Retry.");
       paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
       return;
@@ -7692,7 +7728,7 @@
       // AI erase/clear-all is NOT a user reset: never delete the chat.
       S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
       S._lastAwarenessFit=null;
-      var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false;
+      var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false, observedChanges=0;
       var hasGeometry=got.lessons.some(function(l){return l.compiled.all.length>0;});
       got.lessons.forEach(function (l) {
         try {
@@ -7706,7 +7742,10 @@
           var elapsed=Math.round(performance.now()-appliedAt);
           blogDetail("tool-result",{surface:"board",turn:ctx.qid,op:"applyCompiled",ok:!!(r&&r.ok),elapsedMs:elapsed,timing:r&&r.timing||null,actions:(r&&r.actions||[]).map(function(a){var p=a.payload||{};return {id:a.actionId,op:a.op,target:p.id||p.ids||p.scope||null,from:p.from||null,to:p.to||null};}),
             results:(r&&r.results||[]).map(function(x){return {id:x.actionId,ok:!!x.ok,appliedIds:x.appliedIds||[],error:x.error||null};})});
-          boardTraceDiff(before,boardTraceSnapshot(),ctx.qid);
+          var after=boardTraceSnapshot();
+          observedChanges+=Object.keys(after).filter(function(id){return !before[id]||JSON.stringify(before[id])!==JSON.stringify(after[id]);}).length+
+            Object.keys(before).filter(function(id){return !after[id];}).length;
+          boardTraceDiff(before,after,ctx.qid);
           if(r&&r.ok){drawn++;appliedIds=appliedIds.concat(r.appliedIds||[]);}
           else drawErr=(r&&r.error&&(r.error.message||r.error.code))||Array.from(new Set((r&&r.results||[]).filter(function(x){return !x.ok;}).map(function(x){return x.error&&(x.error.message||x.error.code);}).filter(Boolean))).join("; ")||"board apply failed";
         }catch(e){drawErr=String(e&&e.message||e);}
@@ -7745,6 +7784,9 @@
         (toolRes.failures.length ? "\n" + toolRes.failures.join("\n") : "") +
         (drawErr ? "\nBoard action not completed: "+drawErr : "");
       if (!drawn||drawErr||toolRes.failures.length) ctx.live.retry = true;
+      setBoardFeedback(ctx.live,(!drawn||drawErr||toolRes.failures.length)?
+        (observedChanges>0||drawn?"partial":"failed"):"applied","draw",
+        (drawErr?[drawErr]:[]).concat(toolRes.failures),toolRes.lines,observedChanges);
       setStatus(drawn ? (drawErr||toolRes.failures.length?"Board action incomplete.":hasGeometry?"Drawing on the board…":"Board action applied.") : "Drawing failed — tap Retry.");
       paintMsgs(); save(); paintPack(); paintAgenda();
       if (drawn && appliedIds.length) {
@@ -7780,11 +7822,13 @@
       if (dirs.tools.length || dirs.toggles.length ||
           (dirs.actions || []).length) {
         executeToolDirectivesAsync(dirs).then(function (res) {
+          if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return;
           S.busy = false; stepEnd(!res.ok);
           ctx.live.busy = false; ctx.live.quizPending = false;
           ctx.live.t = res.lines.concat(res.failures).join("\n") ||
             "I could not do that on the board.";
           if (!res.ok) ctx.live.retry = true;
+          setBoardFeedback(ctx.live,res.ok?"applied":(res.lines.length?"partial":"failed"),"tool",res.failures,res.lines,null);
           setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
           setPanel(false); // never cover the board/library (phone + laptop)
           var isLaser2 = (dirs.tools || []).some(function (t) {
@@ -8021,23 +8065,6 @@
     var entryKind = "message"; if (false) agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
     if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
     if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
-    if (!opts.noUser && /^(?:why|what happened|diagnos|status\b)/i.test(q) &&
-        /\b(stuck|not working|fail|error|wrong|happened|diagnos|status)\b/i.test(q)) {
-      pushMsg("u", q);
-      var d = S.lastDiag, lmD = metaSel();
-      pushMsg("a", d
-        ? "Real last state (" + d.at + "): stage = " + d.stage +
-          "; model = " + d.model + "; effort = " + d.effort +
-          (d.error ? "; error = " + d.error : "; no error recorded") +
-          (d.verifier ? "; verifier = " + d.verifier : "") +
-          (S.busy ? "; a turn is still running now." : "; nothing is running now.")
-        : "No error recorded yet this session. Model = " +
-          lmD.model + " via /api/meta, effort = " +
-          ((boardPick() && boardPick().effort) || lmD.effort || "low") +
-          (S.busy ? ". A turn is running now." : ". Nothing is running now."));
-      setPanel(true); paintMsgs(); save();
-      return true;
-    }
     if (S.busy) return false;
     // DETERMINISTIC BOARD COMMAND (owner fix 2026-12-24): a pure tool/
     // action/toggle command executes NOW, locally -- no model call, so
@@ -8053,7 +8080,8 @@
           if (S !== pureMine) return;
           var line = res.lines.concat(res.failures).join("\n") ||
             "I could not do that on the board.";
-          pushMsg("a", line);
+          pushMsg("a", line, {boardFeedback:cleanBoardFeedback({status:res.ok?"applied":(res.lines.length?"partial":"failed"),
+            operation:"tool",errors:res.failures,notes:res.lines,changes:null})});
           setStatus(res.ok ? res.lines[0] : "Could not do that \u2014 " +
             (res.failures[0] || "unknown error"));
           setPanel(false); // never cover the board/library (phone + laptop)
@@ -8338,10 +8366,11 @@
     var pick = boardPick();
     S.pickModel = pick && pick.model ? pick.model : "";
     var obsA = boardObservation();
-    var history = S.msgs.filter(function (m) { return m !== live && !m.err && !m.busy && m.t; });
+    var history = S.msgs.filter(function (m) { return m !== live && (!m.err || priorBoardFeedback(m)) && !m.busy && m.t; });
     if (history.length && history[history.length - 1].r === "u") history.pop();
     history = history.slice(-12).map(function (m) { return { role: m.r === "u" ? "user" : "assistant",
-        text: (m.r === "u" ? String(m.t) : stripMarkers(m.t)).slice(0, 2000) }; });
+        text: (m.r === "u" ? String(m.t) : stripMarkers(m.t)).slice(0, 2000),
+        boardFeedback:priorBoardFeedback(m) }; });
     // Retry responses can follow the answer in saved history. The learner
     // attempt must still be the last user turn, including after a reload.
     if (opts.checkGrade) {
