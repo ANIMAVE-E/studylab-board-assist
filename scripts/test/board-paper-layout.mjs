@@ -17,3 +17,22 @@ for (const paperWidth of [440,850]) {
  assert.equal(frames.length,3);for(let i=1;i<frames.length;i++)assert(frames[i].y>frames[i-1].y+frames[i-1].height+30,'native frame gutter');
 }
 console.log('PASS exact math-inspired three disjoint frames maintain native gutters on mobile and desktop');
+
+// Owner 2026-12-24: a system-design lesson landed as one narrow vertical
+// column (672x4134). The board is a wide horizontal blackboard: sections
+// flow across the page in rows, readable 20px text, no overlap.
+{
+ const sec=n=>'text s'+n+'['+n+'. Section topic '+n+' '+'Explanation words here to fill the section with readable teaching content about tradeoffs, examples, numbers and failure cases. '.repeat(4)+']';
+ const dsl=['title: System Design in Depth','layout: tb','client((Client))','lb[Load Balancer]','api[Stateless API Servers|service]','cache[Cache Redis / CDN|cache]','db[(Primary Database)]','queue[Async Queue Kafka / SQS|queue]','client -> lb','lb -> api','api -> cache','api -> db','api -> queue'];
+ for(let i=1;i<=9;i++)dsl.push(sec(i));
+ const d=D.compile(dsl.join('\n'));
+ const w=d.bounds.x2-d.bounds.x1,h=d.bounds.y2-d.bounds.y1;
+ assert.equal(d.errors.length,0,JSON.stringify(d.errors));
+ assert(w>=1400,'lesson uses the wide page, width '+Math.round(w));
+ assert(w/h>0.7,'not a thin vertical column, ratio '+(w/h).toFixed(2));
+ const texts=d.all.filter(e=>e.type==='text'&&/^s\d+$/.test(e.id));
+ assert(texts.length===9&&texts.every(e=>e.fontSize===20),'readable text size');
+ assert(new Set(texts.map(e=>Math.round(e.x))).size>=2,'sections side by side across the board');
+ assert(D.verifyGeometry(d).ok,JSON.stringify(D.verifyGeometry(d).issues));
+ console.log('PASS system-design lesson spreads across a wide horizontal blackboard ('+Math.round(w)+'x'+Math.round(h)+'), readable, no overlap');
+}

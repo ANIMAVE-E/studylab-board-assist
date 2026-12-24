@@ -375,7 +375,7 @@
       // reading width and preserve the model's paragraph breaks, not a
       // fixed narrow 38-character strip. Short captions remain compact.
       var width=Number.isFinite(paperWidth)?paperWidth:820;
-      var chars=Math.max(40,Math.min(82,Math.floor(width/10.5)));
+      var chars=Math.max(40,Math.min(76,Math.floor(width/10.5)));
       var tw=label.length>110?wrapLabel(label,chars,80):bestWrap([26,32,38,chars],6);
       return { w: Math.max(72, Math.ceil(Math.max.apply(null, tw.lines.map(function (l) { return measure(l, 20); }))) + 8),
                h: tw.lines.length * 26 + 6, text: tw.text, fontSize: 20, truncated: tw.truncated };
@@ -948,11 +948,13 @@
       }
     });
 
-    // The board uses logical scene coordinates. Desktop writing gets a
-    // broader page; on a phone stay compact enough to read without zooming
-    // down excessively. An explicit host width may override the default.
+    // The board uses logical scene coordinates, and a blackboard is a
+    // wide horizontal page on every screen: writing gets a broad page
+    // to spread across (phone included), not a narrow phone-width strip
+    // that stacks a lesson into one tall column. An explicit host width
+    // may override the default.
     var screenWidth=typeof window!=="undefined"&&Number.isFinite(window.innerWidth)?window.innerWidth:1100;
-    var paperWidth=Math.max(430,Math.min(980,Number.isFinite(opts.paperWidth)?opts.paperWidth:(screenWidth<600?screenWidth*1.25:screenWidth*.82)));
+    var paperWidth=Math.max(430,Math.min(1500,Number.isFinite(opts.paperWidth)?opts.paperWidth:Math.max(1180,screenWidth*.82)));
     var sizes = {};
     order.forEach(function (id) {
       sizes[id] = sizeNode(nodes[id],paperWidth);
@@ -1229,10 +1231,12 @@
       chapterEdges.forEach(function (e, i) { e.laneV = diagV2 + 36 + i * 20; });
       var belowLaneV = diagV2 + (chapterEdges.length ? 36 + chapterEdges.length * 20 + 64 : 92); // room for edge labels under shafts
       // Flow annotations in real x/y rows, independent of graph orientation.
-      // A paragraph can use the full reading width; narrower notes share a
-      // row when they fit. No prescribed headings or teaching sequence.
+      // Sections share rows across the wide blackboard page, like a teacher
+      // writing across the board, instead of each paragraph taking a full
+      // narrow width and stacking into one tall column. No prescribed
+      // headings or teaching sequence.
       var graphW=lr?diagU2:diagV2-diagV1;
-      var wrapW=Math.max(paperWidth,Math.min(graphW,1240),...belowIds.map(function(id){return sizes[id].w;}));
+      var wrapW=Math.max(paperWidth,1800,Math.min(graphW,2200),...belowIds.map(function(id){return sizes[id].w;}));
       var bx=0, by=lr?(layeredIds.length?belowLaneV+20:20):(layeredIds.length?diagU2+64:20), rowH=0;
       var notesU2=diagU2,notesV2=diagV2;
       // Distinct note-only frames are separate reading sections. Their

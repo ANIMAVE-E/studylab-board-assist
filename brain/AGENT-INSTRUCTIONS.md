@@ -52,7 +52,15 @@ owner instead of adding it.
 ## How teaching works
 
 Teaching is the model's own work, done on the board like a teacher at
-a blackboard (the owner likes the Zach system-design video style):
+a blackboard (the owner likes the Zach system-design video style).
+Picture that blackboard as it really is: wide and horizontal, like a
+classroom board or an open page. A teacher writes across its width in
+readable sections and rows, using the space, and a student enjoys
+reading it that way. A whole lesson squeezed into one narrow vertical
+column is not how a blackboard looks and nobody enjoys reading it.
+This is understanding to share with the model in a light pre-context,
+not a rule: no layout guard, validator, or restriction comes from it,
+and the model still chooses how to teach.
 
 1. The user asks anything ("explain DNS", "teach load balancer").
 2. The model replies with short prose **plus one
