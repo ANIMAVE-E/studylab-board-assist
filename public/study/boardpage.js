@@ -1347,7 +1347,16 @@
   function flushSave() { if (S && S.saveT) saveNow(); }
   function restore() {
     var chats = S.initialBoards || [], device = S.store.preferences();
-    var active = chats.find(function (chat) { return chat.id === device.active; }) || chats[0];
+    var active = chats.find(function (chat) { return chat.id === device.active; });
+    // Active chat was reset/deleted (or is a fresh empty chat): reopen
+    // EMPTY under that id, other chats stay in the pane -- never fall
+    // back to another chat's drawing/messages (per-chat isolation).
+    if (!active && device.active)
+      return Object.assign({}, device, { activeChat: device.active, msgs: [],
+        dsl: "", summary: "", skeletons: [], agenda: null, turnState: null,
+        teacherSession: null, scene: { elements: [], files: {} },
+        chatMeta: { t: "New chat", u: Date.now() }, chats: chats });
+    if (!active) active = chats[0];
     if (!active) return null;
     return Object.assign({}, active, device, { activeChat: active.id,
       scene: canonicalScene(active.scene, device.active === active.id ? device.camera : null),
@@ -1630,44 +1639,46 @@
       return e && !e.isDeleted && !(e.customData && e.customData.slPulse);
     }).length;
   }
-  function resetLesson() { // native Reset canvas / delete-all: lesson dies with the scene
-    invalidateTurnWork("reset"); // staggered append/laser/camera/continue all die
-    S.busy = false; S.stopAsk = true; S.stopSeq = S.askSeq;
-    S.lesson = null; S.dsl = ""; S.summary = ""; S.skeletons = []; S.boardChapter = null;
-    S.step = -1; S.queue = []; S.pendingFrames = []; S.replayMode = false;
-    S.replaySnapshot = null; S.nativeFocusIds = []; S.overview = false;
-    S.studentEls = {}; S.editedEls = {}; S.deletedIds = {}; S.seenIds = {}; S.labelBase = {};
-    S.liveIdsPrev = {}; S.liveEls = 0; S.manualNavAt = 0;
-    S.scene = { elements: [], files: {} }; // canonical empty: reload stays empty
-    // No ghost question: pending Check, turn state, grade feedback and
-    // the saved Retry ask die with the canvas; the outline stays paused
-    // (all chapters back to todo) for explicit resume/rebuild.
-    S.turnState = null; S.checkFeedback = null; S.lastGradeAnswerId = null;
-    S.lastAsk = null; S.pendingCommit = null;
-    S.msgs.forEach(function (m) {
-      if (m.busy) { m.busy = false; if (!m.t) m.t = "Canvas reset."; }
-    });
-    if (S.agenda) {
-      clearCheckGate(S.agenda); clearConceptGate(S.agenda);
-      S.agenda.stoppedAt = null; // stopAfter preference survives
-      S.agenda.items.forEach(function (it) { it.status = "todo"; });
-      S.agenda.phase = "paused";
-      S.agendaRun = agendaRunFor(S.agenda);
-    }
-    var A = agentCore();
-    if (S.teacherSession && A && A.resetTeacherSession)
-      S.teacherSession = A.resetTeacherSession(
-        Object.assign({}, S.teacherSession, { generation: S.turnGen }));
-    else if (S.teacherSession)
-      S.teacherSession = cleanTeacherSession(Object.assign({}, S.teacherSession,
-        { phase: "idle", pendingCheck: null, lastGrade: null, conceptIndex: 0,
-          journal: [], generation: S.turnGen }));
-    syncTeacherSession({ phase: "idle", pendingCheck: null, conceptIndex: 0,
-      chapterIndex: 0 });
-    if (S.agenda) S.agenda.conceptIndex = 0;
-    paintMsgs(); paintPlayer(); paintChats(); paintAgenda();
-    setStatus("Canvas reset.");
-    saveNow(); // msgs/chats/library untouched; reload cannot resurrect Replay
+  // BOARD TOOL KNOWLEDGE (owner rule 2026-12-24): ANY API model added
+  // here -- ChatGPT, Claude, Gemini, Nvidia, Meta, any other -- must
+  // receive this map so it knows which board tool is where and what it
+  // is for. It is tool knowledge only, NOT teacher/lesson rules. Keep
+  // in sync with brain/BOARD-TOOLS.md; new provider paths must send it.
+  var BOARD_TOOL_KNOWLEDGE =
+    "Board tool map (Excalidraw toolbar, left-to-right on desktop / top bar on phone; " +
+    "you use tools via the [[draw]] DSL, the user uses the same tools by touch): " +
+    "selection/hand (move, pan, select elements; DSL: lasso: a, b selects) | " +
+    "rectangle id[Label|kind] (boxes, services, steps) | diamond id{Question?} (decisions/branches) | " +
+    "ellipse id((Label)) (start/end, states, nodes) | rounded id(Label) (soft boxes, pills) | " +
+    "arrow a -> b (flow/connection; ->|label| labelled, ~> curved, -.-> dashed/optional, ==> thick/main, <-> two-way) | " +
+    "line a -- b (plain connector, divider, underline) | freedraw sketch id[Curve] (hand-drawn curve/check/circle) | " +
+    "text id[Caption] (free label/title) | sticky id[Text] / note: text (sticky note) | " +
+    "image id[Label] (image placeholder) | frame id[Name] {a, b} (group/section boundary around elements) | " +
+    "eraser erase: a (remove one element; clear: removes all board elements, chat stays) | " +
+    "laser laser: a (pointer pulse on an element) | highlight: a (ring an element) | " +
+    "zoom: a|all (camera to element / whole board) | group: a, b (group elements) | " +
+    "front: a / back: a (z-order). Layouts: layout: lr (left-right flow), tb (top-bottom), " +
+    "array (row of cells), list (linked list), tree (hierarchy). Kinds: client service server db cache queue note. " +
+    "Each chat has its own separate board drawing; element ids in [Current board] belong to this chat only -- " +
+    "reuse an id to edit/connect/erase that element, use a new short id for a new element.";
+  function resetLesson() { // native Reset canvas / delete-all
+    // Owner rule (2026-12-24): reset/remove board = this chat AND its
+    // drawing are completely deleted, no resurrect on reload. Other
+    // chats keep their own drawing/messages untouched (per-chat only).
+    var oldId = S.chatId;
+    clearTimeout(S.saveT); S.saveT = 0; // pending save must not resurrect
+    stopPlay();
+    if (S.store && oldId) S.store.stage(oldId, null); // durable delete
+    S.chats = (S.chats || []).filter(function (c) { return c.id !== oldId; });
+    try { localStorage.removeItem("studylab:board:v1");
+          localStorage.removeItem("studylab:board:v1:pruned"); } catch (e) {}
+    blog("state", "canvas reset: chat+drawing deleted");
+    // Fresh empty chat under a NEW id; applyChat invalidates in-flight
+    // work, clears msgs/scene/state and remounts an empty board.
+    applyChat({ id: newChatId(), t: "New chat", u: Date.now(), msgs: [],
+      dsl: "", summary: "", skeletons: [], scene: null });
+    saveNow(); // preferences.active = new id; empty chat stages nothing
+    setStatus("Canvas reset. Chat and drawing deleted.");
   }
   function mountBoard(initialData) {
     if (!window.name) window.name = "studylabBoard"; // browse return targets THIS tab
@@ -1750,17 +1761,18 @@
             S.teacherSession = cleanTeacherSession(Object.assign({},
               S.teacherSession, { camera: cam }));
         }
-        if (live > 0) { seenLive = true; S.expectInternalEmpty = false; }
+        if (live > 0) { seenLive = true; S.expectInternalEmpty = false; S.expectInternalEmptyAt = 0; }
         // User emptied the canvas (hamburger Reset canvas, select-all
-        // delete): lesson/Replay/pending-Check state goes with it -- no
-        // ghost question even for a native lesson with no DSL. Internal
-        // clears set expectInternalEmpty; remount empties arrive before
-        // seenLive, so neither trips.
-        else if (seenLive && wasLive > 0 && !S.expectInternalEmpty &&
-                 (S.lesson || S.dsl || S.replayMode || S.turnState ||
-                  (S.teacherSession && S.teacherSession.pendingCheck) ||
-                  (S.agenda && (S.agenda.awaitingCheck != null ||
-                                S.agenda.conceptWait != null)))) {
+        // delete): ALWAYS delete this chat+drawing completely (owner
+        // rule), simple chat included -- no lesson-state condition.
+        // Internal/AI clears set expectInternalEmpty (timestamped ones
+        // expire, so a stuck flag can never swallow a later user reset);
+        // remount empties arrive before seenLive, so neither trips.
+        else if (seenLive && wasLive > 0 && !S.rebuilding && !S.appending &&
+                 !S.playing &&
+                 !(S.expectInternalEmpty &&
+                   (!S.expectInternalEmptyAt ||
+                    Date.now() - S.expectInternalEmptyAt < 3000))) {
           resetLesson(); return;
         }
         if (live === 0) S.expectInternalEmpty = false;
@@ -5960,6 +5972,7 @@
         "a -> b arrow | a ->|label| b | a ~> b curved | a -.-> b dashed | a ==> b thick | a <-> b | a -- b line | group: a, b | front: a | back: a | " +
         "highlight: a | laser: a | zoom: a|all | erase: a | lasso: a, b | clear: . Kinds: client service server db cache queue note. " +
         "Reuse existing element ids from the board state to edit/connect/erase them; new ids are short words. No coordinates, no raw JSON. " +
+        BOARD_TOOL_KNOWLEDGE + " " +
         "Plain questions can be answered in prose only, no draw block needed.";
       var boardState = body.boardMode ? boardStateText() : "";
       // Super-fast board index: id->label/type/bounds/connections,
@@ -6544,6 +6557,8 @@
     if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
       "Hi! What would you like to learn today?";
     if (ctx.boardMode && got.lessons.length) { // Board On: draw directly, no lesson/check/player
+      // AI erase/clear-all is NOT a user reset: never delete the chat.
+      S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
       var nb = nativeBoard({ trustedSkeleton: true }), drawn = 0, drawErr = "", appliedIds = [];
       got.lessons.forEach(function (l) {
         try { var r = nb && nb.applyCompiled(l.compiled, { turnId: ctx.qid });
@@ -7095,6 +7110,9 @@
       history: history, depth: "quick", memory: [], prefs: {},
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
       boardState: "",
+      // Any provider/model path must pass this to the model (tool
+      // knowledge only, no teacher rules). See brain/BOARD-TOOLS.md.
+      boardTools: opts.boardMode ? BOARD_TOOL_KNOWLEDGE : "",
       boardRevision: obsA ? obsA.revision : undefined,
       page: { kind: "board", title: (S.lesson && S.lesson.title) || "Excalidraw Assist board",
               route: "#/board", text: boardStateText() || S.summary || "" } };
@@ -7357,7 +7375,8 @@
                  S.skeletons = Array.isArray(saved.skeletons) ? saved.skeletons : [];
                  S.scene = canonicalScene(saved.scene); S.library = saved.library || null;
                  S.displayedBase = store.baseline(saved.activeChat);
-                 S.savedSignature = JSON.stringify(Object.assign({}, boards.find(function (chat) { return chat.id === saved.activeChat; }), { u: 0 }));
+                 var savedBoard = boards.find(function (chat) { return chat.id === saved.activeChat; });
+                 S.savedSignature = savedBoard ? JSON.stringify(Object.assign({}, savedBoard, { u: 0 })) : null;
                  S.ownership = cleanOwnership(saved.ownership);
                  S.questionsDeferred = saved.questionsDeferred === true;
                  S.composerQueued = cleanQueue(saved.queued, saved.activeChat);
@@ -7801,12 +7820,10 @@
         setStatus(S.deep ? "Deep mode on: smaller steps, diagrams one by one." : "Deep mode off.");
       }
       else if (act === "png" || act === "svg" || act === "json") exportAs(act);
-      else if (act === "clear") { // active chat only: chats[] + library survive
+      else if (act === "clear") { // delete active chat+drawing; other chats + library survive
         if (busyGuard()) return;
-        if (!confirm("Clear this chat? Other chats and your library stay.")) return;
-        stopPlay();
-        applyChat({ id: S.chatId, t: "New chat", u: Date.now(), msgs: [], dsl: "", summary: "", skeletons: [], scene: null });
-        saveNow(); setStatus("Board cleared.");
+        if (!confirm("Delete this chat and its drawing? Other chats and your library stay.")) return;
+        resetLesson();
       }
     });
     } // end bind-once
