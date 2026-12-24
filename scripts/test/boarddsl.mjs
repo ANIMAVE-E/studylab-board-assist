@@ -1460,7 +1460,7 @@ gw -> queue`)
     byId(esc, 'b').label.text === 'DNSnResolver' &&
     DSL.scrubPlain('a\\tb \\times 3') === 'a b \u00d7 3')
   const over = DSL.compile('title: X\nstep: :: x y z.\na[' +
-    'word '.repeat(60).trim() + '] -> b[B]')
+    'word '.repeat(130).trim() + '] -> b[B]')
   check('n6 labels: oversized label ellipsized + geometry-flagged, not silent',
     DSL.verifyGeometry(over).issues.some((i) => /truncated|does not fit/.test(i)) ||
     over.warnings.some((w) => /truncated/.test(w)),

@@ -81,7 +81,7 @@
 (function (root) {
   "use strict";
 
-  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 160, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
+  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 160, MAX_RECT_LABEL = 480, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
   var GAP_MAIN = 104, GAP_CROSS = 52; // channel fits a wrapped 22px edge label between boxes
   var PORT_SPACING = 26, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
@@ -384,7 +384,7 @@
     var fontSize = 20;
     var chars = n.type === "diamond" ? [13, 16, 19, 22] : n.type === "ellipse" ? [14, 17, 20, 23]
       : n.type === "stickynote" ? [24, 28, 32] : [16, 20, 24, 28];
-    var wrapped = bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
+    var wrapped = n.type==="rectangle"&&label.length>MAX_LABEL?wrapLabel(label,32,32):bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
     var textW = Math.max.apply(null, wrapped.lines.map(function (l) { return measure(l, fontSize); }));
     var textH = wrapped.lines.length * (fontSize + 6);
     var w, h;
@@ -395,7 +395,7 @@
     } else if (n.type === "stickynote") {
       w = Math.max(200, Math.min(420, textW + 44)); h = Math.max(88, textH + 44);
     } else {
-      w = Math.max(112, Math.min(340, textW + 40)); h = Math.max(76, textH + 38);
+      w = Math.max(112, Math.min(n.type==="rectangle"&&label.length>MAX_LABEL?460:340, textW + 40)); h = Math.max(76, textH + 38);
     }
     return { w: snap(w), h: snap(h), text: wrapped.text, fontSize: fontSize, truncated: wrapped.truncated };
   }
@@ -433,7 +433,7 @@
     if (am) {
       var at = /ellipse|oval|circle/i.test(am[1]) ? "ellipse"
         : /diamond/i.test(am[1]) ? "diamond" : "rectangle";
-      var al = clean(scrubPlain(am[3] || am[4] || am[5] || am[2]), MAX_LABEL);
+      var al = clean(scrubPlain(am[3] || am[4] || am[5] || am[2]), at==="rectangle"?MAX_RECT_LABEL:MAX_LABEL);
       return { id: am[2], type: at, label: al || am[2],
         kind: inferKind(al, false), dashed: false, bold: false,
         faded: false, round: /rounded/i.test(am[1]), members: [] };
@@ -446,7 +446,7 @@
     if (end < 0) return null;
     var inner = rest.slice(0, end), tail = rest.slice(end + close.length).trim();
     var parts = kw==="text"||kw==="sticky"?[inner]:inner.split("|");
-    var norm = normaliseLabel(clean(scrubPlain(parts[0]), kw==="text"?MAX_TEXT:kw==="sticky"?MAX_NOTE:MAX_LABEL));
+    var norm = normaliseLabel(clean(scrubPlain(parts[0]), kw==="text"?MAX_TEXT:kw==="sticky"?MAX_NOTE:!kw&&(open==="["||open==="(")?MAX_RECT_LABEL:MAX_LABEL));
     var label = norm.label;
     var kind = clean(parts[1] || "", 32).toLowerCase(), dashed = false, bold = false, faded = false;
     kind = { database: "db", servers: "server", svc: "service", user: "client" }[kind] || kind;
@@ -525,7 +525,12 @@
       if (!line || line.indexOf("//") === 0) return;
       var m;
       if ((m = /^title\s*:\s*(.+)$/i.exec(line))) {
-        var tt = m[1].trim().replace(/^\[([^\]]+)\]\s*(?:\{[^}]*\})?\s*$/, "$1");
+        var tt = m[1].trim();
+        // Models occasionally combine title and the known layout field on
+        // one line. Recognize that exact trailing DSL option, not arbitrary pipes.
+        var layoutSuffix=tt.match(/^(.*?)\s*\|\s*layout\s*:\s*(lr|tb|array|list|tree)\s*$/i);
+        if(layoutSuffix){tt=layoutSuffix[1];out.layout=layoutSuffix[2].toLowerCase();}
+        tt=tt.replace(/^\[([^\]]+)\]\s*(?:\{[^}]*\})?\s*$/, "$1");
         out.title = clean(scrubLeaks(tt), 160); return;
       }
       if ((m = /^layout\s*:\s*(lr|tb|array|list|tree)\s*$/i.exec(line))) { out.layout = m[1].toLowerCase(); return; }
@@ -1581,7 +1586,7 @@
         var best = 1e9, depth = 0;
         for (var i = 0; i < segPts.length; i++) {
           var pt = segPts[i];
-          if (pt.id === ownId) continue;
+          // Standalone labels must also avoid their own arrow shaft.
           if (pt.x > rect.x && pt.x < rect.x + rect.w && pt.y > rect.y && pt.y < rect.y + rect.h) {
             var dep = Math.min(pt.x - rect.x, rect.x + rect.w - pt.x,
                                pt.y - rect.y, rect.y + rect.h - pt.y);
@@ -1656,6 +1661,7 @@
             // clearance beyond ~12px is not clearer, it is detached:
             // cap the reward so empty far space never beats a near slot
             var score = Math.min(clear, 12) * 2 + (seg < 0 ? -Math.min(70, segInfo.depth * 3 + 10) : Math.min(seg, 12)) - dist * 1.7;
+            if (seg < 0) score -= 2000; // prefer a clear adjacent lane when available
             if (clear < 3) score -= 10000 - clear * 20;
             if (rect.x < 0) score -= -rect.x * 4;
             if (rect.y < 0) score -= -rect.y * 4;
