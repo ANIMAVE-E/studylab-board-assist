@@ -14,3 +14,11 @@ User asked for paper/blackboard-style explanations, not narrow vertical columns,
 - Reused the native observation interface for a legacy explicit board observation marker, rather than the obsolete repair path.
 - Local test status: staged native commits, 154 board-tool checks, routing, two viewport sizes, geometry, error receipts, directive cancellation, chat UI sync, and privacy passed. IndexedDB-specific tests require fake-indexeddb, not installed in this VM. SQLite server tests run separately.
 - Production publication is pending; live provider tests will be distinct from synthetic host regression evidence.
+
+## Live QA of 284580a
+All four deployment checks succeeded. Muse Spark 1.3, Low, 2500 max output; four separate test chats in an isolated browser. No new conflict copies, zero unexpected Retry. First board and chat survived reload.
+- Highly available web service: 27 native actions, individual drawing visible, complete broad topology plus five notes. End-of-lesson overview at 35% is small.
+- URL shortener: provider responded in 14.3s with only a promise to draw, no board blocks; host did not execute anything. Not a parser or provider transport failure; no claim of completed teaching.
+- CPU memory: 19 verified actions, broad topology and two explanation paragraphs. Missing the requested detailed cache/TLB miss example and page fault walkthrough, despite successful host execution.
+- Quadratic equation: 20 verified actions, both methods and correct roots 3 and -1/2, checks written. Native frames overlapped because the row-flow layout ignored distinct note-only frame membership. Trace bounds f1 y58..406, f2 y342..630, f3 y454..828. Reproduction based on actual note groups now tests native bounds at desktop/mobile.
+- Follow-up frame fix: separate exclusive note-section frames with a 140 logical-pixel gutter and accurate member bounds. Native tests pass. The separate local no-action receipt/status and factual tool-contract change was blocked by automated publishing review due to remaining legacy machinery/reset concerns in boardpage.js; it is NOT included in this release. No automatic pedagogical retry or prescribed sequence. Real provider remains autonomous and may choose insufficient content; no claim of guaranteed performance.

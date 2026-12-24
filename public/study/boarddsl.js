@@ -1210,7 +1210,30 @@
       var wrapW=Math.max(paperWidth,Math.min(graphW,1240),...belowIds.map(function(id){return sizes[id].w;}));
       var bx=0, by=lr?(layeredIds.length?belowLaneV+20:20):(layeredIds.length?diagU2+64:20), rowH=0;
       var notesU2=diagU2,notesV2=diagV2;
+      // Distinct note-only frames are separate reading sections. Their
+      // native bounds add 56px above and 36px below members, plus a title.
+      // Keep exclusive member groups contiguous and reserve a full gutter.
+      var noteFrame={};
+      frames.forEach(function(f){
+        var ids=(f.node.members||[]).filter(function(id){return !!nodes[id];});
+        if(ids.length && ids.every(function(id){return belowIds.indexOf(id)>=0 && (frameOfId[id]||[]).length===1;}))
+          ids.forEach(function(id){noteFrame[id]=f.node.id;});
+      });
+      var flow=[],placedFrames=new Set();
       belowIds.forEach(function(id){
+        var group=noteFrame[id];
+        if(!group){flow.push(id);return;}
+        if(placedFrames.has(group))return;
+        placedFrames.add(group);
+        belowIds.forEach(function(other){if(noteFrame[other]===group)flow.push(other);});
+      });
+      var previousGroup=null,hasPrevious=false;
+      flow.forEach(function(id){
+        var group=noteFrame[id]||null;
+        if(hasPrevious&&group!==previousGroup&&(group||previousGroup)){
+          bx=0;by+=rowH+140;rowH=0;
+        }
+        previousGroup=group;hasPrevious=true;
         var w=sizes[id].w,h=sizes[id].h;
         if(bx>0&&bx+w>wrapW){bx=0;by+=rowH+28;rowH=0;}
         var u=lr?bx:by,v=lr?by:diagV1+bx;
@@ -1491,7 +1514,11 @@
       });
       recapFrames.forEach(function (f) {
         f.recap = true;
-        var mem = f.members.filter(function (id) { return geom[id]; });
+        var explicit=(f.node.members||[]).filter(function(id){return geom[id];});
+        var mem = explicit.length ? explicit : f.members.filter(function (id) { return geom[id]; });
+        if(explicit.length && explicit.every(function(id){return belowIds.indexOf(id)>=0&&(frameOfId[id]||[]).length===1;})){
+          f.members=explicit.slice();f.recap=false;
+        }
         var box = mem.length ? {
           u1: Math.min.apply(null, mem.map(function (id) { return geom[id].u; })),
           v1: Math.min.apply(null, mem.map(function (id) { return geom[id].v; })),
