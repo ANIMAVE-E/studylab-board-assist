@@ -21,20 +21,65 @@ function freshApi(broken) {
     boxSelectionMode: 'contain', inputDevice: 'trackpad',
     viewBackgroundColor: '#000000' }
   logs = []
+  state.selectedElementIds = {}; state.openSidebar = null
+  state.openMenu = null; state.openDialog = null; state.openPopup = null
+  state.zoom = { value: 1 }; state.scrollX = 0; state.scrollY = 0
+  let elements = [
+    { id: 'a', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, text: 'Client' },
+    { id: 'b', type: 'ellipse', x: 200, y: 0, width: 80, height: 80, text: 'DB' }]
+  const files = {}
   const api = {
+    id: 'fake-api',
     setActiveTool: ({ type }) => { if (!broken) state.activeTool = { type } },
-    updateScene: ({ appState }) => { if (!broken && appState)
-      Object.assign(state, appState) } }
-  return { api, getAppState: () => state }
+    updateScene: (u) => { if (broken) return
+      if (u.appState) Object.assign(state, u.appState)
+      if (u.elements) elements = u.elements },
+    getSceneElements: () => elements,
+    getFiles: () => files,
+    addFiles: (fs) => fs.forEach(f => { files[f.id] = f }),
+    scrollToContent: () => { state._scrolled = true } }
+  return { api, getAppState: () => state,
+    _els: () => elements.filter(e => !e.isDeleted) }
 }
-let S = { api: freshApi(false) }
+const undoBtn = { disabled: false, title: 'Undo',
+  getAttribute: () => 'Undo', click() { this.clicked = (this.clicked || 0) + 1 } }
+const redoBtn = { disabled: false, title: 'Redo',
+  getAttribute: () => 'Redo', click() { this.clicked = (this.clicked || 0) + 1 } }
+let exported = [], importedLib = [], panelCalls = [], openedUrls = []
+let S = { api: freshApi(false), chatId: 'chat-1', scene: { files: {} },
+  library: [{ id: 'lib1', status: 'published', elements: [
+    { id: 'L1', type: 'rectangle', x: 10, y: 10, width: 90, height: 50,
+      text: 'Server box', groupIds: ['g1'], boundElements: [{ id: 'L2', type: 'text' }] },
+    { id: 'L2', type: 'text', x: 20, y: 20, width: 70, height: 20,
+      text: 'Server', containerId: 'L1', groupIds: ['g1'] }] }],
+  el: { querySelectorAll: (q) => q.includes('undo-redo') ? [undoBtn, redoBtn] : [],
+        querySelector: () => null } }
 const rawApi = () => S.api.api
 const blog = (k, t) => logs.push(k + ': ' + t)
-const fn = new Function('S', 'rawApi', 'blog',
+const sceneElements = () => S.api._els()
+const sceneElementsAll = () => S.api.api.getSceneElements()
+const resetLesson = () => { S.chatId = 'chat-2'
+  S.api.api.updateScene({ elements: [] }) }
+const exportAs = (kind) => { exported.push(kind); return true }
+const importLibrary = async (url) => { importedLib.push(url); return true }
+const setPanel = (open) => panelCalls.push(open)
+const fakeDocument = { body: { appendChild() {} },
+  createElement: () => ({ click() { this.clicked = true } }) }
+const fakeWindow = { open: (u) => openedUrls.push(u) }
+const fakeFetch = async () => ({ ok: true, json: async () => ({
+  elements: [{ id: 'z', type: 'diamond', x: 0, y: 0, width: 60, height: 60,
+    text: 'Loaded?' }], files: {} }) })
+const fn = new Function('S', 'rawApi', 'blog', 'sceneElements',
+  'sceneElementsAll', 'resetLesson', 'exportAs', 'importLibrary',
+  'setPanel', 'document', 'window', 'fetch', 'location',
   block + '; return { activateBoardTool, setBoardToggle, parseToolDirectives,' +
   ' toolIntentFromQuestion, toggleIntentFromQuestion, executeToolDirectives,' +
+  ' boardAction, actionIntentFromQuestion, boardFullStateText,' +
+  ' cursorRevealOrder, cursorScreenPoint,' +
   ' BOARD_TOOL_TYPES, BOARD_TOGGLES }')
-const T = fn(S, rawApi, blog)
+const T = fn(S, rawApi, blog, sceneElements, sceneElementsAll, resetLesson,
+  exportAs, importLibrary, setPanel, fakeDocument, fakeWindow, fakeFetch,
+  { origin: 'https://x.test', pathname: '/public/study/' })
 
 // every distinct tool type activates + verifies
 const types = [...new Set(Object.values(T.BOARD_TOOL_TYPES))]
@@ -90,6 +135,131 @@ check('log recorded selection', logs.some(l => /board-tool: tool selected: stick
 check('prompt teaches tool: directive', /never claim a tool is selected/.test(bp))
 check('finishAsk executes directives', /executeToolDirectives\(dirs\)/.test(bp))
 check('intent guard wired', /toolIntentFromQuestion\(ctx\.q/.test(bp))
+
+// ---- NO user-only: every action executes + verifies ----
+const act = (name, arg) => T.boardAction(name, arg || '')
+check('action open-library', act('open-library').ok &&
+  state.openSidebar.tab === 'library')
+check('action open-find', act('open-find').ok &&
+  state.openSidebar.tab === 'search')
+check('action browse-libraries', act('browse-libraries').ok &&
+  openedUrls.some(u => u.includes('libraries.excalidraw.com')))
+const beforeLib = sceneElements().length
+check('action insert-library 1', act('insert-library', '1').ok &&
+  sceneElements().length === beforeLib + 2 &&
+  Object.keys(state.selectedElementIds).length === 2)
+check('action insert-library by text', act('insert-library', 'server').ok)
+check('action add-library', act('add-library',
+  'https://libraries.excalidraw.com/x.excalidrawlib').ok)
+check('action menu', act('menu').ok && state.openMenu === 'canvas')
+check('action preferences', act('preferences').ok)
+check('action shape-properties', act('shape-properties').ok &&
+  state.openMenu === 'shape')
+check('action canvas-background', act('canvas-background').ok &&
+  state.openPopup === 'canvasBackground')
+check('action command-palette', act('command-palette').ok &&
+  state.openDialog.name === 'commandPalette')
+check('action help', act('help').ok && state.openDialog.name === 'help')
+check('action text-to-diagram', act('text-to-diagram').ok &&
+  state.openDialog.name === 'ttd')
+check('action mermaid', act('mermaid').ok && state.openDialog.tab === 'mermaid')
+check('action export-image dialog', act('export-image').ok &&
+  state.openDialog.name === 'imageExport')
+check('action save-dialog', act('save-dialog').ok &&
+  state.openDialog.name === 'jsonExport')
+check('action close-panels', act('close-panels').ok &&
+  !state.openSidebar && !state.openMenu && !state.openDialog && !state.openPopup)
+check('action save', act('save').ok && exported.includes('json'))
+check('action export png', act('export', 'png').ok && exported.includes('png'))
+check('action export svg', act('export', 'svg').ok && exported.includes('svg'))
+check('action open-file picker', act('open-file').ok)
+check('action insert-image url', act('insert-image',
+  'https://x.test/pic.png').ok &&
+  sceneElements().some(e => e.type === 'image' && e.fileId))
+check('action web-embed url', act('web-embed',
+  'https://example.com/page').ok &&
+  sceneElements().some(e => e.type === 'embeddable' &&
+    e.link === 'https://example.com/page'))
+check('action select a,b', act('select', 'a,b').ok &&
+  state.selectedElementIds.a && state.selectedElementIds.b)
+check('action duplicate-selected', act('duplicate-selected').ok)
+check('action delete-selected', act('delete-selected').ok)
+check('action select-all + deselect', act('select-all').ok &&
+  Object.keys(state.selectedElementIds).length > 0 && act('deselect').ok &&
+  Object.keys(state.selectedElementIds).length === 0)
+check('action find Client', act('find', 'Client').ok &&
+  state.selectedElementIds.a === true)
+check('action find missing fails honestly', !act('find', 'nope-xyz').ok)
+check('action zoom-in/out/fit', act('zoom-in').ok && state.zoom.value > 1 &&
+  act('zoom-out').ok && act('zoom-fit').ok)
+check('action undo', act('undo').ok && undoBtn.clicked === 1)
+check('action redo', act('redo').ok && redoBtn.clicked === 1)
+check('action unknown fails honestly', !act('warp-drive').ok)
+check('action directive parse', (() => {
+  const d = T.parseToolDirectives('Done.\naction: open-library\naction: export png')
+  return d.actions.length === 2 && d.actions[1].arg === 'png' &&
+    !/action:/.test(d.text) })())
+check('intent open library', T.actionIntentFromQuestion(
+  'open the library').name === 'open-library')
+check('intent reset canvas', T.actionIntentFromQuestion(
+  'reset the canvas').name === 'reset-canvas')
+check('intent export png', JSON.stringify(T.actionIntentFromQuestion(
+  'export as png')) === JSON.stringify({ name: 'export', arg: 'png' }))
+check('intent browse libraries', T.actionIntentFromQuestion(
+  'browse libraries').name === 'browse-libraries')
+check('execute action directives', T.executeToolDirectives(
+  { tools: [], toggles: [], actions: [{ name: 'open-library', arg: '' }] }).ok)
+await new Promise(r => setTimeout(r, 10))
+check('add-library imported async', importedLib.length === 1)
+check('action load-scene url', act('load-scene',
+  'https://x.test/scene.json').ok)
+await new Promise(r => setTimeout(r, 10))
+check('load-scene applied', sceneElements().some(e => e.id === 'z'))
+check('action clear-board', act('clear-board').ok &&
+  sceneElements().length === 0 && S.chatId === 'chat-1')
+check('action reset-canvas deletes chat', act('reset-canvas').ok &&
+  S.chatId === 'chat-2')
+check('log recorded actions', logs.some(l => /board-action/.test(l)))
+
+// ---- FULL VISIBILITY ----
+S.api.api.updateScene({ elements: [
+  { id: 'a', type: 'rectangle', x: 5, y: 6, width: 100, height: 60, text: 'Client' }],
+  appState: { selectedElementIds: { a: true },
+    openSidebar: { name: 'default', tab: 'library' } } })
+const full = T.boardFullStateText()
+check('full state: element id/type/text/pos', /a:rectangle "Client" @5,6 100x60/.test(full))
+check('full state: selection', /selected=\[a\]/.test(full) && /SELECTED/.test(full))
+check('full state: tool+toggles', /activeTool=/.test(full) &&
+  /grid=/.test(full) && /arrowBinding=/.test(full) && /boxSelection=/.test(full))
+check('full state: menus/dialogs', /openSidebar=default\/library/.test(full) &&
+  /openMenu=/.test(full) && /openDialog=/.test(full))
+check('full state: library items', /libraryItems=1/.test(full) &&
+  /library\[1\] id=lib1/.test(full) && /Server/.test(full))
+check('prompt: no user-only, action directive taught',
+  /NO user-only options/.test(bp) && /action: open-library/.test(bp))
+check('prompt: full state sent', /boardFullStateText\(\)/.test(bp) &&
+  /Current board full state/.test(bp))
+check('no USER-ONLY restriction left in code',
+  !/user-only, suggest|never do this via DSL|not insert via DSL/.test(bp))
+
+// ---- AI CURSOR: step-by-step, shapes first, arrows last ----
+const order = T.cursorRevealOrder(['arr', 'b', 'a', 'fr', 'lbl'], [
+  { id: 'arr', type: 'arrow' }, { id: 'b', type: 'ellipse' },
+  { id: 'a', type: 'rectangle' }, { id: 'fr', type: 'frame' },
+  { id: 'lbl', type: 'text', containerId: 'a' }])
+check('cursor order frame<shapes<arrow',
+  JSON.stringify(order) === JSON.stringify(['fr', 'b', 'a', 'lbl', 'arr']))
+const pt = T.cursorScreenPoint({ x: 100, y: 50, width: 40, height: 20 },
+  { scrollX: 10, scrollY: -5, zoom: { value: 2 } })
+check('cursor screen point', pt.x === 260 && pt.y === 110)
+const css = readFileSync(join(root, 'public/study/boardpage.css'), 'utf8')
+check('cursor css small sharp purple outline',
+  /\.bd-ai-cursor \{[^}]*width: 16px; height: 20px/.test(css) &&
+  /#8b5cf6/.test(css) && /pointer-events: none/.test(css))
+check('cursor svg black arrow thin purple stroke',
+  /fill="#111111" stroke="#8b5cf6" stroke-width="1\.2"/.test(bp))
+check('draw branch uses step-by-step cursor',
+  /aiCursorDraw\(appliedIds\)/.test(bp) && /aiCursorVisit\(dirs\)/.test(bp))
 
 console.log('\n' + pass + ' pass, ' + fail + ' fail')
 process.exit(fail ? 1 : 0)

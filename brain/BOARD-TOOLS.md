@@ -5,7 +5,8 @@ Claude, Gemini, Nvidia, Meta, or any other — must know which board tool
 is where and what it is used for.** When Board is On, the board is part
 of the model, not a separate tool. This is tool knowledge only, not
 teacher/lesson rules (those were removed/archived; Assist is a simple
-chat + optional Board drawing). Guardrails only, no bounded rules.
+chat + optional Board drawing). Guardrails only, no bounded rules. **NO user-only restrictions
+(owner, 2026-12-24): the AI can do everything on the board.**
 
 Implementation: `BOARD_TOOL_KNOWLEDGE` in `public/study/boardpage.js`
 is appended to the system prompt whenever Board is On, and sent as
@@ -17,8 +18,13 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 ## Harness (how the model sees / acts / fails)
 
 - Model input each Board-On ask: system prompt + tool map below +
-  `[Current board: ...]` live scene state (ids, labels, types,
-  connections; explicit "empty board" when blank) + chat history.
+  `[Current board full state]` — EVERYTHING: every element
+  (id/type/text/position/size/angle/locked/group/frame/container/
+  file/link/selected), active tool (+locked), every toggle value
+  (theme/grid/zen/view/snap/binding/midpoints/hints/box-selection/
+  input/background), zoom/scroll, open sidebar/menu/dialog/popup,
+  current selection, files, and every library item numbered with its
+  texts. Also sent as `body.boardState` for any provider path.
 - Model output: prose + at most one `[[draw]]...[[/draw]]` DSL block.
   Client compiles (`boarddsl.js`) and applies directly
   (`nativeBoard.applyCompiled`); no lesson/check/player in between.
@@ -55,10 +61,10 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 
 | Option | Use | DSL |
 |---|---|---|
-| Insert image | Picture from device | `image id[Label]` placeholder |
+| Insert image | Picture | `action: insert-image <url>` places real picture; `tool: image` picker; DSL `image id[Label]` placeholder |
 | Sticky note | Note pinned on board | `sticky id[Text]` / `note: text` |
 | Frame tool | Section/group boundary | `frame id[Name] {a, b}` |
-| Web Embed | Embed web page/link on canvas | none — user-only, suggest, never fake |
+| Web Embed | Embed web page/link on canvas | `action: web-embed <url>` places it; `tool: web embed` selects tool |
 | Draw to shape | Rough stroke auto-cleaned to shape | `sketch …` or clean shape directly |
 | Laser pointer | Temporary pointer trail | `laser: a`; `highlight: a` rings element |
 | Bucket fill | Fill closed shape with colour | kind on shape, e.g. `id[Label\|service]` |
@@ -70,27 +76,27 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 | Tab | Use |
 |---|---|
 | Find (magnifier) | "Find text on canvas…" search, jumps to matching text |
-| Library (book) | Saved shapes; "No items added yet…" when empty; **Browse libraries** opens original Excalidraw libraries to download shapes; ⋮ = library options. Library items are user-added; model can refer to them, not insert via DSL |
+| Library (book) | Saved shapes; "No items added yet…" when empty; **Browse libraries** opens original Excalidraw libraries to download shapes; ⋮ = library options. AI opens it (`action: open-library`), browses (`action: browse-libraries`), adds (`action: add-library <url>`, any https `.excalidrawlib`), inserts any item (`action: insert-library <number|id|text>`) |
 
 ## Hamburger menu (top-left)
 
 | Option | Use |
 |---|---|
-| Open | Open saved `.excalidraw` file |
-| Save to… | Save board file |
-| Export image… | Export PNG/SVG of canvas |
-| Command palette | Search/run any board command by name |
-| Find on canvas | Same as sidebar Find |
-| Help | Shortcuts / help |
-| Reset the canvas | Deletes **this chat + its drawing completely**, fresh empty chat; other chats untouched. User-only — model `clear:` never does this |
+| Open | Open saved `.excalidraw` file | `action: open-file` picker; `action: load-scene <url>` loads directly |
+| Save to… | Save board file | `action: save` downloads `.excalidraw`; `action: save-dialog` |
+| Export image… | Export PNG/SVG of canvas | `action: export png|svg|json`; `action: export-image` dialog |
+| Command palette | Search/run any board command by name | `action: command-palette` |
+| Find on canvas | Same as sidebar Find | `action: open-find`; `action: find <text>` selects matches |
+| Help | Shortcuts / help | `action: help` |
+| Reset the canvas | Deletes **this chat + its drawing completely**, fresh empty chat; other chats untouched. `action: reset-canvas` does exactly this; DSL `clear:` only removes elements |
 | Light mode | Toggle light/dark theme |
 | Canvas background | Board background colour swatch |
 | Preferences | Opens Preferences submenu |
 
 ## Preferences submenu (hamburger → Preferences)
 
-User-controlled toggles. Model knows where/what and can tell the user
-to flip one; DSL does not change them.
+AI flips every toggle itself with `toggle:` lines, verified against
+appState (see below).
 
 | Toggle | Meaning |
 |---|---|
@@ -139,14 +145,49 @@ Toggles: `toggle: grid on`, `theme dark`, `box-selection overlap`,
 `view mode on`, `tool lock on`, `canvas background #112233` — each
 verified against appState after updateScene.
 
-## AI access audit (mocked, scripts/test/board-tools.mjs, 53 pass)
+## AI actions (no user-only, 2026-12-24)
+Model emits `action: <name> <arg>` lines (or the client executes the
+user's own intent deterministically: "open the library", "reset the
+canvas", "export as png", "browse libraries", undo/redo…). Client
+executes for real, verifies state/elements, logs `board-action`
+(or `error` + honest failure + Retry — never a prose-only claim).
+Actions: `open-library`, `open-find`, `close-sidebar`,
+`browse-libraries`, `insert-library <number|id|text>`,
+`add-library <url>`, `menu`, `preferences`, `shape-properties`,
+`canvas-background`, `command-palette`, `help`, `text-to-diagram`,
+`mermaid`, `charts`, `export-image`, `save-dialog`, `close-panels`,
+`save`, `export png|svg|json`, `open-file`, `load-scene <url>`,
+`insert-image <url>`, `web-embed <url>`, `reset-canvas`,
+`clear-board`, `undo`, `redo`, `select <ids>`, `select-all`,
+`deselect`, `delete-selected`, `duplicate-selected`, `find <text>`,
+`zoom-in`, `zoom-out`, `zoom-fit`.
+Browser limits only (not rules): `open-file` opens the picker, the
+user chooses the file (browsers forbid picking for them);
+`load-scene <url>` / `insert-image <url>` / `web-embed <url>` need
+no picker. Downloads (save/export) start automatically.
+
+## AI access audit (mocked, scripts/test/board-tools.mjs, 111 pass / 0 fail)
 | Feature | AI access | Result |
 |---|---|---|
-| Tools: hand/selection/lasso/pencil/draw-to-shape/eraser/rectangle/diamond/ellipse/arrow/line/text/image/sticky/frame/web-embed/laser/bucket-fill/text-to-diagram | `tool: X` activate+verify | PASS (19/19 types) |
-| Draw: rectangle/rounded/ellipse/diamond/sticky/text/sketch/image/frame, arrows (label/curved/dashed/thick/two-way), line, group, front/back | `[[draw]]` DSL compile | PASS (19 elements, 0 errors) |
-| Actions: highlight/laser/zoom/lasso/erase/clear | DSL actions | PASS |
-| Toggles: grid/zen/view/snap-objects/arrow-binding/snap-midpoints/hints/box-selection/input/theme/canvas-bg/tool-lock | `toggle: …` + verify | PASS |
-| Sidebar Find/Library, Browse libraries | knows location/use; cannot open panel or insert library items | USER-ONLY |
-| Hamburger Open/Save/Export/Command palette/Help | knows location/use; file dialogs are user actions | USER-ONLY |
-| Insert image file, Web Embed URL entry | tool activates; picker/URL entry is user's | PARTIAL |
-| Reset canvas | user-only by design (deletes chat+drawing); AI `clear:` only removes elements | USER-ONLY |
+| Tools (19 types) | `tool: X` activate+verify | PASS |
+| Draw DSL shapes/arrows/sticky/text/frame/etc | `[[draw]]` | PASS |
+| Toggles (all Preferences + theme/background) | `toggle: …` + verify | PASS |
+| Sidebar Library/Find open+close, Browse libraries | `action: open-library/open-find/browse-libraries` | PASS |
+| Insert library item, add library from URL | `action: insert-library/add-library` | PASS |
+| Hamburger menu, Preferences, shape properties, canvas background | `action: menu/preferences/shape-properties/canvas-background` | PASS |
+| Command palette, Help, Text-to-diagram, Mermaid, Charts | `action: …` dialog + verify | PASS |
+| Open file / load scene URL, Save, Export PNG/SVG/JSON + dialogs | `action: open-file/load-scene/save/export…` | PASS |
+| Insert image URL, Web Embed URL | `action: insert-image/web-embed <url>` placed+selected | PASS |
+| Reset canvas (chat+drawing deleted), clear board | `action: reset-canvas/clear-board` + verify | PASS |
+| Undo/redo, select/all/deselect, delete/duplicate selected, find text, zoom | `action: …` + verify | PASS |
+| Full visibility: elements/selection/tool/toggles/menus/dialogs/files/library | `[Current board full state]` every Board-On ask | PASS |
+
+## AI cursor (2026-12-24)
+Little cute black arrow (16x20px, thin purple `#8b5cf6` outline, small
+AI tag, sharp 1px shadow — no blur/big glow). When the AI draws, the
+new elements are hidden same-tick and revealed step-by-step as the
+cursor glides to each one (frame → shapes/labels → arrows last),
+click ring on arrival, status "Drawing step i/N: <label>", total
+capped ~5s, reduced-motion = instant. Tool/action directives: cursor
+visits the toolbar/menu/library spot and clicks. Diagrams are drawn,
+never printed all at once.

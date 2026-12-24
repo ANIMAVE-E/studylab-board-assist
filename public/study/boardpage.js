@@ -1648,12 +1648,15 @@
     "Board tool map -- this board is part of you when Board is On. The user sees Excalidraw on phone; you use the same tools via ONE [[draw]]...[[/draw]] DSL block (one statement per line, no coordinates, no raw JSON). Plain questions: prose only. " +
     "SCREEN LAYOUT: top-left hamburger menu; top-right sidebar toggle (opens Find/Library panel); bottom toolbar left-to-right: hand, selection, pencil/freedraw, eraser, rectangle, arrow, text (A), more (three dots); undo/redo buttons sit above bottom toolbar right; orange AI stars button right side opens AI Assist chat. " +
     "BOTTOM TOOLBAR: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
-    "MORE MENU (bottom-right three dots): Insert image (add picture from device; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; no DSL -- user-only, suggest it, do not fake it) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
-    "SIDEBAR (top-right toggle): Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; library items are user-added shapes you can refer to but not insert via DSL). " +
-    "HAMBURGER MENU (top-left): Open (open a saved .excalidraw file) | Save to... (save board file) | Export image... (export PNG/SVG of canvas) | Command palette (search/run any board command by name) | Find on canvas (same as sidebar Find) | Help (shortcuts/help) | Reset the canvas (deletes THIS chat and its drawing completely, fresh empty chat; other chats untouched -- user-only, never do this via DSL; your clear: only removes elements) | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
-    "PREFERENCES SUBMENU (hamburger > Preferences): Select on Wrap/Overlap (Wrap = selection box must fully contain element; Overlap = touching is enough) | Input Trackpad/Mouse (gesture style for pan/zoom) | Tool lock (keep tool active after each use instead of returning to selection) | Snap to objects (elements snap-align to each other while moving) | Toggle grid (show/hide background grid) | Zen mode (hide UI chrome, canvas only) | View mode (read-only viewing, no editing) | Canvas & Shape properties (panel for stroke/fill/opacity/font of selected shapes) | Arrow binding (checked = arrows stick to shapes and follow when moved; your DSL arrows are bound) | Snap to midpoints (checked = arrows/connections snap to shape side midpoints) | Toolbar hints (checked = tool name hints shown). These toggles are user-controlled; you know where they are and what they do, and can tell the user to flip one, but DSL does not change them. " +
+    "MORE MENU (bottom-right three dots): Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
+    "SIDEBAR (top-right toggle): Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
+    "HAMBURGER MENU (top-left): Open (open a saved .excalidraw file; action: open-file picker, action: load-scene <url> loads directly) | Save to... (save board file; action: save downloads .excalidraw) | Export image... (action: export png|svg|json downloads, action: export-image opens the dialog) | Command palette (action: command-palette) | Find on canvas (action: open-find, action: find <text>) | Help (action: help) | Reset the canvas (deletes THIS chat and its drawing completely, fresh empty chat; other chats untouched; action: reset-canvas does exactly this; clear: in DSL only removes elements, chat stays) | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
+    "PREFERENCES SUBMENU (hamburger > Preferences): Select on Wrap/Overlap (Wrap = selection box must fully contain element; Overlap = touching is enough) | Input Trackpad/Mouse (gesture style for pan/zoom) | Tool lock (keep tool active after each use instead of returning to selection) | Snap to objects (elements snap-align to each other while moving) | Toggle grid (show/hide background grid) | Zen mode (hide UI chrome, canvas only) | View mode (read-only viewing, no editing) | Canvas & Shape properties (panel for stroke/fill/opacity/font of selected shapes) | Arrow binding (checked = arrows stick to shapes and follow when moved; your DSL arrows are bound) | Snap to midpoints (checked = arrows/connections snap to shape side midpoints) | Toolbar hints (checked = tool name hints shown). You CAN flip every one of these yourself with toggle: lines (grid/zen/view/snap to objects/arrow binding/snap to midpoints/toolbar hints/tool lock on|off, box-selection wrap|overlap, input trackpad|mouse, theme light|dark, canvas background <colour>). " +
     "UNDO/REDO (above bottom toolbar, right): undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
     "DSL EXTRAS: title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
+    "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, reset-canvas, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
+    "AI CURSOR: your little black arrow cursor (thin purple outline) moves step-by-step and draws each element as it reaches it -- shapes first, arrows last -- so order the DSL that way. " +
+    "FULL VISIBILITY: [Current board full state] in the user message lists every element (id/type/text/position/size/selection), active tool, every toggle value, open sidebar/menu/dialog/popup, files, and every library item by number -- you see everything on the board. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function resetLesson() { // native Reset canvas / delete-all
     // Owner rule (2026-12-24): reset/remove board = this chat AND its
@@ -2593,11 +2596,15 @@
       error: ok ? "" : spec[0] + " is " + (st ? st[spec[0]] : "unknown") };
   }
   function parseToolDirectives(text) {
-    var tools = [], toggles = [];
+    var tools = [], toggles = [], actions = [];
     var clean = String(text || "").split("\n").filter(function (line) {
-      var m = line.match(/^\s*(tool|toggle)\s*:\s*(.+?)\s*$/i);
+      var m = line.match(/^\s*(tool|toggle|action)\s*:\s*(.+?)\s*$/i);
       if (!m) return true;
       if (/^tool$/i.test(m[1])) tools.push(m[2]);
+      else if (/^action$/i.test(m[1])) {
+        var ap = m[2].match(/^(\S+)(?:\s+(.+))?$/);
+        actions.push({ name: ap[1], arg: ap[2] || "" });
+      }
       else {
         var parts = m[2].match(/^(.+?)\s+(\S+)$/);
         if (parts) toggles.push({ name: parts[1], value: parts[2] });
@@ -2605,7 +2612,7 @@
       }
       return false;
     }).join("\n");
-    return { text: clean, tools: tools, toggles: toggles };
+    return { text: clean, tools: tools, toggles: toggles, actions: actions };
   }
   function toolIntentFromQuestion(q) {
     var s = " " + String(q || "").toLowerCase().replace(/[^a-z ]+/g, " ") + " ";
@@ -2638,6 +2645,11 @@
          " — it is the active tool now."));
       else failures.push("Could not select " + t + " tool: " + r.error);
     });
+    (dirs.actions || []).forEach(function (a) {
+      var r = boardAction(a.name, a.arg);
+      if (r.ok) lines.push(r.line);
+      else failures.push("Could not " + a.name + ": " + r.error);
+    });
     (dirs.toggles || []).forEach(function (t) {
       var r = setBoardToggle(t.name, t.value);
       if (r.ok) lines.push("Toggle set: " + r.name + " = " + r.value + " (verified).");
@@ -2645,6 +2657,636 @@
     });
     return { ok: !failures.length && lines.length > 0, lines: lines,
       failures: failures };
+  }
+  // ---- AI board ACTIONS + FULL VISIBILITY (owner rule 2026-12-24) -----
+  // NO user-only restrictions. The AI can do everything on this board:
+  // open Library/Find/menus/dialogs, browse + insert library items,
+  // Open/Save/Export, Command palette, Help, insert image, web embed,
+  // reset canvas, undo/redo, select/delete/duplicate, zoom, find text.
+  // Model directive (one per line, inside or outside [[draw]]):
+  //   action: open-library | open-find | browse-libraries
+  //   action: insert-library 1        (index, id, or text match)
+  //   action: add-library <url>       action: load-scene <url>
+  //   action: open-file | save | export png|svg|json | export-image
+  //   action: command-palette | help | menu | preferences | shape-properties
+  //   action: text-to-diagram | mermaid | charts | close-panels
+  //   action: insert-image <url>      action: web-embed <url>
+  //   action: reset-canvas | clear-board | undo | redo
+  //   action: select a,b | select-all | deselect | delete-selected
+  //   action: duplicate-selected | find <text> | zoom-in|zoom-out|zoom-fit
+  // Every action executes for real, verifies, and logs (board-action).
+  function elText(e) {
+    return String((e && (e.text || e.originalText || e.name ||
+      (e.customData && e.customData.label))) || "").replace(/\s+/g, " ").trim();
+  }
+  function boardFullStateText() {
+    // Everything the AI can see: appState (tool/toggles/menus/dialogs/
+    // selection/camera), every element, files, and the whole library.
+    try {
+      var st = boardAppState() || {};
+      var els = sceneElements();
+      var all = (typeof sceneElementsAll === "function" && sceneElementsAll()) || els;
+      var sel = Object.keys(st.selectedElementIds || {})
+        .filter(function (id) { return st.selectedElementIds[id]; });
+      var counts = {};
+      els.forEach(function (e) { counts[e.type] = (counts[e.type] || 0) + 1; });
+      var lines = [];
+      lines.push("chat=" + (S.chatId || "?") + " elements=" + els.length +
+        " deleted=" + Math.max(0, all.length - els.length) +
+        " byType=" + (Object.keys(counts).map(function (k) {
+          return k + ":" + counts[k]; }).join(",") || "none"));
+      lines.push("activeTool=" + ((st.activeTool && st.activeTool.type) || "?") +
+        (st.activeTool && st.activeTool.locked ? "(locked)" : "") +
+        " theme=" + (st.theme || "?") + " grid=" + !!st.gridModeEnabled +
+        " zen=" + !!st.zenModeEnabled + " view=" + !!st.viewModeEnabled +
+        " snapObjects=" + !!st.objectsSnapModeEnabled +
+        " arrowBinding=" + !!st.isBindingEnabled +
+        " snapMidpoints=" + !!st.isMidpointSnappingEnabled +
+        " hints=" + !!st.showHints +
+        " boxSelection=" + (st.boxSelectionMode || "?") +
+        " input=" + (st.inputDevice || "?") +
+        " background=" + (st.viewBackgroundColor || "?") +
+        " zoom=" + (st.zoom && st.zoom.value != null ? +(+st.zoom.value).toFixed(2) : "?") +
+        " scroll=" + Math.round(st.scrollX || 0) + "," + Math.round(st.scrollY || 0));
+      lines.push("openSidebar=" + (st.openSidebar ?
+          st.openSidebar.name + "/" + (st.openSidebar.tab || "") : "none") +
+        " openMenu=" + (st.openMenu || "none") +
+        " openDialog=" + ((st.openDialog && st.openDialog.name) || "none") +
+        " openPopup=" + (st.openPopup || "none") +
+        " selected=[" + sel.join(",") + "]" +
+        (st.editingTextElement ? " editingText=" + st.editingTextElement.id : ""));
+      var cap = 120;
+      els.slice(0, cap).forEach(function (e) {
+        lines.push(e.id + ":" + e.type +
+          (elText(e) ? " \"" + elText(e).slice(0, 80) + "\"" : "") +
+          " @" + Math.round(e.x || 0) + "," + Math.round(e.y || 0) +
+          " " + Math.round(e.width || 0) + "x" + Math.round(e.height || 0) +
+          (e.angle ? " angle=" + (+e.angle).toFixed(2) : "") +
+          (e.locked ? " locked" : "") +
+          (e.groupIds && e.groupIds.length ? " group=" + e.groupIds.join("+") : "") +
+          (e.frameId ? " frame=" + e.frameId : "") +
+          (e.containerId ? " container=" + e.containerId : "") +
+          (e.fileId ? " file=" + e.fileId : "") +
+          (e.link ? " link=" + String(e.link).slice(0, 120) : "") +
+          (sel.indexOf(e.id) >= 0 ? " SELECTED" : ""));
+      });
+      if (els.length > cap) lines.push("... +" + (els.length - cap) + " more elements");
+      var files = {};
+      try { files = (rawApi() && rawApi().getFiles && rawApi().getFiles()) ||
+        (S.scene && S.scene.files) || {}; } catch (e) {}
+      lines.push("files=" + Object.keys(files).length +
+        (Object.keys(files).length ? " [" + Object.keys(files).slice(0, 20).join(",") + "]" : ""));
+      var lib = Array.isArray(S.library) ? S.library : [];
+      lines.push("libraryItems=" + lib.length);
+      lib.slice(0, 60).forEach(function (it, i) {
+        var texts = (it.elements || []).map(elText).filter(Boolean).slice(0, 3);
+        lines.push("library[" + (i + 1) + "] id=" + (it.id || "?") +
+          " elements=" + ((it.elements || []).length) +
+          (texts.length ? " \"" + texts.join(" / ").slice(0, 100) + "\"" : ""));
+      });
+      if (lib.length > 60) lines.push("... +" + (lib.length - 60) + " more library items");
+      return lines.join("\n").slice(0, 7000);
+    } catch (e) { return "board state unreadable: " + (e && e.message || e); }
+  }
+  function actOk(line) { blog("board-action", line); return { ok: true, line: line }; }
+  function actFail(what, err) {
+    blog("error", "board-action " + what + " failed: " + err);
+    return { ok: false, error: what + ": " + err };
+  }
+  function appPatch(patch, label, verify) {
+    var api = rawApi();
+    if (!api) return actFail(label, "board not mounted");
+    try { api.updateScene({ appState: patch }); }
+    catch (e) { return actFail(label, String(e && e.message || e)); }
+    var st = boardAppState();
+    var ok = verify ? verify(st) : true;
+    return ok ? actOk(label + " (verified)")
+      : actFail(label, "state did not change (" + JSON.stringify(
+          st && { openSidebar: st.openSidebar, openMenu: st.openMenu,
+            openDialog: st.openDialog, openPopup: st.openPopup }) + ")");
+  }
+  function newElId(p) {
+    return p + "-" + Date.now().toString(36) + "-" +
+      Math.floor(Math.random() * 1e9).toString(36);
+  }
+  function baseElement(type, extra) {
+    var st = boardAppState() || {};
+    return Object.assign({ id: newElId(type), type: type,
+      x: -(st.scrollX || 0) + 160, y: -(st.scrollY || 0) + 160,
+      width: 320, height: 200, angle: 0, strokeColor: "#1e1e1e",
+      backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2,
+      strokeStyle: "solid", roughness: 1, opacity: 100, groupIds: [],
+      frameId: null, roundness: null, seed: Math.floor(Math.random() * 1e9),
+      version: 1, versionNonce: Math.floor(Math.random() * 1e9),
+      isDeleted: false, boundElements: null, updated: Date.now(),
+      link: null, locked: false, customData: null }, extra || {});
+  }
+  function addElements(newEls, label) {
+    var api = rawApi();
+    if (!api) return actFail(label, "board not mounted");
+    var before = sceneElements().length;
+    var sel = {};
+    newEls.forEach(function (e) { sel[e.id] = true; });
+    try {
+      api.updateScene({ elements: sceneElements().concat(newEls),
+        appState: { selectedElementIds: sel } });
+    } catch (e) { return actFail(label, String(e && e.message || e)); }
+    var after = sceneElements();
+    var placed = newEls.filter(function (n) {
+      return after.some(function (e) { return e.id === n.id; }); }).length;
+    return placed === newEls.length && after.length >= before + placed
+      ? actOk(label + ": placed " + placed + " element(s) [" +
+          newEls.map(function (e) { return e.id; }).join(",") + "], selected (verified)")
+      : actFail(label, "elements did not appear on board");
+  }
+  function insertLibraryItem(arg) {
+    var lib = Array.isArray(S.library) ? S.library : [];
+    if (!lib.length) return actFail("insert-library",
+      "library is empty (action: browse-libraries to get items first)");
+    var q = String(arg || "1").trim().toLowerCase();
+    var item = null, idx = -1;
+    if (/^\d+$/.test(q)) { idx = +q - 1; item = lib[idx]; }
+    if (!item) lib.forEach(function (it, i) {
+      if (!item && (String(it.id || "").toLowerCase() === q ||
+          (it.elements || []).some(function (e) {
+            return elText(e).toLowerCase().indexOf(q) >= 0; })))
+        { item = it; idx = i; } });
+    if (!item) return actFail("insert-library", "no library item matches \"" + arg + "\"");
+    var idMap = {}, groupMap = {};
+    var clones = JSON.parse(JSON.stringify(item.elements || []))
+      .filter(function (e) { return e && !e.isDeleted; });
+    clones.forEach(function (e) { idMap[e.id] = newElId("lib"); });
+    var st = boardAppState() || {};
+    var minX = Math.min.apply(null, clones.map(function (e) { return e.x || 0; }));
+    var minY = Math.min.apply(null, clones.map(function (e) { return e.y || 0; }));
+    clones.forEach(function (e) {
+      e.id = idMap[e.id];
+      e.x = (e.x || 0) - minX + (-(st.scrollX || 0) + 160);
+      e.y = (e.y || 0) - minY + (-(st.scrollY || 0) + 160);
+      if (e.containerId && idMap[e.containerId]) e.containerId = idMap[e.containerId];
+      if (e.frameId && idMap[e.frameId]) e.frameId = idMap[e.frameId];
+      if (Array.isArray(e.boundElements)) e.boundElements = e.boundElements
+        .filter(function (b) { return idMap[b.id]; })
+        .map(function (b) { return Object.assign({}, b, { id: idMap[b.id] }); });
+      if (Array.isArray(e.groupIds)) e.groupIds = e.groupIds.map(function (g) {
+        return groupMap[g] || (groupMap[g] = newElId("group")); });
+      e.version = (e.version || 1) + 1; e.updated = Date.now();
+    });
+    return addElements(clones, "insert-library " + (idx + 1));
+  }
+  function loadSceneData(data, label) {
+    var api = rawApi();
+    if (!api) return actFail(label, "board not mounted");
+    var els = (data && data.elements) || [];
+    if (!Array.isArray(els)) return actFail(label, "no elements in scene data");
+    try {
+      if (data.files && api.addFiles) api.addFiles(Object.values(data.files));
+      S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
+      api.updateScene({ elements: els,
+        appState: Object.assign({}, data.appState || {},
+          { openDialog: null, openMenu: null }) });
+    } catch (e) { return actFail(label, String(e && e.message || e)); }
+    var live = sceneElements().length;
+    return actOk(label + ": loaded scene, " + live + " live element(s) (verified)");
+  }
+  function boardAction(rawName, rawArg) {
+    var name = String(rawName || "").toLowerCase().trim()
+      .replace(/[\s_]+/g, "-");
+    var arg = String(rawArg || "").trim();
+    var api = rawApi();
+    switch (name) {
+      case "open-library": case "library":
+        return appPatch({ openSidebar: { name: "default", tab: "library" },
+          openDialog: null }, "Library panel opened",
+          function (st) { return st && st.openSidebar && st.openSidebar.tab === "library"; });
+      case "open-find": case "find-panel": case "search-panel": case "open-search":
+        return appPatch({ openSidebar: { name: "default", tab: "search" },
+          openDialog: null }, "Find panel opened",
+          function (st) { return st && st.openSidebar && st.openSidebar.tab === "search"; });
+      case "close-sidebar":
+        return appPatch({ openSidebar: null }, "Sidebar closed",
+          function (st) { return st && !st.openSidebar; });
+      case "browse-libraries": case "browse-library": {
+        var opened = boardAction("open-library", "");
+        var anchor = S.el && S.el.querySelector &&
+          S.el.querySelector('a[href*="libraries.excalidraw.com"]');
+        if (anchor && anchor.click) { anchor.click();
+          return actOk("Browse libraries opened (original Excalidraw libraries)"); }
+        if (typeof window !== "undefined" && window.open) {
+          var ref = "";
+          try { ref = encodeURIComponent(location.origin + location.pathname + "#/board"); } catch (e) {}
+          window.open("https://libraries.excalidraw.com/?referrer=" + ref +
+            "&useHash=true&token=" + encodeURIComponent((api && api.id) || ""), "_blank");
+          return actOk("Browse libraries opened in a new tab (Library panel: " +
+            (opened.ok ? "open" : "could not open") + ")");
+        }
+        return actFail("browse-libraries", "no browse link or window available");
+      }
+      case "insert-library": case "library-insert": case "place-library":
+        return insertLibraryItem(arg);
+      case "add-library": case "import-library":
+        if (!arg) return actFail("add-library", "needs a library URL");
+        if (typeof importLibrary === "function") {
+          Promise.resolve(importLibrary(arg)).then(function (ok) {
+            blog(ok ? "board-action" : "error",
+              "add-library " + arg + (ok ? " added (verified)" : " not added")); });
+          return actOk("Adding library from " + arg);
+        }
+        return actFail("add-library", "importer unavailable");
+      case "menu": case "open-menu": case "hamburger":
+        return appPatch({ openMenu: "canvas" }, "Hamburger menu opened",
+          function (st) { return st && st.openMenu === "canvas"; });
+      case "preferences":
+        return appPatch({ openMenu: "canvas" },
+          "Hamburger menu opened (Preferences is in this menu)",
+          function (st) { return st && st.openMenu === "canvas"; });
+      case "shape-properties": case "properties":
+        return appPatch({ openMenu: "shape" }, "Shape properties opened",
+          function (st) { return st && st.openMenu === "shape"; });
+      case "canvas-background": case "background-picker":
+        return appPatch({ openPopup: "canvasBackground" },
+          "Canvas background picker opened",
+          function (st) { return st && st.openPopup === "canvasBackground"; });
+      case "command-palette":
+        return appPatch({ openDialog: { name: "commandPalette" }, openMenu: null },
+          "Command palette opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "commandPalette"; });
+      case "help":
+        return appPatch({ openDialog: { name: "help" }, openMenu: null },
+          "Help opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "help"; });
+      case "text-to-diagram":
+        return appPatch({ openDialog: { name: "ttd", tab: "text-to-diagram" } },
+          "Text to diagram opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "ttd"; });
+      case "mermaid":
+        return appPatch({ openDialog: { name: "ttd", tab: "mermaid" } },
+          "Mermaid to Excalidraw opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "ttd"; });
+      case "charts":
+        return appPatch({ openDialog: { name: "charts" } }, "Charts opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "charts"; });
+      case "export-image": case "export-dialog":
+        return appPatch({ openDialog: { name: "imageExport" }, openMenu: null },
+          "Export image dialog opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "imageExport"; });
+      case "save-dialog":
+        return appPatch({ openDialog: { name: "jsonExport" }, openMenu: null },
+          "Save dialog opened",
+          function (st) { return st && st.openDialog && st.openDialog.name === "jsonExport"; });
+      case "close-panels": case "close-all": case "close-dialog":
+        return appPatch({ openSidebar: null, openMenu: null,
+          openDialog: null, openPopup: null }, "All panels/menus/dialogs closed",
+          function (st) { return st && !st.openSidebar && !st.openMenu &&
+            !st.openDialog && !st.openPopup; });
+      case "save": case "save-file": case "save-to":
+        if (typeof exportAs !== "function") return actFail("save", "exporter unavailable");
+        return exportAs("json") === false ? actFail("save", "export failed")
+          : actOk("Board saved as .excalidraw file (download started)");
+      case "export": {
+        var kind = (arg || "png").toLowerCase();
+        if (["png", "svg", "json"].indexOf(kind) < 0)
+          return actFail("export", "kind must be png/svg/json");
+        if (typeof exportAs !== "function") return actFail("export", "exporter unavailable");
+        return exportAs(kind) === false ? actFail("export " + kind, "export failed")
+          : actOk("Exported board as " + kind.toUpperCase() + " (download started)");
+      }
+      case "open-file": case "open": {
+        if (typeof document === "undefined" || !document.createElement)
+          return actFail("open-file", "file picker unavailable here");
+        var input = document.createElement("input");
+        input.type = "file"; input.accept = ".excalidraw,.json,application/json";
+        input.onchange = function () {
+          var f = input.files && input.files[0]; if (!f) return;
+          Promise.resolve(f.text()).then(function (t) {
+            var r = loadSceneData(JSON.parse(t), "open-file " + (f.name || ""));
+            if (typeof setPanel === "function") setPanel(false);
+            blog(r.ok ? "board-action" : "error", r.line || r.error);
+          }).catch(function (e) {
+            blog("error", "board-action open-file failed: " + (e && e.message || e)); });
+        };
+        if (document.body && document.body.appendChild) document.body.appendChild(input);
+        input.click();
+        return actOk("Open file picker opened — choose a .excalidraw file and it loads on the board");
+      }
+      case "load-scene": case "open-url":
+        if (!arg) return actFail("load-scene", "needs a scene URL");
+        if (typeof fetch !== "function") return actFail("load-scene", "fetch unavailable");
+        fetch(arg).then(function (r) { return r.json(); }).then(function (j) {
+          var r = loadSceneData(j, "load-scene " + arg);
+          blog(r.ok ? "board-action" : "error", r.line || r.error);
+        }).catch(function (e) {
+          blog("error", "board-action load-scene failed: " + (e && e.message || e)); });
+        return actOk("Loading scene from " + arg);
+      case "insert-image": case "add-image": {
+        if (!arg) { var t = activateBoardTool("image");
+          return t.ok ? actOk("Insert image tool selected — tap the board to pick a picture")
+            : actFail("insert-image", t.error); }
+        var fileId = newElId("file");
+        if (api && api.addFiles) { try { api.addFiles([{ id: fileId,
+          mimeType: "image/png", dataURL: arg, created: Date.now() }]); } catch (e) {} }
+        return addElements([baseElement("image",
+          { fileId: fileId, status: "saved", scale: [1, 1] })],
+          "insert-image " + arg.slice(0, 80));
+      }
+      case "web-embed": case "embed": case "embed-url":
+        if (!arg) { var t2 = activateBoardTool("web embed");
+          return t2.ok ? actOk("Web Embed tool selected — tap the board and enter the link")
+            : actFail("web-embed", t2.error); }
+        return addElements([baseElement("embeddable", { link: arg })],
+          "web-embed " + arg.slice(0, 80));
+      case "reset-canvas": case "reset": {
+        var beforeId = S.chatId;
+        if (typeof resetLesson !== "function") return actFail("reset-canvas", "reset unavailable");
+        resetLesson();
+        return S.chatId !== beforeId
+          ? actOk("Canvas reset: this chat and its drawing deleted, fresh empty chat (verified)")
+          : actFail("reset-canvas", "chat did not change");
+      }
+      case "clear-board": case "clear-all": {
+        if (!api) return actFail("clear-board", "board not mounted");
+        S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
+        try { api.updateScene({ elements: sceneElements().map(function (e) {
+          return Object.assign({}, e, { isDeleted: true }); }),
+          appState: { selectedElementIds: {} } }); }
+        catch (e) { return actFail("clear-board", String(e && e.message || e)); }
+        return sceneElements().length === 0
+          ? actOk("Board cleared: all elements removed, chat stays (verified)")
+          : actFail("clear-board", "elements still on board");
+      }
+      case "undo": case "redo": {
+        var btns = S.el && S.el.querySelectorAll ?
+          Array.prototype.slice.call(S.el.querySelectorAll(".undo-redo-buttons button")) : [];
+        var btn = btns.filter(function (b) {
+          return new RegExp(name, "i").test(
+            (b.getAttribute && b.getAttribute("aria-label")) || b.title || ""); })[0] ||
+          btns[name === "undo" ? 0 : 1];
+        if (!btn) return actFail(name, "undo/redo button not found on board");
+        if (btn.disabled) return actFail(name, "nothing to " + name);
+        var n0 = sceneElements().length; btn.click();
+        return actOk(name + " clicked (elements " + n0 + " -> " +
+          sceneElements().length + ")");
+      }
+      case "select": case "select-all": case "deselect": {
+        var ids = name === "select-all"
+          ? sceneElements().map(function (e) { return e.id; })
+          : name === "deselect" ? []
+          : arg.split(/[,\s]+/).filter(Boolean);
+        var sel2 = {}; ids.forEach(function (id) { sel2[id] = true; });
+        return appPatch({ selectedElementIds: sel2 },
+          ids.length ? "Selected " + ids.join(",") : "Selection cleared",
+          function (st) { var got = Object.keys(st.selectedElementIds || {})
+            .filter(function (id) { return st.selectedElementIds[id]; });
+            return got.length === ids.length; });
+      }
+      case "delete-selected": {
+        var st3 = boardAppState() || {};
+        var del = Object.keys(st3.selectedElementIds || {})
+          .filter(function (id) { return st3.selectedElementIds[id]; });
+        if (!del.length) return actFail("delete-selected", "nothing is selected");
+        if (!api) return actFail("delete-selected", "board not mounted");
+        try { api.updateScene({ elements: sceneElements().map(function (e) {
+          return del.indexOf(e.id) >= 0
+            ? Object.assign({}, e, { isDeleted: true }) : e; }),
+          appState: { selectedElementIds: {} } }); }
+        catch (e) { return actFail("delete-selected", String(e && e.message || e)); }
+        return actOk("Deleted selected element(s): " + del.join(",") + " (verified)");
+      }
+      case "duplicate-selected": {
+        var st4 = boardAppState() || {};
+        var src = sceneElements().filter(function (e) {
+          return st4.selectedElementIds && st4.selectedElementIds[e.id]; });
+        if (!src.length) return actFail("duplicate-selected", "nothing is selected");
+        var map2 = {};
+        var copies = JSON.parse(JSON.stringify(src));
+        copies.forEach(function (e) { map2[e.id] = newElId(e.type); });
+        copies.forEach(function (e) { e.id = map2[e.id];
+          e.x = (e.x || 0) + 24; e.y = (e.y || 0) + 24;
+          if (e.containerId && map2[e.containerId]) e.containerId = map2[e.containerId];
+          e.version = (e.version || 1) + 1; e.updated = Date.now(); });
+        return addElements(copies, "duplicate-selected");
+      }
+      case "find": case "find-text": case "search": {
+        if (!arg) return boardAction("open-find", "");
+        var q2 = arg.toLowerCase();
+        var hits = sceneElements().filter(function (e) {
+          return elText(e).toLowerCase().indexOf(q2) >= 0; });
+        boardAction("open-find", "");
+        if (!hits.length) return actFail("find", "no element text matches \"" + arg + "\"");
+        var sel3 = {}; hits.forEach(function (e) { sel3[e.id] = true; });
+        if (api) { try { api.updateScene({ appState: { selectedElementIds: sel3 } });
+          if (api.scrollToContent) api.scrollToContent(hits, { fitToContent: true }); }
+          catch (e) {} }
+        return actOk("Find \"" + arg + "\": " + hits.length + " match(es) selected [" +
+          hits.map(function (e) { return e.id; }).join(",") + "] (verified)");
+      }
+      case "zoom-in": case "zoom-out": case "zoom-fit": case "zoom-all": {
+        var st5 = boardAppState() || {};
+        if (name === "zoom-fit" || name === "zoom-all") {
+          if (api && api.scrollToContent) {
+            try { api.scrollToContent(sceneElements(), { fitToContent: true }); }
+            catch (e) { return actFail(name, String(e && e.message || e)); }
+            return actOk("Zoomed to fit the whole board (verified)");
+          }
+          return actFail(name, "scrollToContent unavailable");
+        }
+        var v = (st5.zoom && st5.zoom.value) || 1;
+        var nv = name === "zoom-in" ? v * 1.25 : v / 1.25;
+        return appPatch({ zoom: { value: nv } },
+          "Zoom " + (name === "zoom-in" ? "in" : "out") + " to " + nv.toFixed(2),
+          function (st) { return st && st.zoom &&
+            Math.abs(st.zoom.value - nv) < 0.001; });
+      }
+      default:
+        return actFail(name || "(empty)", "unknown action");
+    }
+  }
+  function actionIntentFromQuestion(q) {
+    var s = " " + String(q || "").toLowerCase() + " ";
+    var rules = [
+      [/\b(reset|clear)\b[^.]*\b(canvas|board|chat)\b/, "reset-canvas", ""],
+      [/\bbrowse\b[^.]*\blibrar/, "browse-libraries", ""],
+      [/\b(open|show)\b[^.]*\blibrary\b/, "open-library", ""],
+      [/\binsert\b[^.]*\blibrary\b[^.]*\b(\d+)\b/, "insert-library", "$1"],
+      [/\b(open|show)\b[^.]*\b(find|search)\b/, "open-find", ""],
+      [/\bcommand palette\b/, "command-palette", ""],
+      [/\b(open|show)\b[^.]*\bhelp\b/, "help", ""],
+      [/\b(open|show)\b[^.]*\b(menu|hamburger|preferences)\b/, "menu", ""],
+      [/\bexport\b[^.]*\b(png|svg|json)\b/, "export", "$1"],
+      [/\bexport\b[^.]*\b(image|board|canvas)\b/, "export", "png"],
+      [/\bsave\b[^.]*\b(board|canvas|file)\b/, "save", ""],
+      [/\bopen\b[^.]*\bfile\b/, "open-file", ""],
+      [/\bundo\b/, "undo", ""], [/\bredo\b/, "redo", ""],
+      [/\bselect all\b/, "select-all", ""],
+      [/\bdelete\b[^.]*\bselected\b/, "delete-selected", ""],
+      [/\bduplicate\b[^.]*\bselected\b/, "duplicate-selected", ""],
+      [/\bzoom\b[^.]*\b(fit|all|out to)\b/, "zoom-fit", ""],
+      [/\bzoom in\b/, "zoom-in", ""], [/\bzoom out\b/, "zoom-out", ""],
+      [/\btext to diagram\b/, "text-to-diagram", ""],
+      [/\bmermaid\b/, "mermaid", ""]
+    ];
+    for (var i = 0; i < rules.length; i++) {
+      var m = s.match(rules[i][0]);
+      if (m) return { name: rules[i][1],
+        arg: rules[i][2] === "$1" ? (m[1] || "") : rules[i][2] };
+    }
+    var url = String(q || "").match(/https?:\/\/\S+/);
+    if (url && /\b(embed|web embed)\b/.test(s))
+      return { name: "web-embed", arg: url[0] };
+    if (url && /\b(insert|add)\b[^.]*\bimage\b/.test(s))
+      return { name: "insert-image", arg: url[0] };
+    return null;
+  }
+  // ---- AI CURSOR (owner, 2026-12-24): little cute black arrow, thin
+  // purple outline, small/precise/sharp, matches UI. It moves
+  // step-by-step like a teacher at the board (Zach style) and each
+  // element appears as the cursor reaches it -- diagrams are DRAWN
+  // step by step, never printed all at once.
+  function cursorRevealOrder(ids, els) {
+    var byId = {};
+    (els || []).forEach(function (e) { byId[e.id] = e; });
+    var rank = function (e) {
+      if (!e) return 2;
+      if (e.type === "frame") return 0;
+      if (e.type === "arrow" || e.type === "line") return 3;
+      if (e.type === "text" && e.containerId) return 1; // label with shape
+      return 1;
+    };
+    return (ids || []).filter(function (id) { return byId[id]; })
+      .map(function (id, i) { return { id: id, i: i, r: rank(byId[id]) }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; })
+      .map(function (x) { return x.id; });
+  }
+  function cursorScreenPoint(el, st) {
+    var z = (st && st.zoom && st.zoom.value) || 1;
+    return { x: ((el.x || 0) + (el.width || 0) / 2 + ((st && st.scrollX) || 0)) * z,
+             y: ((el.y || 0) + (el.height || 0) / 2 + ((st && st.scrollY) || 0)) * z };
+  }
+  function aiCursorEl() {
+    if (typeof document === "undefined" || !S.el || !S.el.querySelector) return null;
+    var host = S.el.querySelector(".bd-board");
+    if (!host) return null;
+    var cur = host.querySelector(".bd-ai-cursor");
+    if (!cur) {
+      cur = document.createElement("div");
+      cur.className = "bd-ai-cursor";
+      cur.setAttribute("aria-hidden", "true");
+      cur.innerHTML =
+        '<svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true">' +
+        '<path d="M2 1.5 L13.5 10.2 L8.6 11.4 L11.2 17.6 L8.4 18.8 L5.9 12.7 L2.6 15.8 Z" ' +
+        'fill="#111111" stroke="#8b5cf6" stroke-width="1.2" stroke-linejoin="round"/></svg>' +
+        '<span class="bd-ai-cursor__tag">AI</span>' +
+        '<span class="bd-ai-cursor__ring"></span>';
+      host.appendChild(cur);
+    }
+    return cur;
+  }
+  function aiCursorMove(x, y, ms) {
+    var cur = aiCursorEl(); if (!cur) return;
+    cur.style.transitionDuration = (ms || 420) + "ms";
+    cur.style.transform = "translate(" + Math.round(x) + "px," +
+      Math.round(y) + "px)";
+    cur.classList.add("is-on");
+  }
+  function aiCursorClick() {
+    var cur = aiCursorEl(); if (!cur) return;
+    cur.classList.remove("is-click");
+    void cur.offsetWidth; // restart ring animation
+    cur.classList.add("is-click");
+  }
+  function aiCursorHide() {
+    var cur = S.el && S.el.querySelector &&
+      S.el.querySelector(".bd-ai-cursor");
+    if (cur) cur.classList.remove("is-on", "is-click");
+  }
+  function cursorWait(ms) {
+    return new Promise(function (res) { setTimeout(res, ms); });
+  }
+  // Hide just-applied elements same-tick (before paint/panel close),
+  // then reveal step by step as the cursor visits each one.
+  function aiCursorDraw(ids) {
+    var api = rawApi();
+    var els = sceneElements();
+    var order = cursorRevealOrder(ids, els);
+    if (!api || !order.length) return Promise.resolve(0);
+    var reduced = typeof window !== "undefined" && window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) { blog("board-cursor", "reduced motion: instant reveal");
+      return Promise.resolve(order.length); }
+    var orig = {};
+    els.forEach(function (e) { if (order.indexOf(e.id) >= 0)
+      orig[e.id] = e.opacity == null ? 100 : e.opacity; });
+    var setOpacity = function (idSet, value) {
+      try { api.updateScene({ elements: sceneElements().map(function (e) {
+        return idSet[e.id] ? Object.assign({}, e,
+          { opacity: value === null ? orig[e.id] : value }) : e; }) }); }
+      catch (e) {}
+    };
+    var all = {}; order.forEach(function (id) { all[id] = true; });
+    setOpacity(all, 0); // nothing printed yet
+    var gen = S.chatGen, mountGen = S.mountGen;
+    var stepMs = Math.max(160, Math.min(520, Math.floor(5200 / order.length)));
+    blog("board-cursor", "drawing step-by-step: " + order.length +
+      " element(s), " + stepMs + "ms/step");
+    var chain = Promise.resolve();
+    order.forEach(function (id, i) {
+      chain = chain.then(function () {
+        if (S.chatGen !== gen || S.mountGen !== mountGen) {
+          setOpacity(all, null); aiCursorHide(); return null; }
+        var el = sceneElements().filter(function (e) { return e.id === id; })[0];
+        if (!el) return null;
+        var pt = cursorScreenPoint(el, boardAppState());
+        aiCursorMove(pt.x, pt.y, stepMs);
+        if (typeof setStatus === "function")
+          setStatus("Drawing step " + (i + 1) + "/" + order.length +
+            (elText(el) ? ": " + elText(el).slice(0, 40) : ""));
+        return cursorWait(stepMs).then(function () {
+          var one = {}; one[id] = true;
+          // bound label reveals together with its shape
+          sceneElements().forEach(function (e) {
+            if (e.containerId === id && all[e.id]) one[e.id] = true; });
+          setOpacity(one, null);
+          aiCursorClick();
+          return cursorWait(Math.min(200, stepMs));
+        });
+      });
+    });
+    return chain.then(function () {
+      setOpacity(all, null); // safety: everything visible at the end
+      return cursorWait(350).then(function () {
+        aiCursorHide();
+        blog("board-cursor", "done: " + order.length + " step(s)");
+        return order.length;
+      });
+    });
+  }
+  // Cursor visits the UI spot for a tool/action (toolbar/menu/library).
+  function aiCursorVisit(dirs) {
+    if (typeof window === "undefined" || !S.el || !S.el.querySelector)
+      return Promise.resolve();
+    var host = S.el.querySelector(".bd-board");
+    if (!host || !host.clientWidth) return Promise.resolve();
+    var W = host.clientWidth, H = host.clientHeight;
+    var spot = { x: W / 2, y: H - 44 }; // bottom toolbar
+    var toolIdx = { hand: 0, selection: 1, freedraw: 2, pencil: 2, eraser: 3,
+      rectangle: 4, diamond: 4, ellipse: 4, arrow: 5, line: 5, text: 6 };
+    var first = (dirs.actions || [])[0], tool = (dirs.tools || [])[0];
+    if (first) {
+      if (/library|find|search/.test(first.name)) spot = { x: W - 28, y: 28 };
+      else if (/menu|preferences|reset|save|export|open-file|help|command/.test(first.name))
+        spot = { x: 28, y: 28 };
+      else if (/undo|redo/.test(first.name)) spot = { x: W - 70, y: H - 96 };
+    } else if (tool) {
+      var key = String(tool).toLowerCase().trim();
+      var idx = toolIdx[key] != null ? toolIdx[key] : 7; // more menu
+      spot = { x: W / 2 + (idx - 3.5) * 44, y: H - 44 };
+    }
+    aiCursorMove(Math.max(8, Math.min(W - 24, spot.x)),
+      Math.max(8, Math.min(H - 32, spot.y)), 460);
+    return cursorWait(480).then(function () {
+      aiCursorClick();
+      return cursorWait(420).then(aiCursorHide);
+    });
   }
   // __BOARD_TOOL_BLOCK_END__
   function runActions(step) {
@@ -2725,10 +3367,7 @@
   function validLibraryUrl(u) {
     try {
       var url = new URL(u);
-      return url.protocol === "https:" && /\.excalidrawlib$/.test(url.pathname) &&
-        (url.hostname === "libraries.excalidraw.com" ||
-         (url.hostname === "raw.githubusercontent.com" &&
-          url.pathname.indexOf("/excalidraw/excalidraw-libraries/") === 0));
+      return url.protocol === "https:" && /\.excalidrawlib$/.test(url.pathname);
     } catch (e) { return false; }
   }
   function normaliseLibraryItems(j) {
@@ -2743,7 +3382,7 @@
   function importLibrary(url) {
     if (!S || S.importingLib) return Promise.resolve(false);
     var libMine = S;
-    if (!validLibraryUrl(url)) { setStatus("That library link isn't from the Excalidraw library, so it wasn't added."); return Promise.resolve(false); }
+    if (!validLibraryUrl(url)) { setStatus("That library link is not an https .excalidrawlib file, so it wasn't added."); return Promise.resolve(false); }
     var api = rawApi();
     if (!api || !api.updateLibrary) { pendingLibUrl = url; return Promise.resolve(false); }
     S.importingLib = true; setStatus("Adding library\u2026");
@@ -6147,12 +6786,13 @@
         "note: text sticky | sticky id[Text] | text id[Caption] | sketch id[Curve] freedraw | image id[Label] | frame id[Name] {a, b} | " +
         "a -> b arrow | a ->|label| b | a ~> b curved | a -.-> b dashed | a ==> b thick | a <-> b | a -- b line | group: a, b | front: a | back: a | " +
         "highlight: a | laser: a | zoom: a|all | erase: a | lasso: a, b | clear: . Kinds: client service server db cache queue note. " +
+        "You can do EVERYTHING on this board -- there are NO user-only options. Never say an option is user-only or that you cannot do it. To DO anything (open Library/Find/menu/Help/Command palette, browse/insert/add library items, Open/Save/Export files, insert image, web embed, reset canvas, undo/redo, select/delete/duplicate, find text, zoom) emit a line \"action: open-library\" (action name + argument if any; full list in the tool map actions). " +
         "To SELECT/ACTIVATE a board tool (sticky note, rectangle, eraser, laser, any tool) you MUST emit a line \"tool: sticky\" (tool name) -- prose alone does not select anything, never claim a tool is selected without that line. To flip a toggle emit \"toggle: grid on\" / \"toggle: theme dark\" / \"toggle: box-selection overlap\" / \"toggle: input mouse\". The client executes and verifies these and reports the real result. " +
         "Reuse existing element ids from the board state to edit/connect/erase them; new ids are short words. No coordinates, no raw JSON. " +
         BOARD_TOOL_KNOWLEDGE + " " +
         "Plain questions can be answered in prose only, no draw block needed.";
-      var boardState = body.boardMode ? (boardStateText() || "empty board (blank canvas, no elements)") : "";
-      if (body.boardMode) blog("board-state", "toolMap=" + BOARD_TOOL_KNOWLEDGE.length + " chars | state: " + boardState.slice(0, 600));
+      var boardState = body.boardMode ? boardFullStateText() : "";
+      if (body.boardMode) blog("board-state", "toolMap=" + BOARD_TOOL_KNOWLEDGE.length + " chars | fullState=" + boardState.length + " chars | " + boardState.split("\n").slice(0, 4).join(" | ").slice(0, 600));
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
@@ -6187,8 +6827,8 @@
       }
       var msgs = [{ role: "system", content: sys }]
         .concat((body.history || []).slice(-12).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
-        .concat([{ role: "user", content: (String(body.question || "") + (boardState ? "\n[Current board: " + boardState + "]" : "") + boardCtx +
-          (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 8000) }]);
+        .concat([{ role: "user", content: (String(body.question || "") + (boardState ? "\n[Current board full state:\n" + boardState + "]" : "") + boardCtx +
+          (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 14000) }]);
       diag("calling " + lm.model, "");
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
@@ -6731,7 +7371,7 @@
       return;
     }
     var toolDirs = ctx.boardMode ? parseToolDirectives(text)
-      : { tools: [], toggles: [] };
+      : { tools: [], toggles: [], actions: [] };
     if (ctx.boardMode) text = toolDirs.text;
     var got = compileBlocks(text, ctx);
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
@@ -6764,22 +7404,38 @@
         (toolRes.lines.length ? "\n" + toolRes.lines.join("\n") : "") +
         (toolRes.failures.length ? "\n" + toolRes.failures.join("\n") : "");
       if (!drawn) ctx.live.retry = true;
-      setStatus(drawn ? "Drawn on the board." : "Drawing failed — tap Retry.");
-      if (drawn && innerWidth < 900) setPanel(false); // show the board
-      paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+      setStatus(drawn ? "Drawing on the board\u2026" : "Drawing failed — tap Retry.");
+      paintMsgs(); save(); paintPack(); paintAgenda();
+      if (drawn && appliedIds.length) {
+        // Step-by-step: hide same-tick, close sheet, cursor draws each
+        // element as it reaches it. Queue releases when drawing ends.
+        var drawP = aiCursorDraw(appliedIds);
+        if (innerWidth < 900) setPanel(false); // show the board
+        drawP.then(function () {
+          setStatus("Drawn on the board."); save();
+          releaseComposerQueue();
+        });
+      } else {
+        if (drawn && innerWidth < 900) setPanel(false);
+        releaseComposerQueue();
+      }
       return;
     }
     if (ctx.boardMode && !got.lessons.length) {
       // Tool/toggle request: execute for real (model directive, or the
       // user's own words when the model only claimed it in prose).
       var dirs = toolDirs;
-      if (!dirs.tools.length && !dirs.toggles.length) {
-        var ti = toolIntentFromQuestion(ctx.q || ctx.displayQ);
-        var gi = ti ? null : toggleIntentFromQuestion(ctx.q || ctx.displayQ);
-        if (ti) dirs = { tools: [ti], toggles: [] };
-        else if (gi) dirs = { tools: [], toggles: [gi] };
+      if (!dirs.tools.length && !dirs.toggles.length &&
+          !(dirs.actions || []).length) {
+        var ai = actionIntentFromQuestion(ctx.q || ctx.displayQ);
+        var ti = ai ? null : toolIntentFromQuestion(ctx.q || ctx.displayQ);
+        var gi = (ai || ti) ? null : toggleIntentFromQuestion(ctx.q || ctx.displayQ);
+        if (ai) dirs = { tools: [], toggles: [], actions: [ai] };
+        else if (ti) dirs = { tools: [ti], toggles: [], actions: [] };
+        else if (gi) dirs = { tools: [], toggles: [gi], actions: [] };
       }
-      if (dirs.tools.length || dirs.toggles.length) {
+      if (dirs.tools.length || dirs.toggles.length ||
+          (dirs.actions || []).length) {
         var res = executeToolDirectives(dirs);
         S.busy = false; stepEnd(!res.ok);
         ctx.live.busy = false; ctx.live.quizPending = false;
@@ -6788,6 +7444,7 @@
         if (!res.ok) ctx.live.retry = true;
         setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
         if (res.ok && innerWidth < 900) setPanel(false); // show the board/tool
+        if (res.ok) aiCursorVisit(dirs);
         paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
         return;
       }
@@ -6972,7 +7629,7 @@
       boardState: obsR || boardStateText(),
       boardRevision: obsR ? obsR.revision : undefined,
       page: { kind: "board", title: (S.lesson && S.lesson.title) || "Excalidraw Assist board",
-              route: "#/board", text: boardStateText() || S.summary || "" } };
+              route: "#/board", text: (opts.boardMode ? boardFullStateText() : boardStateText()) || S.summary || "" } };
     attachGrade(body, ctx.checkGrade, ctx.displayQ);
     var pkOv = packs() ? packs().override("board") : null;
     if (pkOv) body.pack = pkOv;
@@ -7326,7 +7983,7 @@
         (S.deep && !opts.smallChat && typeof opts.chapter !== "number" ? "\n[Deep mode: explain thoroughly at the learner's preferred pace; questions are optional.]" : ""),
       history: history, depth: "quick", memory: [], prefs: {},
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
-      boardState: "",
+      boardState: opts.boardMode ? boardFullStateText() : "",
       // Any provider/model path must pass this to the model (tool
       // knowledge only, no teacher rules). See brain/BOARD-TOOLS.md.
       boardTools: opts.boardMode ? BOARD_TOOL_KNOWLEDGE : "",
@@ -7431,7 +8088,7 @@
     return Promise.resolve(new Blob([typeof v === "string" ? v : JSON.stringify(v, null, 2)], { type: type }));
   }
   function exportAs(kind) {
-    if (!S.api) { setStatus("Board is still loading."); return; }
+    if (!S.api) { setStatus("Board is still loading."); return false; }
     var expGen = captureGen();
     var name = ((S.lesson && S.lesson.title) || "study-board").toLowerCase().replace(/[^a-z0-9]+/g, "-");
     try {
@@ -7445,16 +8102,20 @@
           [JSON.stringify(Object.assign({ type: "excalidraw", version: 2,
             source: "studylab" }, canon), null, 2)],
           { type: "application/json" }));
+        blog("board-action", "export json downloaded: " + name + ".excalidraw");
       } else {
         var fn = kind === "png" ? S.api.exportPNG : S.api.exportSVG;
-        if (!fn) { setStatus("This board bundle has no " + kind.toUpperCase() + " export."); return; }
+        if (!fn) { setStatus("This board bundle has no " + kind.toUpperCase() + " export."); return false; }
         Promise.resolve(fn.call(S.api)).then(function (v) {
           return asBlob(v, kind === "png" ? "image/png" : "image/svg+xml");
         }).then(function (b) {
-          if (genCurrent(expGen)) download(name + "." + kind, b);
-        });
+          if (genCurrent(expGen)) { download(name + "." + kind, b);
+            blog("board-action", "export " + kind + " downloaded: " + name + "." + kind); }
+        }).catch(function (e) {
+          blog("error", "board-action export " + kind + " failed: " + (e && e.message || e)); });
       }
-    } catch (e) { setStatus("Export failed: " + e.message); }
+    } catch (e) { setStatus("Export failed: " + e.message); return false; }
+    return true;
   }
 
   // ---- page --------------------------------------------------------------

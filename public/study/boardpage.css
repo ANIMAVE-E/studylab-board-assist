@@ -2006,3 +2006,28 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 .bd-pane .bd-apps { flex-direction: row; }
 
 .bd-form .bd-boardai.is-on { color: var(--accent, #e8590c); font-weight: 600; }
+
+/* AI cursor: little cute black arrow, thin purple outline, small and
+   sharp (no blur/big glow). Moves step-by-step while AI draws. */
+.bd-ai-cursor { position: absolute; left: 0; top: 0; z-index: 120;
+  width: 16px; height: 20px; pointer-events: none; opacity: 0;
+  transform: translate(-40px, -40px);
+  transition: transform 420ms cubic-bezier(.45,.05,.25,1), opacity 160ms ease;
+  will-change: transform; }
+.bd-ai-cursor.is-on { opacity: 1; }
+.bd-ai-cursor svg { display: block;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.bd-ai-cursor__tag { position: absolute; left: 13px; top: 12px;
+  padding: 0 4px; border-radius: 6px; background: #8b5cf6; color: #fff;
+  font: 700 8px/12px var(--font-sans, sans-serif); letter-spacing: .04em; }
+.bd-ai-cursor__ring { position: absolute; left: -5px; top: -5px;
+  width: 14px; height: 14px; border: 1.5px solid #8b5cf6; border-radius: 50%;
+  opacity: 0; }
+.bd-ai-cursor.is-click .bd-ai-cursor__ring {
+  animation: bd-ai-click 380ms ease-out; }
+@keyframes bd-ai-click {
+  0% { opacity: .9; transform: scale(.45); }
+  100% { opacity: 0; transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) {
+  .bd-ai-cursor { transition: none; }
+  .bd-ai-cursor.is-click .bd-ai-cursor__ring { animation: none; } }
