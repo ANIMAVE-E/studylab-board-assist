@@ -32,14 +32,13 @@ async function proxyMeta(request, env) {
     return json({ error: "method_not_allowed", message: "Use POST." }, 405);
   }
 
-  const userKey = (request.headers.get("x-user-meta-key") || "").trim();
-  const apiKey = userKey || env.META_API_KEY;
+  const apiKey = env.META_API_KEY;
   if (!apiKey) {
     return json(
       {
         error: "meta_key_not_configured",
         message:
-          "No Meta API key: put your key in Model settings, or set META_API_KEY secret on this Worker.",
+          "No Meta API key: set META_API_KEY secret on this Worker.",
       },
       501
     );

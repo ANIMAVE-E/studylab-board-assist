@@ -4606,8 +4606,6 @@
     lm.settings[lm.model] = Object.assign({}, metaSettings(lm), patch);
     saveMetaSel({ settings: lm.settings });
   }
-  var USER_KEY = "studylab:user-meta-key-v1";
-  function userMetaKey() { try { return localStorage.getItem(USER_KEY) || ""; } catch (e) { return ""; } }
   function paintMetaSettings() {
     var box = S && S.el && S.el.querySelector("#bdMetaSettings");
     if (!box) return;
@@ -4616,14 +4614,10 @@
     var set = metaSettings(lm);
     box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
       '<div class="bd-pane__storage bd-meta-settings">' +
-      '<p><b>' + E(lm.model) + '</b><br>Simple AI chat. Put your Meta API key here (stored only in this browser), or leave blank to use the Cloudflare Worker secret.</p>' +
-      '<label>Your Meta API key<input id="bdUserKey" type="password" autocomplete="off" placeholder="Paste key" value="' + E(userMetaKey()) + '"></label>' +
-      '<button type="button" class="bd-chip" data-bd="save-user-key">Save key</button> ' +
-      '<button type="button" class="bd-chip" data-bd="clear-user-key">Clear key</button>' +
+      '<p><b>' + E(lm.model) + '</b></p>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
       '<label>Max output tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
-      '<label class="bd-meta-settings__row"><input data-meta-set="stream" type="checkbox"' + (set.stream ? " checked" : "") + '> Stream</label>' +
       '<p>Reasoning effort stays in the composer picker.</p></div>';
   }
   function diag(stage, error) {
@@ -6009,9 +6003,8 @@
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: set.max_output_tokens,
         stream: set.stream };
-      var uk = userMetaKey();
       req = fetch("/api/meta", { method: "POST",
-        headers: Object.assign({ "content-type": "application/json" }, uk ? { "x-user-meta-key": uk } : {}),
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
           var t = "";
@@ -7552,8 +7545,6 @@
       paintComposer(); paintCtx();
     });
     elInner.addEventListener("click", function (e) {
-      if (e.target.closest('[data-bd="save-user-key"]')) { var ki = elInner.querySelector("#bdUserKey"); try { localStorage.setItem(USER_KEY, ki ? ki.value.trim() : ""); } catch (err) {} setStatus(ki && ki.value.trim() ? "Your key saved in this browser." : "Key cleared."); blog("state","user key saved (value not logged)"); return; }
-      if (e.target.closest('[data-bd="clear-user-key"]')) { try { localStorage.removeItem(USER_KEY); } catch (err) {} var ki2 = elInner.querySelector("#bdUserKey"); if (ki2) ki2.value = ""; setStatus("Key cleared."); return; }
       var slashPick = e.target.closest("[data-bd-slashpick]");
       if (slashPick) { var inp2 = elInner.querySelector("#bdIn"); if (inp2) { inp2.value = "/" + slashPick.getAttribute("data-bd-slashpick") + " "; inp2.focus(); } S.slashpop = false; paintSlashPop(); paintComposer(); return; }
       var slashChip = e.target.closest("[data-bd-slash]");
