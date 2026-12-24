@@ -19,3 +19,9 @@ assert(F.priorBoardFeedback({r:'a',t:'Board action not completed: line 17: unpar
 assert.equal(F.priorBoardFeedback({r:'a',busy:true,boardFeedback:saved.boardFeedback}),null);
 assert(bp.includes('boardFeedbackContext(body.history)'));assert(bp.includes('boardFeedback:priorBoardFeedback(m)'));assert(bp.includes('body.teacherLoop = false'));assert(!bp.includes('if (!opts.noUser && /^(?:why|what happened|diagnos|status'));
 console.log('PASS malformed closer, genuine truncation, literal prose, host feedback survives save/reload, exact failure context, no stale receipt, redaction and no diagnostic keyword routing');
+
+const noAction={r:'a',t:"I'll draw it",retry:false};
+F.setBoardFeedback(noAction,'not-requested','chat',[],['Model returned chat text without a board action.'],0);
+const none=F.cleanMsgs([noAction])[0];assert.equal(none.boardFeedback.status,'not-requested');assert.equal(none.boardFeedback.changes,0);assert.equal(none.retry,false);assert.match(F.boardFeedbackContext([{role:'assistant',boardFeedback:none.boardFeedback}]),/without a board action/);
+assert(bp.includes('Plain chat text ends the turn and does not change the board.'));
+console.log('PASS no-action output is factual and not a false retry or completion');

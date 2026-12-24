@@ -1,161 +1,7 @@
-/* Excalidraw Assist (prototype): #/board — AI Assist teaches on an Excalidraw
-   blackboard. Reachable ONLY from the profile/account menu (account.js).
-   The heavy Excalidraw island (board/board.js + board/board.css, built
-   separately) is lazy-loaded the first time this route opens and nowhere
-   else. Contract assumed from that bundle (window.SLBoard):
-     mount(el, opts) -> handle|void, appendStep(skeletons), scrollTo(ids),
-     setViewMode(bool), getSceneJSON(), exportPNG(), exportSVG(), destroy(),
-     and handle.api (the raw Excalidraw API: updateScene/scrollToContent).
-   Phase 3 host glue (this file, because the bundle is minified and its
-   appendStep crashes on frame skeletons): frames are injected as real
-   scene elements via api.updateScene, laser/highlight are scene-native
-   locked pulse elements (correct under any camera/pan, replacing the
-   misregistered DOM overlay), clear is an undoable scene clear keeping
-   library/appState, and the camera fits revealed-union-new with chrome
-   insets (player card/FAB/toolbar) and a readability zoom clamp.
-   opts: { theme, viewMode, zenMode:false, UIOptions (nothing hidden: the
-   FULL Excalidraw toolbar/UI stays, collapsible on phones by the bundle),
-   initialData, onChange(scene) }. A handle returned by mount is preferred
-   over the singleton so remounts (back-step, new lesson) stay clean.
-   Chat posts to the existing tutor backend: mode "assist", surface "board",
-   route "#/board", streaming via SL.agent.json when present. The reply's
-   [[draw]] DSL blocks compile via boarddsl.js into step skeletons.
-   Stream contract (Dec 2026 fix): the sheet STAYS OPEN while the model
-   thinks/streams (closing it on send hid Thinking/errors behind an empty
-   board); it closes only when a lesson actually starts drawing. The saved
-   model pick (SL.assist.pick, same as the chat) and a qid ride along, so a
-   picked Gemini model is honoured here too and the one DSL repair round
-   (mode "assist_data", data tool "draw", same qid) does not count again.
-   A stream that errors after a usable [[draw]] still draws it (partial
-   salvage); empty/quota/credit errors are mapped to plain words with a
-   Retry button, never raw codes, never a silent empty board.
-   Pack chip (Phase 2 task 2.2): sheet header #bdPackBar shows active pack +
-   manual override menu, shared with assist.js (SL.assist.packs); manual
-   override sent as pack: "<id>", Auto sends no pack field; server pack wins.
-   Phases 3-6: leading /quiz|/eli5|/deep|/exam parsed client-side, stripped,
-   sent as slash + depth ("quick"|"deep") + memory (string[], <=4 lines from
-   studylab:aiAssist mm via SL.assist.memory) + prefs; DSL parse errors get
-   ONE assist_data repair round (same qid) then narration fallback; invented
-   [Pn] citations beyond the passages sent are stripped; a deep lesson with
-   no Check gets a check prompt appended in the sheet.
-   Phase 4 (R4): no restored-board notice (restore + Replay unchanged; the
-   status mechanism stays for thinking/errors). Board chats live in the
-   left pane of the sheet (KiroCrew layout only, tokens.css colours):
-   Board chats are persisted as authenticated documents. The store
-   quarantines legacy snapshots without verified ownership.
-   Reset fix (owner report 2026-12-22): the native hamburger "Reset
-   canvas" empties the scene through onChange but left lesson/dsl alive,
-   so the Replay player + pane Replay card survived and replayed the
-   lesson on an empty board. A live-elements >0 -> 0 transition outside
-   internal clears/remounts now clears lesson state too (msgs, chats and
-   library survive). Browse libraries (owner request same day): the
-   ORIGINAL Excalidraw browse link is restored (only that external link;
-   sign-up/Plus stay guarded) and the addLibrary return is imported
-   here, because the embedded component does not handle it.
-   Fix-all C (2026-12-22 live-test defects D/E/G): internal tool markers
-   ([[web:]], [[lesson:]], [[draw]] blocks, ...) are stripped at render
-   time, so streamed, salvaged and OLD saved chats never show them, and
-   any message promising Retry carries a working Retry button. Replay
-   rebuilds the diagram step by step (step 1 shows only step 1, never
-   the finished diagram), and the chat keeps the full step-by-step
-   explanation, not only the Check question. Student edits (added,
-   moved, restyled, deleted elements) survive back/jump/replay, and
-   standalone edge/index labels follow drags.
-   Long-topic fix (2026-12-22 WhatsApp test): a long ask (explicit list
-   of >=5 areas, or complete/system-design covering many areas; WhatsApp
-   always gets its 16 chapters) becomes a deterministic client agenda.
-   body.agenda={topic,items:[{id,label,status}],chapter:{index,id,label},
-   phase} rides every chapter/follow-up ask; j.agenda/j.context echoes
-   merge back. Chapters auto-continue one ask at a time (after playback),
-   with Stop and Resume/Continue on the visible outline card -- never a
-   Step 1/1 dead end. Agenda persists as an additive key inside the same
-   studylab:board:v1 value (active + each chats[] entry); quiz answers
-   persist as additive msg keys. Structured quiz replies render as
-   interactive options with hidden answers + score; critique follow-ups
-   send agenda + board summary as an adversarial textOnly ask.
-   Fix-long2 B (live faults): chapter auto-continue never stalls on a
-   transient error/empty/incomplete chapter -- deterministic auto-retry
-   (3 tries, 1.5s/4s/9s backoff, visibility-aware) before any manual
-   Resume; Pause holds auto-continue/playback resumably, Stop = stop
-   this turn only and cancels retries. Raw DSL/marker leaks scrubbed at
-   render/history/stream (boarddsl scrubLeaks). Chat no longer repeats
-   board captions verbatim. Step camera enforces a readable 50% zoom
-   floor by focusing the current step (overview only on demand/recap,
-   never auto at lesson end); fit insets cover caption/player/FAB/sheet.
-   Fix-long3 B: after a chapter Check, auto-continue PAUSES for the
-   student's answer by default (toggle Wait for my answer / Auto-continue,
-   persisted additive checkWait in studylab:board:v1; answer in chat,
-   Continue or Skip check resumes; agenda.awaitingCheck/checkQ persist so
-   reload never loses it). Stop-after-chapter-N in the outline
-   (agenda.stopAfter/stoppedAt persisted; Resume beyond clears it, Clear
-   removes it). Board title = chat chapter heading = outline current
-   chapter label (client retitles the DSL, agenda.chapter/boardChapter
-   persist and survive save/reload; old mismatches repaired on restore).
-   Welcome-back template stripped at render/history; markdown/LaTeX
-   scrubbed plain via boarddsl scrubPlain. Player minimises, outline
-   collapses, sheet minimises; camera insets measure the actual
-   player/sheet rects and refit on minimise/expand.
-   Fix-long4 B (Instagram long-topic faults): a Check answer containing
-   a colon/list is never re-parsed as a new outline (the gate consumes
-   it, incl. while stopped-at-N; a colon/list follow-up never replaces
-   an active agenda). Agenda labels dedupe/normalise on parse, persist
-   and restore (corrupt duplicates/statuses/gates sanitised, chapter/
-   awaiting/stopAfter/boardChapter indices remapped after dedupe).
-   Progress is exact: done count, current = first not-done, resume =
-   first not-done; a completed chapter is never re-sent (exactly-once
-   guard in askChapter/ask/chapterSuccess/scheduleContinue, echo can
-   never mark the in-flight or a future chapter done). stopAfter is
-   only cleared by Clear / Resume beyond. A stream interruption
-   auto-retries the SAME chapter; a partial drawing is never marked
-   done. checkFeedback/lastAsk persist additive so a stopped Check
-   answer and a Retry survive reload exactly.
-   Fix-long5 B (Uber long-topic faults): a prompt's "stop/pause after
-   chapter N" (digits or words) sets agenda.stopAfter before teaching
-   and instruction clauses are stripped from chapter labels on
-   parse/persist/restore; every Check answer gets its own feedback
-   turn at once (incl. while stopped-at-N and the final chapter),
-   the Check shown is tied to its chapter (checkChapter; a stale
-   check is replaced, never shown for the wrong chapter); outline
-   progress paints + persists in the same tick a chapter finishes;
-   [[page...]]-style tags are stripped at render/history/stream;
-   stopped copy is one friendly paused banner (done/next/Resume
-   beyond); auto-retry and draw repair are silent (no retry toasts);
-   N4 native scene transactions: boarddsl observeScene/createNativeBoard
-   own actual-scene observation (ids/text/bounds/bindings/owner/viewport/
-   revision, no stale skeleton fallback) and typed ops with actionId +
-   expectedRevision idempotency and mandatory post-inspection. Ordinary
-   follow-up/chapter/check-grade drawing patches the persistent scene
-   (no mergeDSL layout recompute, no remount); legacy loadLesson/player
-   remains for first lesson, demos and explicit replay only. Erase is
-   exact teacher-owned ids; clear preserves student/library work unless
-   explicitly confirmed. Chapters split into concept turns: concept 1 Simple first, later
-   concepts Deep, one drawing + one open Check, then wait.
-   N5 native whiteboard teacher: normal turns run the real agent loop
-   (observe -> choose -> validate -> execute native -> inspect ->
-   feedback/correct -> explanation+question ON canvas -> wait) for the
-   first lesson too -- no loadLesson/remount, no Step/Next/Prev/Replay
-   player, no timer playback, no auto-close of the user's panel. The
-   player exists only in explicit replay/demo mode (pane Replay button
-   or a demo chip), with an Exit replay control. A compact answer bar
-   (text + voice) shows while waiting with the panel closed; new
-   concepts land in a framed region below prior work and the camera
-   pans there unless the student navigated manually during the turn;
-   reduced motion makes camera moves instant.
-   N8 async/persistence/replay safety: every async completion (mount,
-   bundle, library, chat apply, ask, export, knowledge, theme remount)
-   is guarded by captured state identity + chat generation + mount
-   generation; a stale mount handle is destroyed, never assigned.
-   The canonical scene and image files are saved with the board revision.
-   Camera and library preferences stay on the device. Temporary pulses
-   and partial native drawing never reach the durable scene. Replay is isolated:
-   entering snapshots the canonical scene/camera/lesson metadata,
-   replay changes never overwrite canonical storage, and exiting
-   restores the snapshot (student work added during replay carries
-   over). Reset clears pending check/agenda gates/lastAsk/replay so
-   no ghost question survives. Delayed callbacks (160ms stagger,
-   camera RAF, pulse/laser, continue/retry/playback) are tracked and
-   cancelled on Stop/chat-switch/reset/teardown; a manual pan/zoom
-   during a teacher camera animation interrupts it at once. */
+/* Standalone Excalidraw Assist: model-neutral native board tools, scene observations,
+   verified incremental action execution, chat and per-chat scene storage.
+   Explicit replay/demos remain separate. Historical saved lesson metadata is read-only;
+   no chapter scheduler, automatic quiz or grading pipeline runs. */
 (function () {
   "use strict";
   // The store quarantines legacy records without verified ownership.
@@ -419,17 +265,7 @@
     v = String(v || "").toLowerCase().replace(/\s+/g, "-");
     return /^\d+$/.test(v) ? +v : (NUM_WORDS[v] || null);
   }
-  function parseStopAfter(q) { // "stop after chapter 4" / "pause after four chapters"
-    var t = String(q || "");
-    var m = new RegExp("\\b(?:stop|pause|halt|break)\\s+(?:after|at)\\s+" +
-      "(?:chapter\\s+)?" + NUM_RE + "(?:st|nd|rd|th)?\\b", "i").exec(t) ||
-      new RegExp("\\b(?:stop|pause|halt)\\s+(?:when\\s+(?:you\\s+)?" +
-        "(?:finish|complete|reach)\\s+)?chapter\\s+" + NUM_RE + "\\b", "i").exec(t) ||
-      new RegExp("\\bonly\\s+(?:teach|do|cover)\\s+(?:the\\s+)?first\\s+" +
-        NUM_RE + "\\s+chapters?\\b", "i").exec(t);
-    var n = m ? numValue(m[1]) : null;
-    return n && n >= 1 && n <= 24 ? n : null;
-  }
+
   function stripStopClause(text) { // the instruction is a setting, never a label
     return String(text == null ? "" : text)
       .replace(new RegExp("[,;]?\\s*(?:and\\s+|then\\s+)?\\b(?:stop|pause|halt|break)\\s+" +
@@ -606,6 +442,7 @@
   function cleanLastAsk(l, agenda) { // additive; Retry after reload is exact
     if (!l || typeof l.q !== "string" || !l.q.trim()) return null;
     var o = l.opts && typeof l.opts === "object" ? l.opts : {};
+    if (typeof o.chapter === "number" || typeof o.agendaChapter === "number" || o.checkGrade) return null;
     var chapter = typeof o.chapter === "number" && agenda &&
       agenda.items[Math.floor(o.chapter)] ? Math.floor(o.chapter) : undefined;
     return { q: l.q.slice(0, 32000),
@@ -639,116 +476,13 @@
     var i = agendaNextIndex(items);
     return i >= 0 ? i : items.length - 1;
   }
-  function agendaBody(a, idx, phase) { // the exact contract shape
-    if (!a) return null;
-    idx = Math.max(0, Math.min(a.items.length - 1,
-      typeof idx === "number" && isFinite(idx) ? Math.floor(idx)
-        : agendaIndexOf(a.items)));
-    return { topic: a.topic,
-             items: a.items.map(function (it) {
-               return { id: it.id, label: it.label,
-                        status: it.status === "done" ? "done" : "pending" }; }),
-             chapter: { index: idx, id: a.items[idx].id, label: a.items[idx].label },
-             conceptIndex: a.conceptIndex || 0,
-             phase: (a.conceptIndex || 0) === 0 ? "simple" : "deep" };
-  }
-  function isQuizCommand(q) {
-    return /^\s*(?:\/quiz\b|quiz me\b|quiz\b|test me\b|ask me (?:quiz )?questions\b)/i.test(String(q || ""));
-  }
-  function isCritiqueCommand(q) {
-    return /\b(?:critique|criticise|criticize|review my design|find (?:the )?flaws|what(?:'s| is) wrong with (?:this|my) design)\b/i
-      .test(String(q || ""));
-  }
-  function explicitAreas(q) {
-    var text = stripStopClause(String(q || ""));
-    var lines = text.split(/\n+/).map(function (l) {
-      return l.replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/, "").trim();
-    }).filter(function (l) { return l.length >= 2 && l.length <= 70; });
-    var seg = "";
-    var m = /\b(?:cover|covering|include|including|areas?|topics?|chapters?|parts?|aspects?)\b[^:;\n]*[:\-]\s*([\s\S]+)$/i.exec(text);
-    if (m) seg = m[1];
-    else if (text.indexOf(":") >= 0) seg = text.slice(text.indexOf(":") + 1);
-    else if ((text.match(/,/g) || []).length >= 4) seg = text;
-    var raw = seg ? seg.split(/[,;\n]|\s+and\s+/i) : lines;
-    var seen = {}, out = [];
-    raw.forEach(function (part) {
-      var t = String(part || "").replace(/\([^)]*\)/g, " ")
-        .replace(/^\s*(?:and|then|also|cover|include|teach|explain)\s+/i, "")
-        .replace(/\b(?:in simple words|simple first|then deep|step by step|in depth|please)\b.*$/i, "")
-        .replace(/[.?!]+$/, "").replace(/\s+/g, " ").trim();
-      if (t.length < 2 || t.length > 70) return;
-      if (/^(?:teach|explain|complete|full|system design|simple|deep|eli5)\b/i.test(t)) return;
-      if (/\b(?:simple first|then deep|step by step)\b/i.test(t)) return;
-      t = normAgendaLabel(t);
-      if (t.length < 2 || t.length > 70) return;
-      var k = agendaKey(t);
-      if (!k || seen[k]) return; seen[k] = true; out.push(t);
-    });
-    return out.length >= 5 ? out.slice(0, 24) : [];
-  }
-  function parseAgenda(q) { // long topic -> agenda, else null
-    q = String(q || "").trim();
-    if (!q || isQuizCommand(q) || isCritiqueCommand(q)) return null;
-    var stopAfter = parseStopAfter(q); // set before teaching, never a label
-    q = stripStopClause(q).replace(/\s+/g, " ").trim();
-    var areas = explicitAreas(q);
-    var whatsapp = /\bwhats\s?app\b/i.test(q);
-    var complete = /\b(?:complete|full|end[-\s]to[-\s]end|entire|whole)\b/i.test(q);
-    var sysDesign = /\bsystem design\b/i.test(q);
-    var many = /\b(?:many|all|every|each)\s+(?:areas?|topics?|aspects?|parts?)\b|\b(?:areas?|topics?|aspects?)\b/i.test(q);
-    var countM = /(\d+)\s*(?:areas?|topics?|chapters?|parts?)\b/i.exec(q);
-    var count = countM ? Math.min(24, Math.max(0, +countM[1])) : 0;
-    var labels = null;
-    if (whatsapp && (complete || sysDesign || count >= 5 || areas.length >= 5))
-      labels = WHATSAPP_AGENDA.slice(); // WhatsApp always teaches all 16
-    else if (areas.length >= 5) labels = areas;
-    else if ((complete || sysDesign) && (count >= 5 || many || complete)) {
-      labels = GENERIC_AGENDA.slice(0, count >= 5 ? Math.min(count, 16) : 12);
-      while (labels.length < count) labels.push("Deep dive " + (labels.length - 15) + ": failure cases");
-    }
-    if (!labels) return null;
-    var topic;
-    if (whatsapp) topic = "WhatsApp system design" + (/\b2\s?b(?:illion)?\b/i.test(q) ? " (2B users)" : "");
-    else {
-      topic = q.split(/[:\n]|\bcover(?:ing)?\b|\binclude\b/i)[0]
-        .replace(/^\s*(?:please\s+)?(?:teach me|teach|explain|show me|walk me through)\s+/i, "")
-        .replace(/^(?:the|a|an)\s+/i, "").replace(/\b(?:complete|full|entire|whole)\s+/i, "")
-        .replace(/\s+/g, " ").trim().slice(0, 90);
-      if (!topic || topic.length < 3) topic = sysDesign ? "System design" : "Long topic";
-      topic = topic.charAt(0).toUpperCase() + topic.slice(1);
-    }
-    var items = agendaItems(labels);
-    if (items.length < 2) return null;
-    return { topic: stripInstructionClause(stripMarkers(topic)) || "Long topic",
-             items: items,
-             chapter: { index: 0, id: items[0].id, label: items[0].label },
-             phase: "teaching",
-             stopAfter: stopAfter && stopAfter < items.length ? stopAfter : null,
-             stoppedAt: false,
-             awaitingCheck: null, checkChapter: null, checkQ: "" };
-  }
-  function isAnswerLike(q) { // "A: because..." / a bare list = an answer
-    var text = String(q || "").trim();
-    if (/^(?:answer|ans|option)\s*[:.)\-]/i.test(text)) return true;
-    if (/^[a-d]\s*[:.)\-]\s/i.test(text)) return true;
-    var lines = text.split(/\n+/).filter(function (l) { return l.trim(); });
-    var listed = lines.filter(function (l) {
-      return /^\s*(?:[-*\u2022]|\d+\s*[.)])\s+/.test(l); }).length;
-    return listed >= 3 || (lines.length >= 5 && listed >= 2);
-  }
-  function isExplicitLongTopic(q) { // a deliberate new long-topic ask
-    var text = String(q || "");
-    if (isAnswerLike(text)) return false;
-    if (/\bwhats\s?app\b/i.test(text) &&
-        /\b(?:complete|full|entire|whole|system design)\b/i.test(text)) return true;
-    if (/\b(?:complete|full|entire|whole|end[-\s]to[-\s]end)\b/i.test(text) &&
-        /\b(?:system design|design|topic|lesson|course|areas?|chapters?)\b/i.test(text))
-      return true;
-    return /^\s*(?:please\s+)?(?:teach|explain|show me|walk me through|cover)\b/i.test(text) &&
-      (/\bsystem design\b/i.test(text) ||
-       /\b\d+\s*(?:areas?|topics?|chapters?|parts?)\b/i.test(text) ||
-       /\b(?:all|every|each|many)\s+(?:areas?|topics?|aspects?|parts?)\b/i.test(text));
-  }
+
+
+
+
+
+
+
   function cleanQuiz(z) {
     if (!z || !Array.isArray(z.questions)) return null;
     var qs = z.questions.slice(0, 10).map(function (x) {
@@ -763,44 +497,17 @@
     return qs.length ? { intro: typeof z.intro === "string" ? stripMarkers(z.intro).slice(0, 400) : "",
                          questions: qs } : null;
   }
-  function parseQuiz(text) { // structured Q / A-D / Answer: X, else null
-    var t = String(text || "");
-    var head = /(?:^|\n)\s*(?:Q\s*)?(\d+)[.):]\s*|(?:^|\n)\s*Question\s+(\d+)\s*[:.)]\s*/gi;
-    var marks = [], m;
-    while ((m = head.exec(t))) marks.push({ at: m.index, bodyAt: head.lastIndex });
-    if (!marks.length) return null;
-    var questions = [];
-    marks.forEach(function (mk, i) {
-      var block = t.slice(mk.bodyAt, i + 1 < marks.length ? marks[i + 1].at : t.length);
-      var opts = {}, om, optRe = /(?:^|\n)\s*([A-D])[.)]\s*([^\n]+)/g, firstOpt = -1;
-      while ((om = optRe.exec(block))) {
-        if (firstOpt < 0) firstOpt = om.index;
-        opts[om[1]] = om[2].trim();
-      }
-      var ans = /\bAnswer\s*:\s*([A-D])\b/i.exec(block);
-      var expl = /\bExplanation\s*:\s*([^\n]+)/i.exec(block);
-      var qtext = (firstOpt >= 0 ? block.slice(0, firstOpt) : block)
-        .replace(/\bAnswer\s*:[\s\S]*$/i, "").replace(/\s+/g, " ").trim();
-      if (!qtext || !opts.A || !opts.B || !opts.C || !opts.D || !ans) return;
-      questions.push({ q: qtext, options: [opts.A, opts.B, opts.C, opts.D],
-                       answer: "ABCD".indexOf(ans[1].toUpperCase()),
-                       explanation: expl ? expl[1].trim() : "" });
-    });
-    if (!questions.length) return null;
-    return cleanQuiz({ intro: t.slice(0, marks[0].at).trim(), questions: questions });
-  }
-  function stripQuizAnswers(text) { // streaming quiz must not leak answers
-    return String(text || "").replace(/^[ \t]*(?:Answer|Explanation)\s*:.*$/gim, "").trim();
-  }
+
+
   // Host receipts are data about what actually happened, not a teaching policy.
   // Preserve them separately from display prose (which strips DSL markers).
   function cleanBoardFeedback(v) {
-    if (!v || !["applied","failed","partial"].includes(v.status)) return null;
+    if (!v || !["applied","failed","partial","not-requested"].includes(v.status)) return null;
     function strings(values, max) {
       return (Array.isArray(values) ? values : []).filter(function(x){return typeof x==="string";})
         .slice(0,8).map(function(x){return blogRedact(x,max);});
     }
-    return { status:v.status, operation:["draw","tool","provider"].includes(v.operation)?v.operation:"tool",
+    return { status:v.status, operation:["draw","tool","provider","chat"].includes(v.operation)?v.operation:"tool",
       errors:strings(v.errors,400), notes:strings(v.notes,200),
       changes:Number.isSafeInteger(v.changes)&&v.changes>=0?v.changes:null };
   }
@@ -878,17 +585,7 @@
         .filter(function (x) { return typeof x === "string" && /^[A-Za-z][\w-]{0,63}$/.test(x); })
         .slice(0, 40) };
   }
-  function setTurnState(goal, pendingQuestion, chapter) {
-    var ids = [];
-    try { ids = (S.lesson ? S.lesson.all : S.skeletons || [])
-      .map(function (e) { return e.id; })
-      .filter(function (x) { return /^[A-Za-z][\w-]{0,63}$/.test(x); }).slice(0, 40); }
-    catch (e) { ids = []; }
-    S.turnState = cleanTurnState({ goal: goal || (S.agenda ? S.agenda.topic : ""),
-      pendingQuestion: pendingQuestion || "",
-      conceptIndex: S.agenda ? (S.agenda.conceptIndex || 0) : 0,
-      chapter: typeof chapter === "number" ? chapter : null, boardIds: ids });
-  }
+
   // ---- N3 durable teacher session (additive beside agenda/turnState) ----
   // agentcore owns the shared schema/transitions; this host layer mirrors
   // agenda/topic/camera into it and commits the pending Check ONLY after
@@ -1289,7 +986,7 @@
   }
   function snapshotActive() { // persist the SANITISED agenda, never raw dupes
     syncCanonicalFromLive();
-    var remap = {}, agenda = cleanAgenda(S.agenda, remap);
+    var remap = {}, agenda = cleanAgenda(S.archivedAgenda, remap);
     // Mid-replay, the snapshot is the CANONICAL live lesson, not the
     // replay step currently on screen.
     var snap = S.replayMode && S.replaySnapshot ? S.replaySnapshot : null;
@@ -1297,8 +994,8 @@
              msgs: cleanMsgs(S.msgs),
              dsl: snap ? snap.dsl : S.dsl, summary: snap ? snap.summary : S.summary,
              skeletons: snap ? snap.skeletons : S.skeletons, agenda: agenda,
-             boardChapter: remapBoardChapter(snap ? snap.boardChapter : S.boardChapter, agenda, remap),
-             checkFeedback: cleanCheckFeedback(S.checkFeedback, agenda), turnState: cleanTurnState(S.turnState),
+             boardChapter: remapBoardChapter(S.archivedBoardChapter, agenda, remap),
+             checkFeedback: cleanCheckFeedback(S.archivedCheckFeedback, agenda), turnState: cleanTurnState(S.turnState),
              teacherSession: cleanTeacherSession(S.teacherSession),
              lastAsk: cleanLastAsk(S.lastAsk, agenda),
              queued: cleanQueue(S.composerQueued, S.chatId),
@@ -1439,15 +1136,7 @@
       applyChat(cleanChat(boards[0]));
     }
   }
-  function agendaRunFor(a) { // run state derived from persisted agenda gate
-    if (!a || a.phase === "done") return null;
-    var awaiting = a.awaitingCheck != null, stopped = !!a.stoppedAt;
-    var nxt = agendaNextIndex(a.items);
-    return { active: false, paused: true, error: false,
-             pendingNext: awaiting ? a.awaitingCheck + 1
-               : stopped && nxt >= 0 ? nxt : null,
-             waiting: false, awaitingCheck: awaiting, stoppedAt: stopped };
-  }
+
   function paintChats() {
     if (!S || !S.el) return;
     var pane = S.el.querySelector(".bd-pane"), list = S.el.querySelector("#bdChatList");
@@ -1525,20 +1214,20 @@
     var input = S.el.querySelector("#bdIn"); if (input) input.value = c.draft || "";
     S.msgs = (c.msgs || []).slice(); S.visibleMessages = 80; S.dsl = c.dsl || ""; S.summary = c.summary || "";
     var remapC = {};
-    S.agenda = cleanAgenda(c.agenda, remapC); S.ctxInfo = null;
-    S.boardChapter = remapBoardChapter(c.boardChapter, S.agenda, remapC);
-    S.checkFeedback = cleanCheckFeedback(c.checkFeedback, S.agenda); S.turnState = cleanTurnState(c.turnState);
+    S.archivedAgenda = cleanAgenda(c.agenda, remapC); S.agenda = null; S.ctxInfo = null;
+    S.archivedBoardChapter = remapBoardChapter(c.boardChapter, S.archivedAgenda, remapC); S.boardChapter = null;
+    S.archivedCheckFeedback = cleanCheckFeedback(c.checkFeedback, S.archivedAgenda); S.checkFeedback = null; S.turnState = cleanTurnState(c.turnState);
     S.teacherSession = migrateTeacherSession({ teacherSession: c.teacherSession,
       agenda: S.agenda, turnState: S.turnState, chatId: c.id, scene: c.scene });
-    if (S.teacherSession?.phase === "running")
+    if (S.teacherSession)
       S.teacherSession = cleanTeacherSession(Object.assign({}, S.teacherSession, {
-        phase: S.teacherSession.pendingCheck ? "waiting_answer" : "paused" }));
+        phase: "idle", pendingCheck: null }));
     S.turnGen = S.teacherSession ? (S.teacherSession.generation || 0) : S.turnGen;
     S.lastGradeAnswerId = S.teacherSession && S.teacherSession.lastGrade
       ? S.teacherSession.lastGrade.answerId || null : null;
     S.lastAsk = cleanLastAsk(c.lastAsk, S.agenda);
-    S.agendaRun = agendaRunFor(S.agenda);
-    if (S.agenda && S.agenda.phase === "teaching") S.agenda.phase = "paused";
+    S.agendaRun = null;
+
     S.skeletons = c.skeletons || []; S.scene = canonicalScene(c.scene);
     S.lesson = null; S.step = -1; S.playing = false; S.replayMode = false; S.nativeFocusIds = [];
     S.pendingFrames = []; S.renaming = null;
@@ -1700,28 +1389,9 @@
     "UNDO/REDO: undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
     "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
-    "AI CURSOR: your little black arrow cursor (thin purple outline) moves step-by-step and draws each element as it reaches it -- shapes first, arrows last --. " +
+    "AI CURSOR: native board actions are applied and verified in order; the pointer previews each action. The host changes the board only for actual emitted drawing blocks or tool directives. Plain chat text ends the turn and does not change the board. An observation directive requests the next response with actual board tool results. " +
     "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], or [[observe: library 2]] for additional detail. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
-  function resetLesson() { // native Reset canvas / delete-all
-    // Owner rule (2026-12-24): reset/remove board = this chat AND its
-    // drawing are completely deleted, no resurrect on reload. Other
-    // chats keep their own drawing/messages untouched (per-chat only).
-    var oldId = S.chatId;
-    clearTimeout(S.saveT); S.saveT = 0; // pending save must not resurrect
-    stopPlay();
-    if (S.store && oldId) S.store.stage(oldId, null); // durable delete
-    S.chats = (S.chats || []).filter(function (c) { return c.id !== oldId; });
-    try { localStorage.removeItem("studylab:board:v1");
-          localStorage.removeItem("studylab:board:v1:pruned"); } catch (e) {}
-    blog("state", "canvas reset: chat+drawing deleted");
-    // Fresh empty chat under a NEW id; applyChat invalidates in-flight
-    // work, clears msgs/scene/state and remounts an empty board.
-    applyChat({ id: newChatId(), t: "New chat", u: Date.now(), msgs: [],
-      dsl: "", summary: "", skeletons: [], scene: null });
-    saveNow(); // preferences.active = new id; empty chat stages nothing
-    setStatus("Canvas reset. Chat and drawing deleted.");
-  }
   function mountBoard(initialData) {
     if (!window.name) window.name = "studylabBoard"; // browse return targets THIS tab
     var mine = S, gen = ++S.mountGen, seenLive = false;
@@ -3114,22 +2784,18 @@
             : actFail("web-embed", t2.error); }
         return addElements([baseElement("embeddable", { link: arg })],
           "web-embed " + arg.slice(0, 80));
-      case "reset-canvas": case "reset": {
-        if(!explicitReset)return actFail("reset-canvas","Chat deletion is a separate explicit user action; clear-board leaves the chat intact");
-        var beforeId = S.chatId;
-        if (typeof resetLesson !== "function") return actFail("reset-canvas", "reset unavailable");
-        resetLesson();
-        return S.chatId !== beforeId
-          ? actOk("Canvas reset: this chat and its drawing deleted, fresh empty chat (verified)")
-          : actFail("reset-canvas", "chat did not change");
-      }
+      case "reset-canvas": case "reset":
+        if (!explicitReset) return actFail("reset-canvas", "Reset needs an explicit user request");
+        // A reset is a canvas operation, never a storage deletion.
       case "clear-board": case "clear-all": {
+        if (!explicitReset) return actFail("clear-board", "Clear needs an explicit user request");
         if (!api) return actFail("clear-board", "board not mounted");
         S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
         try { api.updateScene({ elements: sceneElements().map(function (e) {
           return Object.assign({}, e, { isDeleted: true }); }),
           appState: { selectedElementIds: {} } }); }
         catch (e) { return actFail("clear-board", String(e && e.message || e)); }
+        _pendingVerify = function () { return sceneElements().length === 0; };
         return sceneElements().length === 0
           ? actOk("Board cleared: all elements removed, chat stays (verified)")
           : actFail("clear-board", "elements still on board");
@@ -3303,7 +2969,7 @@
       "command palette":"command-palette","open charts":"charts","open mermaid":"mermaid"
     };var a=Object.prototype.hasOwnProperty.call(exactActions,s)?exactActions[s]:null;
     var m=s.match(/^export(?: as)? (png|svg|json)$/);
-    if(a||m)return {tools:[],toggles:[],actions:[{name:a||"export",arg:m?m[1]:""}],explicitReset:a==="reset-canvas"};
+    if(a||m)return {tools:[],toggles:[],actions:[{name:a||"export",arg:m?m[1]:""}],explicitReset:a==="reset-canvas"||a==="clear-board"};
     var t=s.replace(/^(?:select|choose|activate|switch to|pick|use)\s+(?:the\s+)?/,"").replace(/\s+tool$/,"");
     if(Object.prototype.hasOwnProperty.call(BOARD_TOOL_TYPES,t)&&(/^(?:select|choose|activate|switch to|pick|use)\s+/.test(s)||s===t+" tool"||s==="laser pointer"))
       return {tools:[t],toggles:[],actions:[]};
@@ -3702,21 +3368,6 @@
       b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on));
     });
   }
-  function setMode(id) {
-    if (id === "quiz") {
-      S.mode = "quiz"; S.deep = false; S.slash = "quiz";
-      var P = packs(); if (P) P.setOverride("board", "quiz-check");
-      paintPanel(); paintPack();
-      setStatus("Quiz pack on: ask \u201cQuiz me on this\u201d \u2014 tap an option, answers stay hidden until you pick.");
-      return;
-    }
-    if (id === "check") { checkBoard(); return; }
-    S.mode = id; S.deep = id === "deep"; S.slash = id === "deep" ? "deep" : "";
-    var P3 = packs(); if (P3 && P3.override("board") === "quiz-check") P3.setOverride("board", null);
-    paintPanel(); paintPack();
-    setStatus(S.deep ? "Deep mode: smaller steps, diagrams one by one."
-                     : "Teach mode: draw and explain, step by step.");
-  }
   function sheetExtrasHTML() { return ""; }
 
   // ---- teacher apps (worker K): Knowledge / Critique / Deep / Agent ----
@@ -3746,18 +3397,6 @@
     if (bad) holdComposerQueue();
     (S.steps || []).forEach(function (x) { if (x.s === "run" || x.s === "todo") x.s = bad ? "err" : "done"; });
   }
-  function setApp(id) {
-    if (!S) return;
-    S.app = S.app === id ? null : id;
-    S.appNote = ""; S.controls = false;
-    if (S.app && innerWidth < 1200) S.chatsOpen = false;
-    if (S.app === "critique") refreshCritSnap();
-    if (S.app === "deep" && !S.deepTopic)
-      S.deepTopic = lastBoardQ().replace(/^\/(quiz|eli5|deep|exam)\b[ \t:,-]?[ \t]*/i, "");
-    paintPanel(); paintChats(); paintApp();
-    var inp = S.el.querySelector(S.app === "knowledge" ? "#bdKq" : S.app === "deep" ? "#bdDeepIn" : null);
-    if (inp && innerWidth >= 700) inp.focus();
-  }
   function boardStateText() { // compact ACTUAL scene summary, synchronous
     try {
       var els = sceneElementsAll();
@@ -3778,229 +3417,22 @@
     // stale lesson skeleton is still in memory.
     return Promise.resolve(boardStateText());
   }
-  function refreshCritSnap() {
-    S.critSnap = null; paintApp();
-    var critGen = captureGen();
-    sceneSummary().then(function (sum) {
-      if (!genCurrent(critGen)) return;
-      S.critSnap = sum;
-      if (S.app === "critique") paintApp();
-    });
-  }
-  function labelledBoxes() { // student's own boxes, for annotation pulses
-    return sceneElements().filter(function (e) {
-      return (e.type === "rectangle" || e.type === "diamond" || e.type === "ellipse") &&
-        !(e.customData && (e.customData.slPulse || e.customData.slSticky));
-    }).slice(0, 3);
-  }
-  function annotateBoard() {
-    var boxes = labelledBoxes();
-    if (!boxes.length) { S.appNote = "Draw a few boxes first, then I can point at them."; paintApp(); return; }
-    // N5: never auto-close the user's chosen panel to show a highlight.
-    pulse(boxes.map(function (e) { return e.id; }), "highlight");
-    fitCamera(boxes.map(function (e) { return e.id; }), {});
-    setStatus("Highlighting the main parts of your diagram.");
-  }
-  var CRIT_FOCUS = [["all", "Everything"], ["correct", "Correctness"], ["missing", "Missing parts"],
-    ["simple", "Simpler"], ["trade", "Trade-offs"]];
-  function critiqueBoard() {
-    var critGen = captureGen();
-    sceneSummary().then(function (sum) {
-      if (!genCurrent(critGen) || S.busy) return;
-      if (!sum && !S.agenda && !S.summary) {
-        S.appNote = "Your board is empty. Draw your design first, then critique it."; paintApp(); return;
-      }
-      var focus = { all: "correctness, missing parts, and simplicity",
-        correct: "correctness: every wrong arrow or label, with a counterexample",
-        missing: "missing boxes, arrows, edge and failure cases",
-        simple: "simplicity: what can merge or go without losing the idea",
-        trade: "trade-offs: what each part gains, costs, and when it breaks" }[S.critFocus || "all"];
-      S.app = null; paintApp();
-      // textOnly + adversarial: critique must never replace the drawing
-      // or merely restate/endorse it (WhatsApp test fault 5).
-      ask(critiquePrompt("Critique my design on this board, focus: " + focus + ".", sum),
-        "design-critique, adversarial. Reply in text only, no [[draw]] block; " +
-        "the site will highlight the parts on the student's own board.",
-        { textOnly: true, annotate: true, critique: true, critiqueReady: true,
-          displayQ: "Critique my design on this board" });
-    });
-  }
-  function searchKnowledgeBoard(q) {
-    q = String(q || "").trim(); S.kq = q;
-    if (!q) { S.appNote = "Type a topic first, then Search."; paintApp(); return; }
-    var K = window.SL && SL.assist && SL.assist.knowledge;
-    if (!K) { S.appNote = "Course search is not loaded here yet."; paintApp(); return; }
-    S.kbusy = true; S.appNote = ""; paintApp();
-    var kGen = captureGen();
-    K.search(q).then(function (rows) {
-      if (!genCurrent(kGen)) return;
-      S.kres = rows; S.kbusy = false;
-      if (!rows.length) S.appNote = "Nothing in the course matches \u201c" + q + "\u201d.";
-      if (S.app === "knowledge") paintApp();
-    }).catch(function () { if (genCurrent(kGen)) { S.kbusy = false; S.appNote = "Course search did not load. Try again."; paintApp(); } });
-  }
-  function askKnowledgeBoard(q, deep) {
-    q = String(q || "").trim();
-    if (!q || S.busy) return;
-    var K = window.SL && SL.assist && SL.assist.knowledge;
-    if (!K || !K.lookup) { S.appNote = "Course lookup is not loaded here yet."; paintApp(); return; }
-    S.app = null; paintApp(); setPanel(true);
-    setStatus("Reading the course\u2026");
-    stepStart(deep ? "Plan: research the course, then teach deep" : "Plan: course passages, then draw with citations");
-    var kGen = captureGen();
-    K.lookup(q).then(function (r) {
-      if (!genCurrent(kGen) || S.busy) return;
-      if (deep) { S.deep = true; S.mode = "deep"; S.slash = "deep"; paintPanel(); }
-      if (!r) { // nothing in the course: teach anyway, web lookup is the model's tool
-        ask(q, "knowledge: nothing matched in the course; use [[web: " + q + "]] if you need facts, then draw it step by step.", { notCheckAnswer: true });
-        return;
-      }
-      ask(q, "knowledge: teach from the course passages sent with this turn and cite them as [P1], [P2] in your words. Draw it step by step on the board.", { notCheckAnswer: true, lesson: r.lesson, citePs: r.ps });
-    }).catch(function () { if (genCurrent(kGen)) setStatus("Course lookup failed \u2014 ask in the chat instead."); });
-  }
-  function appHead(a) {
-    return '<div class="bd-app__head">' + ico(a.icon) + "<b>" + E(a.title.split(":")[0]) + "</b>" +
-      '<button type="button" class="bd-app__back" data-bd-appact="close" aria-label="Back to the chat" title="Back to the chat">' +
-      ico("x") + "</button></div>" +
-      (S.appNote ? '<p class="bd-app__note" role="status">' + E(S.appNote) + "</p>" : "");
-  }
-  function knowledgeHTML(a) {
-    var P = packs(), act = P ? P.active("board", lastBoardQ()) : null, ov = P ? P.override("board") : null;
-    var rows = (S.kres || []).map(function (r, i) {
-      return '<li class="bd-app__row"><span><b>' + E(r.title) + "</b><small>" +
-        E([r.course, r.path].filter(Boolean).join(" \u00b7 ")) + '</small></span>' +
-        '<button type="button" class="bd-chip" data-bd-appact="kopen" data-i="' + i + '">Open</button></li>';
-    }).join("");
-    var packRows = P ? P.forSurface("board").map(function (pk) {
-      var on = ov === pk.id;
-      return '<li class="bd-app__row"><span><b>' + E(pk.label) +
-        (pk.id === "hld" ? ' <small class="bd-app__tag">knowledge</small>' : "") +
-        "</b><small>" + E(pk.sub) + '</small></span>' +
-        '<button type="button" class="bd-chip' + (on ? " is-on" : "") + '" data-bd-appact="apppack" data-id="' + E(pk.id) +
-        '" aria-pressed="' + on + '">' + (on ? "On" : "Use") + "</button></li>";
-    }).join("") : "";
-    return appHead(a) +
-      '<p class="bd-app__sub">Search your course, open a lesson, or ask and I draw it from lesson passages, cited [P1]\u2026</p>' +
-      '<div class="bd-app__form"><label class="sr-only" for="bdKq">Search the course</label>' +
-      '<input id="bdKq" type="search" placeholder="e.g. load balancer" value="' + E(S.kq || "") + '" autocomplete="off">' +
-      '<button type="button" class="bd-chip" data-bd-appact="ksearch"' + (S.kbusy ? " disabled" : "") + ">" +
-      (S.kbusy ? "Searching\u2026" : "Search") + "</button></div>" +
-      (rows ? '<ul class="bd-app__list">' + rows + "</ul>"
-            : '<p class="bd-app__empty">' + (S.kres ? "No lessons found for that search." : "Lessons you find will show here.") + "</p>") +
-      '<button type="button" class="bd-chip bd-app__go" data-bd-appact="kask"' + (S.busy ? " disabled" : "") +
-      ">Ask + draw with citations</button>" +
-      '<p class="bd-app__lbl">Packs for the board' + (act ? " \u00b7 now " + E((P.byId(act.id) || {}).label || act.id) + (ov ? " (manual)" : " (auto)") : "") + "</p>" +
-      (packRows ? '<ul class="bd-app__list">' + packRows + "</ul>" : "") +
-      (ov ? '<button type="button" class="bd-chip" data-bd-appact="apppack" data-id="">Back to Auto pack</button>' : "");
-  }
-  function critiqueHTML(a) {
-    var sum = S.critSnap;
-    return appHead(a) +
-      '<p class="bd-app__sub">I read your actual diagram and review it: strengths, issues, one next fix. Your drawing stays untouched; I highlight the parts I mean.</p>' +
-      '<div class="bd-app__snap"><b>On your board now</b><p>' +
-      E(sum == null ? "Reading the board\u2026" : sum || "Nothing yet. Draw your design first, then critique it.") + "</p></div>" +
-      '<p class="bd-app__lbl">Focus</p><div class="bd-app__chips" role="group" aria-label="Critique focus">' +
-      CRIT_FOCUS.map(function (x) {
-        var on = (S.critFocus || "all") === x[0];
-        return '<button type="button" class="bd-chip' + (on ? " is-on" : "") + '" data-bd-appact="critfocus" data-id="' + x[0] +
-          '" aria-pressed="' + on + '">' + x[1] + "</button>";
-      }).join("") + "</div>" +
-      '<div class="bd-app__acts"><button type="button" class="bd-chip" data-bd-appact="critrefresh">Re-read board</button>' +
-      '<button type="button" class="bd-chip" data-bd-appact="annotate">Highlight parts</button>' +
-      '<button type="button" class="bd-chip bd-app__go" data-bd-appact="critrun"' +
-      (S.busy || !sum ? " disabled" : "") + ">Critique it</button></div>";
-  }
-  function deepHTML(a) {
-    var plan = ["Objectives + the common misconception", "Course research first, cited [P1]\u2026",
-      "Small diagrams one by one, narration each step", "Recap frame, then one Check question"];
-    return appHead(a) +
-      '<p class="bd-app__sub">Deep research mode: plan first, research the course, then draw it in small steps.</p>' +
-      '<div class="bd-app__form"><label class="sr-only" for="bdDeepIn">Topic</label>' +
-      '<input id="bdDeepIn" type="text" placeholder="Topic to go deep on" value="' + E(S.deepTopic || "") + '" autocomplete="off"></div>' +
-      '<ol class="bd-app__plan">' + plan.map(function (t, i) {
-        return "<li><span>" + (i + 1) + "</span>" + E(t) + "</li>";
-      }).join("") + "</ol>" +
-      '<div class="bd-app__acts"><button type="button" class="bd-chip bd-app__go" data-bd-appact="deepresearch"' +
-      (S.busy ? " disabled" : "") + ">Research + teach deep</button>" +
-      '<button type="button" class="bd-chip" data-bd-appact="deeplesson"' + (S.busy ? " disabled" : "") + ">Deep lesson</button>" +
-      '<button type="button" class="bd-chip" data-bd-appact="deepquiz"' + (S.busy ? " disabled" : "") + ">Quiz me after</button></div>";
-  }
-  function agentHTML(a) {
-    var P = packs(), act = P ? P.active("board", lastBoardQ()) : null;
-    var pick = boardPick(), M = memApi(), mem = memoryLines(lastBoardQ());
-    var tools = ["Draw diagram", "Highlight / laser", "Zoom to part", "Board summary",
-      "Course lesson lookup", "Web lookup", "Quiz check"];
-    var steps = (S.steps && S.steps.length ? S.steps
-      : [{ t: "No turn yet \u2014 ask something and the plan shows here.", s: "todo" }]).map(function (x) {
-        return '<li class="is-' + x.s + '"><span aria-hidden="true"></span>' + E(x.t) +
-          "<small>" + (x.s === "run" ? "working" : x.s === "done" ? "done" : x.s === "err" ? "stopped" : "waiting") + "</small></li>";
-      }).join("");
-    return appHead(a) +
-      '<p class="bd-app__sub">AI Assist on the board \u00b7 ' + (S.busy ? "working now" : "idle") +
-      (S.left != null ? " \u00b7 " + S.left + " answers left today" : "") + "</p>" +
-      '<dl class="bd-app__facts">' +
-      "<div><dt>Pack</dt><dd>" + E(act ? ((P.byId(act.id) || {}).label || act.id) + " (" + act.src + ")" : "Auto") + "</dd></div>" +
-      "<div><dt>Mode</dt><dd>" + E(S.mode) + (S.slash ? " \u00b7 /" + E(S.slash) : "") + " \u00b7 " + (S.deep ? "deep" : "quick") + "</dd></div>" +
-      "<div><dt>Model</dt><dd>" + E(pick && pick.model ? pick.model : "Auto") + "</dd></div>" +
-      "<div><dt>Memory</dt><dd>" + (M && M.off() ? "paused" : mem.length + " note" + (mem.length === 1 ? "" : "s") + " for this topic") + "</dd></div></dl>" +
-      '<p class="bd-app__lbl">Tools I can call here</p><div class="bd-app__chips">' +
-      tools.map(function (t) { return '<span class="bd-app__tool">' + E(t) + "</span>"; }).join("") + "</div>" +
-      '<p class="bd-app__lbl">Plan + status</p><ol class="bd-app__steps">' + steps + "</ol>" +
-      (S.busy ? '<button type="button" class="bd-chip" data-bd-appact="appstop">Stop this turn</button>' : "");
-  }
   function paintApp() { /* Retained no-op for legacy saved-board compatibility. */ }
 
   // ---- agenda runtime: outline card + deterministic chapter loop -------
   function agendaDoneCount(a) {
     return a ? a.items.filter(function (it) { return it.status === "done"; }).length : 0;
   }
-  function agendaContextText(idx) {
-    if (!S.agenda) return "";
-    var a = S.agenda;
-    return "Long-topic agenda for " + a.topic + ": " + a.items.map(function (it, i) {
-      return (i + 1) + ". " + it.label + " [" + it.status + "]";
-    }).join("; ") + ". This stays inside that lesson and scale" +
-      (typeof idx === "number" && a.items[idx]
-        ? "; it connects to chapter " + (idx + 1) + " (" + a.items[idx].label + ")" : "") +
-      ". Do not restart the whole topic and do not forget earlier chapters.";
-  }
-  function agendaMatchIndex(q) { // "sharding simpler" -> the sharding chapter
-    if (!S.agenda) return null;
-    var words = String(q || "").toLowerCase().split(/[^a-z0-9]+/)
-      .filter(function (w) { return w.length > 3; });
-    var best = null, bestScore = 0;
-    S.agenda.items.forEach(function (it, i) {
-      var label = it.label.toLowerCase(), score = 0;
-      words.forEach(function (w) {
-        if (label.indexOf(w) >= 0 || label.indexOf(w.replace(/ing$/, "")) >= 0) score++;
-      });
-      if (score > bestScore) { bestScore = score; best = i; }
-    });
-    return bestScore ? best : null;
-  }
+
+
   // ---- auto-retry + auto-continue scheduler (fix-long2 B) -------------
   // Pause = hold auto-continue/playback, resumable. Stop = stop THIS
   // turn (abort ask / cancel retry / stop playback), chapters stay
   // resumable via Resume. Neither is a dead end; only the single bounded
   // retry (max ONE repair/retry, no credit-burning loop) or a
   // non-transient error needs Resume.
-  var RETRY_MAX = 1;
-  function retryDelays() {
-    var t = window.__BD_RETRY_MS; // test hook, like __BD_TIMEOUTS
-    return Array.isArray(t) && t.length ? t : [1500];
-  }
-  function transientFailure(j, kind) {
-    if (kind === "incomplete" || kind === "empty") return true;
-    if (!j) return true;
-    var e = String(j.error || "");
-    if (e === "aborted" || /credits|limit|not-configured/i.test(e)) return false;
-    if (j._status === 401 || j._status === 403 || j._status === 413 ||
-        j._status === 429) return false; // auth/quota/size: retry cannot help
-    if (e === "timeout" || e === "empty" || e === "network") return true;
-    if (j._status === 0 || j._status === 408 || j._status === 425 ||
-        j._status >= 500) return true;
-    return kind === "salvage";
-  }
+
+
   function cancelRetry() {
     if (S && S.retry) { clearTimeout(S.retry.timer); S.retry = null; }
   }
@@ -4008,83 +3440,6 @@
     if (!S) return;
     clearTimeout(S.contTimer); S.contTimer = 0; S.contToken++; S._contFire = null;
   }
-  // Schedule the next chapter exactly once; visibility-aware: a timer
-  // that comes due while hidden fires on return, never stalls for Resume.
-  function scheduleContinue(next, delay) {
-    if (!S || !S.agenda || typeof next !== "number") return;
-    cancelContinue(); // exactly once: any older continue timer dies here
-    var mine = S, token = S.contToken, rechecks = 0;
-    var fire = function () {
-      if (S !== mine || token !== S.contToken || !S.agenda) return;
-      if (document.hidden) { S.contTimer = setTimeout(fire, 600); return; }
-      var run = S.agendaRun;
-      if (S.agenda.awaitingCheck != null || S.agenda.conceptWait != null ||
-          S.agenda.stoppedAt) return; // waiting: no internal continue
-      if (S.teacherSession &&
-          ["waiting_answer", "paused", "stopped"].indexOf(S.teacherSession.phase) >= 0 &&
-          S.teacherSession.pendingCheck) return;
-      if (!run || !run.active || run.paused || run.pendingNext !== next) return;
-      if (S.busy) { // a follow-up slipped in: wait, never lose the chapter
-        if (++rechecks <= 50) S.contTimer = setTimeout(fire, 1200);
-        return;
-      }
-      // A completed chapter is never re-sent: advance to first not-done.
-      var target = S.agenda.items[next] &&
-        S.agenda.items[next].status !== "done" ? next
-        : agendaNextIndex(S.agenda.items);
-      if (target < 0) { chapterSuccess({ chapter: S.agenda.items.length - 1,
-        _chapterDone: false }, false); return; }
-      run.pendingNext = target;
-      askChapter(target);
-    };
-    S._contFire = fire;
-    S.contTimer = setTimeout(fire, delay == null ? 900 : delay);
-  }
-  function scheduleChapterRetry(ctx, j, kind) {
-    if (!S.agenda || !ctx || typeof ctx.chapter !== "number" || S.stopAsk) return false;
-    if (ctx.repaired || ctx._repairUsed) return false; // repair already spent: no second loop
-    if (!S.agenda.items[ctx.chapter] ||
-        S.agenda.items[ctx.chapter].status === "done") return false; // never repeat
-    if (S.agenda.stoppedAt && S.agenda.stopAfter &&
-        ctx.chapter >= S.agenda.stopAfter) return false; // stop gate wins
-    if (S.retry && S.retry.chapter === ctx.chapter) return true; // exactly once
-    if (S.agendaRun && S.agendaRun.paused) return false; // Pause holds retries too
-    var attempt = (ctx.retryAttempt || 0) + 1;
-    if (attempt > RETRY_MAX || !transientFailure(j, kind)) return false;
-    var delays = retryDelays();
-    var delay = delays[Math.min(attempt - 1, delays.length - 1)];
-    var mine = S, chapter = ctx.chapter;
-    cancelContinue();
-    S.busy = true; // turn still live: composer/chat-switch guards hold
-    S.agenda.phase = "teaching";
-    S.agendaRun = { active: true, paused: false, error: false, pendingNext: null,
-                    waiting: true, retryAttempt: attempt };
-    // Silent recovery: the student sees one steady "still working"
-    // line, never a stream of retry toasts/counts. Pause/Stop in the
-    // outline still cancel it; only exhausted retries ask for Resume.
-    ctx.live.busy = true; ctx.live.err = false; ctx.live.retry = false;
-    ctx.live.t = "Still working on chapter " + (chapter + 1) + "\u2026";
-    if (attempt === 1)
-      setStatus("Chapter " + (chapter + 1) + " is taking a little longer \u2014 still working\u2026");
-    var fire = function () {
-      if (S !== mine || !S.retry || S.retry.chapter !== chapter) return;
-      if (document.hidden) { S.retry.timer = setTimeout(fire, 600); return; }
-      S.retry = null; S.busy = false;
-      if (!askChapter(chapter, { retryAttempt: attempt })) {
-        // busy race (another turn slipped in): one short re-check, bounded
-        S.busy = true;
-        S.retry = { chapter: chapter, attempt: attempt, fire: fire,
-                    due: Date.now() + 800,
-                    timer: setTimeout(fire, 800), rechecks: (ctx._rechecks || 0) + 1 };
-        if (S.retry.rechecks > 5) { cancelRetry(); S.busy = false; chapterPause(ctx); }
-      }
-    };
-    S.retry = { chapter: chapter, attempt: attempt, fire: fire,
-                due: Date.now() + delay, timer: setTimeout(fire, delay) };
-    paintMsgs(); paintAgenda(); paintPlayer(); save();
-    return true;
-  }
-  // ---- check-pause + stop-at-N + title sync (fix-long3 B) -------------
   function displayChapterIdx() { // chapter on board/in chat/outline head
     var a = S.agenda; if (!a) return null;
     if (typeof S.boardChapter === "number" && a.items[S.boardChapter])
@@ -4114,306 +3469,13 @@
     while ((hit = re.exec(t))) m = hit;
     return m ? m[1].trim().slice(0, 300) : "";
   }
-  function genericCheckQ(i) { // tied to the chapter, never a stale question
-    var lab = S.agenda && S.agenda.items[i] ? S.agenda.items[i].label : "";
-    return lab ? "Can you explain " + lab + " back in one line?"
-               : "Can you explain the main idea back in your own words?";
-  }
-  function checkQFor(i) { // stored question only if it belongs to chapter i
-    var a = S.agenda;
-    return a && a.checkChapter === i && a.checkQ ? a.checkQ : genericCheckQ(i);
-  }
-  function chapterCheckQ(prose, lessons, i) { // this reply's own Check
-    var q = extractCheck(prose || "");
-    if (!q) (lessons || []).forEach(function (l) {
-      (l.compiled.steps || []).forEach(function (st) {
-        var c = extractCheck(st.narration || ""); if (c) q = c;
-      });
-    });
-    return q || genericCheckQ(i);
-  }
-  function stoppedCopy(a) { // one friendly paused message, everywhere
-    var done = agendaDoneCount(a), n = a.items.length;
-    var next = agendaNextIndex(a.items);
-    return "Paused here after chapter " + a.stopAfter + " \u2014 " + done +
-      " of " + n + " done, nothing lost." +
-      (next >= 0 ? " Chapter " + (next + 1) + " (" + a.items[next].label +
-        ") is next when you tap Resume beyond chapter " + a.stopAfter + "." : "");
-  }
-  function clearCheckGate(a) { a.awaitingCheck = null; a.checkChapter = null; a.checkQ = ""; }
-  function clearConceptGate(a) { a.conceptWait = null; }
-  function gateRun(next) {
-    var a = S.agenda;
-    S.agendaRun = { active: false, paused: true, error: false,
-      pendingNext: next, waiting: false,
-      awaitingCheck: a.awaitingCheck != null, stoppedAt: !!a.stoppedAt,
-      retryAttempt: 0 };
-  }
-  function setCheckWait(on) {
-    S.checkWait = !!on; save();
-    var a = S.agenda;
-    if (a && !on && a.awaitingCheck != null && !a.stoppedAt) {
-      var next = a.awaitingCheck + 1;
-      if (!a.items[next] || a.items[next].status === "done")
-        next = agendaNextIndex(a.items);
-      clearCheckGate(a);
-      if (next < 0) { a.phase = "done"; gateRun(null); paintAgenda(); paintPlayer(); save(); return; }
-      if (S.playing || S.busy) { // finishLesson continues after playback
-        a.phase = "teaching";
-        S.agendaRun = { active: true, paused: false, error: false,
-          pendingNext: next, waiting: true, retryAttempt: 0 };
-        setStatus("Auto-continue on: chapter " + (next + 1) +
-          " follows this one. Switch back any time in the outline.");
-      } else { paintAgenda(); paintPlayer(); askChapter(next); return; }
-    } else if (a && on && a.awaitingCheck == null && !a.stoppedAt &&
-               S.agendaRun && S.agendaRun.active && !S.agendaRun.paused &&
-               S.agendaRun.pendingNext != null && !S.busy &&
-               a.items[S.agendaRun.pendingNext - 1] &&
-               a.items[S.agendaRun.pendingNext - 1].status === "done" &&
-               a.items[S.agendaRun.pendingNext] &&
-               a.items[S.agendaRun.pendingNext].status !== "done") {
-      cancelContinue(); // hold the pending auto-continue at the Check
-      a.awaitingCheck = S.agendaRun.pendingNext - 1;
-      if (a.checkChapter !== a.awaitingCheck) { // never a stale question
-        a.checkChapter = a.awaitingCheck; a.checkQ = "";
-      }
-      a.checkQ = checkQFor(a.awaitingCheck); a.phase = "paused";
-      gateRun(S.agendaRun.pendingNext);
-      setStatus("Paused at the Check. Answer in chat, Continue, or Skip check.");
-    } else {
-      setStatus(on ? "Wait for my answer on: chapters pause at each Check."
-                   : "Auto-continue on: chapters follow without waiting.");
-    }
-    paintAgenda(); paintPlayer();
-  }
-  function continueCheck(skip) {
-    var a = S.agenda; if (!a || S.busy) return;
-    // Explicit Continue/Skip is the ONLY non-correct way past a Check:
-    // record the typed 'skipped' grade, then advance exactly once.
-    var CA = agentCore();
-    if (S.teacherSession && S.teacherSession.pendingCheck && CA && CA.applyCheckGrade) {
-      var appliedSkip = CA.applyCheckGrade(S.teacherSession, null,
-        { explicitSkip: true, continuing: true });
-      if (appliedSkip.session) S.teacherSession = appliedSkip.session;
-    }
-    if (a.conceptWait != null && a.awaitingCheck == null && !a.stoppedAt) {
-      var ch = a.conceptWait;
-      a.conceptIndex = S.teacherSession
-        ? S.teacherSession.conceptIndex : (a.conceptIndex || 0) + 1;
-      clearConceptGate(a); clearCheckGate(a); cancelContinue();
-      syncTeacherSession({ phase: "running", pendingCheck: null,
-        conceptIndex: a.conceptIndex });
-      askChapter(ch);
-      return;
-    }
-    var next = a.awaitingCheck != null ? a.awaitingCheck + 1
-      : agendaNextIndex(a.items);
-    if (!a.items[next] || a.items[next].status === "done")
-      next = agendaNextIndex(a.items);
-    if (next < 0) { clearCheckGate(a); a.phase = "done";
-      a.stoppedAt = false; cancelContinue(); gateRun(null);
-      syncTeacherSession({ phase: "done", pendingCheck: null });
-      paintAgenda(); paintPlayer(); save(); return; }
-    if (a.stoppedAt) { // Continue/Skip never override stop-at-N
-      if (skip) clearCheckGate(a);
-      cancelContinue(); gateRun(next);
-      syncTeacherSession({ phase: "paused",
-        pendingCheck: skip ? null : undefined });
-      paintAgenda(); paintPlayer(); save();
-      setStatus((skip ? "Check skipped. " : "") + stoppedCopy(a));
-      return;
-    }
-    clearCheckGate(a); cancelContinue();
-    syncTeacherSession({ phase: "running", pendingCheck: null });
-    if (skip) setStatus("Check skipped \u2014 chapter " + (next + 1) + " next.");
-    askChapter(next);
-  }
-  function resumeBeyond() { // explicit: the ONLY resume that clears stopAfter
-    var a = S.agenda; if (!a || S.busy) return;
-    var next = agendaNextIndex(a.items);
-    if (next < 0) { a.phase = "done"; a.stoppedAt = false;
-      clearCheckGate(a); cancelContinue();
-      paintAgenda(); paintPlayer(); save(); return; }
-    a.stopAfter = null; a.stoppedAt = false;
-    clearCheckGate(a); cancelContinue();
-    askChapter(next); // checkFeedback for this chapter rides along
-  }
-  function setStopAfter(n) {
-    var a = S.agenda; if (!a) return;
-    a.stopAfter = typeof n === "number" && isFinite(n) && n >= 1 &&
-      n <= a.items.length ? Math.floor(n) : null;
-    var done = agendaDoneCount(a), next = agendaNextIndex(a.items);
-    if (!a.stopAfter) { // explicit Clear
-      if (a.stoppedAt) {
-        a.stoppedAt = false; a.phase = "paused";
-        gateRun(a.awaitingCheck != null ? a.awaitingCheck + 1 : next);
-        setStatus(next >= 0 ? "Stop cleared. Continue chapter " + (next + 1) +
-          " when ready." : "Stop cleared. All chapters are done.");
-      } else setStatus("No stop set: chapters run to the end (Check pauses still apply).");
-    } else if (done >= a.stopAfter && next >= 0) {
-      // Already at/past the stop chapter: halt now, even mid-turn (the
-      // in-flight chapter finishes or pauses; nothing auto-continues).
-      cancelContinue(); a.stoppedAt = true;
-      if (!S.busy) { a.phase = "paused"; gateRun(next); }
-      setStatus(stoppedCopy(a));
-    } else {
-      var wasStopped = a.stoppedAt;
-      a.stoppedAt = false;
-      setStatus(wasStopped
-        ? "Stop moved to chapter " + a.stopAfter + " (" +
-          a.items[a.stopAfter - 1].label + "). Tap Continue chapter " +
-          (next + 1) + " when ready."
-        : "Will pause after chapter " + a.stopAfter + " (" +
-          a.items[a.stopAfter - 1].label + ") \u2014 Resume beyond continues from there.");
-    }
-    paintAgenda(); paintPlayer(); saveNow();
-  }
+
+
+
+
+
+
   function paintAgenda() { /* Retained no-op for legacy saved-board compatibility. */ }
-  function askChapter(i, opts) {
-    opts = opts || {};
-    if (!S.agenda || S.busy || typeof i !== "number" || !isFinite(i)) return false;
-    var a = S.agenda;
-    i = Math.floor(i);
-    if (i < 0) return false;
-    // Exactly-once: a completed (or past-the-end) chapter is never
-    // re-sent; advance to the first not-done chapter, or finish.
-    if (i >= a.items.length || a.items[i].status === "done") {
-      var nxt = agendaNextIndex(a.items);
-      if (nxt < 0) {
-        a.phase = "done"; clearCheckGate(a);
-        a.stoppedAt = false; cancelContinue(); cancelRetry();
-        S.agendaRun = { active: false, paused: false, error: false,
-                        pendingNext: null, waiting: false, retryAttempt: 0 };
-        paintAgenda(); paintPlayer(); save();
-        setStatus("All " + a.items.length + " chapters done. Quiz me or critique it from the outline.");
-        return false;
-      }
-      i = nxt;
-    }
-    if (a.stoppedAt && a.stopAfter && i >= a.stopAfter) {
-      // Only Clear / Resume beyond may pass the stop chapter.
-      cancelContinue(); gateRun(i); paintAgenda(); paintPlayer(); save();
-      setStatus(stoppedCopy(a));
-      return false;
-    }
-    a.items.forEach(function (it, k) {
-      if (k === i) it.status = "current";
-      else if (it.status === "current") it.status = "todo";
-    });
-    a.phase = "teaching";
-    // Teaching a chapter clears any earlier Check gate: a stale check
-    // from a previous chapter must never be shown for this one.
-    // stopAfter (the setting) is never cleared here, only the halt
-    // state lifts while a chapter at/below the boundary is taught.
-    clearCheckGate(a);
-    a.stoppedAt = false;
-    // a.chapter/boardChapter move only when the lesson draws, so the
-    // outline head never disagrees with the board title mid-ask.
-    S.agendaRun = { active: true, paused: false, error: false,
-                    pendingNext: null, waiting: false,
-                    retryAttempt: opts.retryAttempt || 0 };
-    paintAgenda(); save();
-    var label = a.items[i].label;
-    var ci = a.conceptIndex || 0;
-    var estimate = /estimat|scale|capacity/i.test(label)
-      ? " Show only this concept estimation working with [[calc: ...]]; label assumptions."
-      : " If you use numbers, show the quick working behind them.";
-    var fb = opts.checkAnswer
-      ? { q: opts.checkQ || "", a: opts.checkAnswer, ch: opts.checkChapter }
-      : (S.checkFeedback && S.checkFeedback.forChapter === i ? S.checkFeedback : null);
-    if (fb) S.checkFeedback = { q: fb.q, a: fb.a, ch: fb.ch, forChapter: i };
-    return ask("Teach chapter " + (i + 1) + " of " + a.items.length + ": " + label +
-        " -- part of " + a.topic + ", concept " + (ci + 1) + ".",
-      agendaContextText(i) + " ONE CONCEPT TURN: teach only concept " + (ci + 1) +
-      " of this chapter (simple idea first, then mechanism, example, failure, trade-off, recap across turns). " +
-      "One drawing action/step building on the existing board, one explanation, one open Check, then STOP and wait. " +
-      "Do not teach the whole chapter or later chapters." + estimate +
-      (fb ? " The student answered the Check for chapter " + ((fb.ch || 0) + 1) +
-        " (\"" + fb.q + "\") with: \"" + fb.a + "\". Begin with brief feedback, then this one concept. " : "") +
-      " Title the draw exactly \"" + label + "\". End with exactly one open Check about this concept, " +
-      "on its own line starting \"Check:\", then wait for the student.",
-      { chapter: i, agendaChapter: i, agendaPhase: "teaching", conceptIndex: ci,
-        continuation: ci > 0, depth: "deep", retryAttempt: opts.retryAttempt || 0,
-        displayQ: opts.displayQ || null, noUser: !opts.displayQ });
-  }
-  function startAgenda(agenda, originalQ) {
-    cancelRetry(); cancelContinue(); S.userPausedPlay = false;
-    S.boardChapter = null; S.checkFeedback = null;
-    S.agenda = cleanAgenda(agenda) || agenda; agenda = S.agenda;
-    S.teacherSession = null; // new canonical topic/plan replaces the old session
-    syncTeacherSession({ topic: agenda.topic, phase: "running",
-      pendingCheck: null, conceptIndex: 0, chapterIndex: 0 });
-    S.agendaRun = { active: true, paused: false, error: false, pendingNext: null, waiting: false };
-    setPanel(true); paintAgenda(); saveNow();
-    setStatus("Plan ready: " + agenda.items.length + " chapters" +
-      (agenda.stopAfter ? ", pausing after chapter " + agenda.stopAfter +
-        " (" + agenda.items[agenda.stopAfter - 1].label + ")" : "") +
-      ". Starting chapter 1: " + agenda.items[0].label + ".");
-    return askChapter(0, { displayQ: originalQ });
-  }
-  function resumeAgenda() { // manual Resume: fresh retry budget, exact chapter
-    if (S.busy) return;
-    var RA = agentCore();
-    if (S.teacherSession && RA && RA.resumeTeacherSession)
-      S.teacherSession = RA.resumeTeacherSession(S.teacherSession);
-    S.stopAsk = false;
-    if (!S.agenda) {
-      syncTeacherSession({ phase: S.teacherSession && S.teacherSession.pendingCheck
-        ? "waiting_answer" : "idle" });
-      save(); setStatus(S.teacherSession && S.teacherSession.pendingCheck
-        ? "Resumed \u2014 answer the Check when ready." : "Resumed.");
-      return;
-    }
-    var next = agendaNextIndex(S.agenda.items);
-    if (next < 0) { save(); return; }
-    if (S.agenda.stoppedAt) { stopPlay(); resumeBeyond(); return; }
-    if (S.agenda.conceptWait != null) { // waiting resumes as waiting, no replay/advance
-      syncTeacherSession({ phase: "waiting_answer" });
-      paintAgenda(); paintPlayer(); save();
-      setStatus("Resumed \u2014 answer the Check, or say continue for the next concept.");
-      return;
-    }
-    if (S.agenda.awaitingCheck != null) { stopPlay(); continueCheck(false); return; }
-    cancelRetry(); cancelContinue(); stopPlay();
-    askChapter(next, { retryAttempt: 0 });
-  }
-  function pauseAgenda() { // Pause: hold auto-continue/playback, resumable
-    var retrying = !!S.retry;
-    cancelRetry(); cancelContinue();
-    S.pulseTimers.forEach(clearTimeout); S.pulseTimers = [];
-    S._camSeq = (S._camSeq || 0) + 1; // camera holds where it is
-    clearPulses();
-    if (S.playing) stopPlay();
-    var PA = agentCore();
-    if (S.teacherSession && PA && PA.pauseTeacherSession)
-      S.teacherSession = PA.pauseTeacherSession(S.teacherSession);
-    else syncTeacherSession({ phase: "paused" });
-    if (!S.agenda) { save(); setStatus("Paused. Resume when ready."); return; }
-    // An in-flight ask is NOT aborted by Pause: it may finish and draw,
-    // chapterSuccess then sees paused and does not auto-continue. A
-    // pending auto-retry is held: Resume re-teaches with a fresh budget.
-    S.agenda.phase = "paused";
-    S.agendaRun = { active: false, paused: true, error: retrying,
-                    pendingNext: S.agendaRun ? S.agendaRun.pendingNext : null,
-                    waiting: false, retryAttempt: 0 };
-    if (retrying) {
-      S.busy = false;
-      for (var i = S.msgs.length - 1; i >= 0; i--)
-        if (S.msgs[i].busy) { S.msgs[i].busy = false;
-          S.msgs[i].t = "Chapters paused. Tap Resume chapter " +
-            (agendaNextIndex(S.agenda.items) + 1) + " when ready."; break; }
-      paintMsgs();
-    }
-    paintAgenda(); paintPlayer(); save();
-    var pauseNext = agendaNextIndex(S.agenda.items);
-    setStatus(S.agenda.awaitingCheck != null
-      ? "Paused at the Check \u2014 answer in chat, Continue, or Skip check. Nothing is lost."
-      : S.agenda.stoppedAt
-        ? stoppedCopy(S.agenda)
-        : pauseNext < 0 ? "All chapters done."
-        : "Chapters paused \u2014 Resume chapter " +
-          (pauseNext + 1) + " when you are ready. Nothing is lost.");
-  }
   function stopTurn() { // Stop: immediate, cancels loop/retries, no further draw
     var wasBusy = S.busy, retrying = !!S.retry;
     cancelRetry(); cancelContinue(); // Stop cancels a pending retry at once
@@ -4428,11 +3490,6 @@
         Object.assign({}, S.teacherSession, { generation: S.turnGen - 1 }));
     else syncTeacherSession({ phase: "stopped" });
     if (S.teacherSession) S.turnGen = S.teacherSession.generation;
-    if (S.agenda) {
-      S.agenda.phase = S.agenda.phase === "done" ? "done" : "paused";
-      S.agendaRun = { active: false, paused: S.agenda.phase !== "done",
-                      error: false, pendingNext: null, waiting: false, retryAttempt: 0 };
-    }
     if (wasBusy && !retrying) {
       for (var j = S.msgs.length - 1; j >= 0; j--)
         if (S.msgs[j].busy) { S.msgs[j].busy = false;
@@ -4442,8 +3499,7 @@
       S.busy = false;
       for (var i = S.msgs.length - 1; i >= 0; i--)
         if (S.msgs[i].busy) { S.msgs[i].busy = false;
-          S.msgs[i].t = "Stopped this turn. Tap Resume chapter " +
-            (S.agenda ? agendaNextIndex(S.agenda.items) + 1 : "") + " when ready."; break; }
+          S.msgs[i].t = "Stopped this turn."; break; }
       paintMsgs();
     }
     // Any stuck busy status (drawing/checking/still working) clears now,
@@ -4456,215 +3512,11 @@
     });
     if (clearedStuck) paintMsgs();
     paintAgenda(); paintPlayer(); save();
-    setStatus(S.agenda && S.agenda.phase !== "done"
-      ? "Stopped this turn. Chapters are paused \u2014 Resume when ready."
-      : "Stopped this turn.");
+    setStatus("Stopped this turn.");
   }
-  function stopAgenda() { pauseAgenda(); } // legacy name = Pause semantics
-  function chapterPause(ctx) { // retries exhausted/non-transient: manual Resume
-    if (!S.agenda || !ctx || typeof ctx.chapter !== "number") return;
-    cancelRetry(); cancelContinue();
-    var a = S.agenda;
-    // A partial/interrupted chapter is NOT done: it stays current and
-    // Resume re-teaches exactly it. Gates survive the pause.
-    if (a.items[ctx.chapter] && a.items[ctx.chapter].status !== "done")
-      a.items.forEach(function (it, k) {
-        if (it.status !== "done") it.status = k === ctx.chapter ? "current" : "todo";
-      });
-    a.phase = "paused";
-    syncTeacherSession({ phase: "paused" });
-    if (a.awaitingCheck != null || a.stoppedAt) {
-      gateRun(a.awaitingCheck != null ? a.awaitingCheck + 1
-        : agendaNextIndex(a.items));
-      S.agendaRun.error = true;
-    } else {
-      S.agendaRun = { active: false, paused: true, error: true,
-                      pendingNext: agendaNextIndex(a.items),
-                      waiting: false, retryAttempt: 0 };
-    }
-    paintAgenda(); paintPlayer(); save();
-  }
-  function chapterSuccess(ctx, hasLesson) {
-    if (!S.agenda || !ctx || typeof ctx.chapter !== "number") return;
-    if (ctx._chapterDone) return; // exactly once per taught chapter
-    var a = S.agenda, i = Math.floor(ctx.chapter);
-    if (!a.items[i]) return;
-    if (!ctx.chapterComplete) {
-      // One concept taught: pause in concept-wait, chapter NOT done,
-      // no auto-advance. Student answer/continue drives the next concept.
-      ctx._chapterDone = true;
-      a.chapter = { index: i, id: a.items[i].id, label: a.items[i].label };
-      S.boardChapter = i;
-      a.conceptWait = i; a.awaitingCheck = null;
-      a.checkChapter = i;
-      a.checkQ = ctx.checkQ || a.checkQ || genericCheckQ(i);
-      a.phase = "paused";
-      cancelRetry(); cancelContinue();
-      S.agendaRun = { active: false, paused: true, error: false,
-                      pendingNext: i, waiting: false, retryAttempt: 0 };
-      setTurnState(a.topic + " / " + a.items[i].label, a.checkQ, i);
-      paintAgenda(); paintPlayer(); saveNow();
-      setStatus(a.items[i].label +
-        " \u2014 answer the Check, or say continue for the next concept.");
-      return;
-    }
-    ctx._chapterDone = true;
-    a.conceptWait = null; a.conceptIndex = 0;
-    a.items[i].status = "done";
-    var next = agendaNextIndex(a.items); // exact next, gap-safe
-    a.items.forEach(function (it, k) {
-      if (it.status !== "done") it.status = k === next ? "current" : "todo";
-    });
-    // Title sync: board title, chat heading and outline head all name
-    // THIS chapter until the next chapter actually draws.
-    a.chapter = { index: i, id: a.items[i].id, label: a.items[i].label };
-    S.boardChapter = i;
-    if (!S.checkFeedback || S.checkFeedback.forChapter <= i)
-      S.checkFeedback = null; // feedback for this chapter was delivered
-    var paused = S.agendaRun && S.agendaRun.paused;
-    cancelRetry(); cancelContinue();
-    // This chapter's own Check, from this reply -- never the previous
-    // chapter's question scanned out of chat history.
-    var checkQ = ctx.checkQ ||
-      (a.checkChapter === i && a.checkQ ? a.checkQ : genericCheckQ(i));
-    a.checkChapter = i; a.checkQ = checkQ;
-    if (next < 0) {
-      // Final chapter: its Check stays answerable (feedback turn),
-      // it just does not gate a next chapter.
-      a.phase = "done"; a.awaitingCheck = null; a.stoppedAt = false;
-      S.agendaRun = { active: false, paused: false, error: false,
-                      pendingNext: null, waiting: false, retryAttempt: 0 };
-      paintAgenda(); paintPlayer(); saveNow();
-      setStatus("All chapters done. Answer the final Check for feedback, or quiz me from the outline.");
-      return;
-    }
-    var done = agendaDoneCount(a);
-    // Gate order: stop-at-N halt > Check pause (default) > auto-continue.
-    // A user Pause during teaching lands in the same gate, never loses it.
-    // The Check gate only arms when the next chapter is i+1; with an
-    // earlier gap, Resume teaches the gap first (never skip/repeat).
-    if (a.stopAfter && done >= a.stopAfter) {
-      a.stoppedAt = true;
-      a.awaitingCheck = S.checkWait !== false && next === i + 1 ? i : null;
-      a.phase = "paused"; gateRun(next);
-      paintAgenda(); paintPlayer(); saveNow();
-      setStatus(stoppedCopy(a));
-      return;
-    }
-    a.stoppedAt = false;
-    if (S.checkWait !== false && next === i + 1) {
-      a.awaitingCheck = i;
-      a.phase = "paused"; gateRun(next);
-      paintAgenda(); paintPlayer(); saveNow();
-      setStatus(hasLesson
-        ? a.items[i].label + " done \u2014 answer the Check. " +
-          a.items[next].label + " waits for you."
-        : "Paused at the Check \u2014 answer, Continue, or Skip check.");
-      return;
-    }
-    a.awaitingCheck = null; // checkChapter/checkQ stay: re-armable, tied to i
-    a.phase = paused ? "paused" : "teaching";
-    S.agendaRun = { active: !paused, paused: !!paused, error: false,
-                    pendingNext: next, waiting: !!hasLesson, retryAttempt: 0 };
-    paintAgenda(); paintPlayer(); saveNow();
-    if (paused) { setStatus(a.items[i].label + " done. Chapters paused \u2014 Resume when ready."); return; }
-    // Check-wait explicitly off: continue promptly. There is no player
-    // or timer playback in normal teaching to wait for (N5).
-    setStatus(a.items[i].label + " done. Continuing with " +
-      a.items[next].label + "\u2026");
-    scheduleContinue(next, 900);
-  }
-  function captureEcho(j, ctx) { // backend echoes j.agenda / j.context
-    if (!j || typeof j !== "object") return;
-    if (ctx && j.agenda && typeof j.agenda === "object") {
-      if (j.agenda.chapterComplete) ctx.chapterComplete = true;
-      if (j.agenda.concept && typeof j.agenda.concept.total === "number")
-        ctx.conceptTotal = j.agenda.concept.total;
-    }
-    if (j.context && typeof j.context === "object") S.ctxInfo = j.context;
-    var echo = cleanAgenda(j.agenda);
-    if (echo && S.agenda) {
-      // Merge by id/label ONLY (never by position: a shifted or foreign
-      // outline must not mark local chapters done), and only confirm
-      // chapters BEFORE the in-flight one. The echo can never mark the
-      // current/future chapter done, rename chapters, or touch the
-      // local gate (stopAfter/awaitingCheck/chapter are client-owned).
-      var limit = ctx && typeof ctx.chapter === "number"
-        ? Math.floor(ctx.chapter) : agendaNextIndex(S.agenda.items);
-      if (limit < 0) limit = S.agenda.items.length;
-      var matched = 0, confirm = [];
-      echo.items.forEach(function (it) {
-        var local = null, localIdx = -1;
-        S.agenda.items.forEach(function (x, xi) {
-          if (!local && (x.id === it.id || agendaKey(x.label) === agendaKey(it.label))) {
-            local = x; localIdx = xi;
-          }
-        });
-        if (!local) return;
-        matched++;
-        if (it.status === "done" && localIdx < limit) confirm.push(local);
-      });
-      var sameTopic = agendaKey(echo.topic) === agendaKey(S.agenda.topic);
-      if (sameTopic || matched >= Math.min(2, S.agenda.items.length)) {
-        confirm.forEach(function (local) { local.status = "done"; });
-        var nxt = agendaNextIndex(S.agenda.items);
-        S.agenda.items.forEach(function (it, k) {
-          if (it.status !== "done") it.status = k === nxt ? "current" : "todo";
-        });
-        paintAgenda();
-      }
-    } else if (echo && !S.agenda &&
-               ctx && (ctx.agendaBody || typeof ctx.chapter === "number")) {
-      // Only adopt an echo for an agenda WE sent; a stray echo (e.g. on
-      // a Check answer) must never create an outline from nowhere.
-      S.agenda = echo;
-      S.agendaRun = agendaRunFor(echo);
-      paintAgenda();
-    }
-    paintCtx();
-  }
-  function critiquePrompt(userQ, sum) {
-    var a = S.agenda;
-    return "Adversarially critique this design. Do not restate it, do not endorse it, " +
-      "and do not assume it works. " +
-      (a ? "Topic: " + a.topic + ". " + agendaContextText(agendaIndexOf(a.items)) + " " : "") +
-      "The learner asked: " + userQ + " " +
-      "Board summary: " + (sum || S.summary || "nothing drawn yet") + ". " +
-      "Headings exactly: Verdict / What breaks first / Hidden assumptions / Missing pieces / " +
-      "Fix first / Check. In What breaks first, give a concrete failure scenario with numbers " +
-      "(hot shard or hot partition, single point of failure, consistency/ordering, cost, abuse " +
-      "and rate limits -- whichever truly apply) and name the exact box labels. If a part is " +
-      "sound, say why in one line, then keep attacking the rest. End with ONE fix to do first " +
-      "and one Check question. Text only, no [[draw]] block; the student's board stays untouched.";
-  }
-  function pendingQuestionText() {
-    var sess = S.teacherSession;
-    if (sess && sess.pendingCheck && sess.pendingCheck.question)
-      return sess.pendingCheck.question;
-    var a = S.agenda;
-    if (a && a.checkQ && (a.conceptWait != null || a.awaitingCheck != null ||
-        a.stoppedAt)) return a.checkQ;
-    if (S.turnState && S.turnState.pendingQuestion)
-      return S.turnState.pendingQuestion;
-    return "";
-  }
-  function reconcilePendingCheck() {
-    var pending = S.teacherSession && S.teacherSession.pendingCheck;
-    if (!pending || S.nativeTxn || !S.api || S.replayMode || S.appending || S.rebuilding) return;
-    if (verifyLessonOnCanvas([], pending.question, pending.visibleElementId).ok) return;
-    if (S.agenda) { clearCheckGate(S.agenda); clearConceptGate(S.agenda); S.agenda.phase = "paused"; }
-    S.turnState = null;
-    syncTeacherSession({ pendingCheck: null, phase: "paused" });
-    setStatus("The Check was removed or changed. Ask for a new Check to continue assessment.");
-    paintPlayer();
-  }
-  function waitingForAnswer() {
-    if (!S || S.busy || S.replayMode) return false;
-    var sess = S.teacherSession;
-    if (sess && sess.phase === "waiting_answer" && sess.pendingCheck) return true;
-    var a = S.agenda;
-    return !!(a && (a.conceptWait != null || a.awaitingCheck != null) && a.checkQ);
-  }
+  function pendingQuestionText() { return ""; }
+  function reconcilePendingCheck() { /* historical Check text remains on the canvas */ }
+  function waitingForAnswer() { return false; }
   // N5: the player (Step x/y, Next/Previous, Play/Replay, dots, timer)
   // exists ONLY in explicit replay/demo mode. Normal teaching paints
   // the teacher bar instead: agenda gate actions + a compact answer
@@ -4709,8 +3561,7 @@
   function releaseComposerQueue() {
     var q = S && S.composerQueued;
     if (!q || !q.auto) return;
-    if (S.busy || q.chatId !== S.chatId || q.seq !== S.askSeq || waitingForAnswer() ||
-        (S.teacherSession && S.teacherSession.pendingCheck) || (S.agendaRun && S.agendaRun.active)) {
+    if (S.busy || q.chatId !== S.chatId || q.seq !== S.askSeq) {
       holdComposerQueue(); paintComposer(); return;
     }
     S.composerQueued = null; paintComposer();
@@ -4747,69 +3598,9 @@
       chTitle.textContent = dispT;
       chTitle.hidden = !dispT;
     }
-    // Teacher bar: gate actions (labels, no counters) + answer form.
-    var teacher = S.el.querySelector(".bd-teacher");
-    var gate = S.el.querySelector(".bd-checkbar");
-    var gateHTML = "";
-    if (gate) {
-      var ga = S.agenda;
-      if (ga && agendaDoneCount(ga) < ga.items.length &&
-          (ga.stoppedAt || ga.awaitingCheck != null)) {
-        var pend = ga.awaitingCheck != null ? ga.awaitingCheck
-          : (ga.checkChapter != null && ga.checkChapter === ga.stopAfter - 1
-             ? ga.checkChapter : null);
-        var nxtP = agendaNextIndex(ga.items);
-        gateHTML = "<p>" + (ga.stoppedAt
-          ? "<b>Paused here</b> — " +
-            (nxtP >= 0 ? "next is " + E(ga.items[nxtP].label) + ". " : "")
-          : "") +
-          (pend != null ? "<b>Check:</b> " + E(checkQFor(pend)) : "") + "</p>" +
-          '<div class="bd-checkbar__acts">' +
-          (pend != null
-            ? '<button type="button" class="bd-btn" data-bd-agenda="check-answer">' + ico("pen-square") + '<span>Answer</span></button>' +
-              '<button type="button" class="bd-btn" data-bd-agenda="check-skip">' + ico("step-over") + '<span>Skip check</span></button>' : "") +
-          (ga.awaitingCheck != null && !ga.stoppedAt
-            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="check-continue">' + ico("arrow-right") + '<span>Continue</span></button>' : "") +
-          (ga.stoppedAt
-            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="resume-beyond">' + ico("play") + '<span>Resume</span></button>' +
-              '<button type="button" class="bd-btn" data-bd-agenda="stop-clear">' + ico("x") + '<span>Clear stop</span></button>' : "") +
-          "</div>";
-      }
-      gate.innerHTML = gateHTML;
-      gate.hidden = !gateHTML;
-    }
-    var nextBtn = S.el.querySelector('[data-bd="agenda-next"]');
-    var showNext = false;
-    if (nextBtn) {
-      var gateOn = !!(S.agenda && (S.agenda.awaitingCheck != null || S.agenda.stoppedAt));
-      showNext = !!(S.agenda && agendaDoneCount(S.agenda) < S.agenda.items.length &&
-        !S.busy && S.agendaRun && S.agendaRun.paused && !gateOn);
-      nextBtn.hidden = !showNext;
-      if (showNext) {
-        nextBtn.innerHTML = ico("arrow-right") + "<span>" +
-          E((S.agendaRun.error ? "Resume: " : "Continue: ") +
-          S.agenda.items[agendaIndexOf(S.agenda.items)].label) + "</span>";
-        nextBtn.title = "Resume teaching (auto-continue is paused)";
-      }
-    }
-    var answerForm = S.el.querySelector(".bd-answer-form");
-    var showAnswer = waitingForAnswer() && !S.panel;
-    var jump = S.el.querySelector('[data-bd="jump-check"]');
-    if (jump) jump.hidden = !showAnswer || !(S.teacherSession && S.teacherSession.pendingCheck &&
-      S.teacherSession.pendingCheck.visibleElementId);
-    var nativeStop = S.el.querySelector('.bd-teacher-stop');
+    var teacher = S.el.querySelector(".bd-teacher"), nativeStop = S.el.querySelector(".bd-teacher-stop");
     if (nativeStop) nativeStop.hidden = !S.busy || !!S.panel;
-    var question = S.el.querySelector('.bd-active-question');
-    if (question) { question.hidden = !showAnswer; question.textContent = pendingQuestionText(); }
-    if (answerForm) {
-      answerForm.hidden = !showAnswer;
-      var ansIn = answerForm.querySelector("#bdAnswerIn");
-      if (ansIn) ansIn.setAttribute("aria-label",
-        "Your answer" + (pendingQuestionText()
-          ? " to: " + pendingQuestionText() : ""));
-    }
-    if (teacher)
-      teacher.hidden = !!S.panel || !(gateHTML || showNext || showAnswer || S.busy);
+    if (teacher) teacher.hidden = !!S.panel || !S.busy;
     if (!L || !S.replayMode) { paintChats(); return; }
     // Explicit replay only below: step counter/dots/timer live here.
     S.el.querySelector(".bd-step-count").textContent =
@@ -5154,31 +3945,7 @@
     if (S.lesson && S.step >= 0)
       fitCamera(revealedIds(S.step), { fallbackIds: recentNodeIds(S.step),
                                        focusIds: S.lesson.steps[S.step].ids });
-    if (S.agenda && S.agenda.stoppedAt) {
-      setStatus(stoppedCopy(S.agenda));
-      return;
-    }
-    if (S.agenda && S.agenda.awaitingCheck != null) {
-      setStatus("Paused at the Check \u2014 answer in chat, Continue, or Skip check.");
-      return;
-    }
-    var run = S.agendaRun;
-    if (run && run.active && !run.paused && run.pendingNext != null && !S.busy &&
-        S.agenda && S.agenda.items[run.pendingNext]) {
-      var nxtCh = S.agenda.items[run.pendingNext].status !== "done"
-        ? run.pendingNext : agendaNextIndex(S.agenda.items);
-      if (nxtCh < 0) { paintAgenda(); paintPlayer(); return; }
-      run.pendingNext = nxtCh;
-      run.waiting = false;
-      setStatus("Chapter done. Continuing with chapter " + (nxtCh + 1) + ": " +
-        S.agenda.items[nxtCh].label + "\u2026");
-      scheduleContinue(nxtCh, 1400); // visibility-aware, exactly once
-      paintAgenda(); paintPlayer();
-      return;
-    }
-    setStatus(S.agenda && S.agenda.phase !== "done"
-      ? "Your board now. Continue the chapters from the outline, or ask a follow-up."
-      : "Your board now — every Excalidraw tool is live. Ask a follow-up or draw on it.");
+    setStatus("Your board now — every Excalidraw tool is live. Ask a follow-up or draw on it.");
   }
   function unlock(on) {
     S.unlocked = true; // board is always editable, exactly like excalidraw.com
@@ -5215,34 +3982,14 @@
   }
 
   // ---- chat --------------------------------------------------------------
-  function quizHTML(m, mi) {
+  function archivedQuestionHTML(m) {
     var z = cleanQuiz(m.quiz); if (!z) return "";
-    var ans = Array.isArray(m.quizAns) ? m.quizAns : [];
-    var answered = ans.filter(function (v) { return typeof v === "number"; }).length;
-    var score = z.questions.filter(function (x, qi) { return ans[qi] === x.answer; }).length;
-    return '<div class="bd-quiz">' +
-      '<p class="bd-quiz__score" role="status">' +
-        (answered ? "Score " + score + " / " + answered + " answered" +
-          (answered === z.questions.length ? " \u00b7 quiz complete" : "")
-                  : z.questions.length + " questions \u00b7 tap an option") + "</p>" +
-      z.questions.map(function (x, qi) {
-        var picked = typeof ans[qi] === "number" ? ans[qi] : null;
-        return '<div class="bd-quiz__q"><p class="bd-quiz__qt">Q' + (qi + 1) + ". " + E(x.q) + "</p>" +
-          '<div class="bd-quiz__opts" role="group" aria-label="Options for question ' + (qi + 1) + '">' +
-          x.options.map(function (o, oi) {
-            var cls = picked == null ? "" : oi === x.answer ? " is-right"
-              : oi === picked ? " is-wrong" : " is-dim";
-            return '<button type="button" class="bd-quiz__opt' + cls + '" data-bd-quiz="' +
-              mi + ":" + qi + ":" + oi + '"' + (picked != null ? " disabled" : "") +
-              ' aria-pressed="' + (picked === oi) + '"><b>' + "ABCD"[oi] + "</b><span>" +
-              E(o) + "</span></button>";
-          }).join("") + "</div>" +
-          (picked != null
-            ? '<p class="bd-quiz__fb ' + (picked === x.answer ? "is-right" : "is-wrong") + '">' +
-              (picked === x.answer ? "Correct. " : "Not quite -- answer " + "ABCD"[x.answer] + ". ") +
-              E(x.explanation || "") + "</p>"
-            : "") + "</div>";
-      }).join("") + "</div>";
+    return '<div class="bd-quiz">' + z.questions.map(function (x, i) {
+      var answer = Array.isArray(m.quizAns) ? m.quizAns[i] : null;
+      return '<p>' + E(x.q) + '</p>' + x.options.map(function (o, n) {
+        return '<p>' + "ABCD"[n] + '. ' + E(o) + (answer === n ? ' (your answer)' : '') + '</p>';
+      }).join("") + '<p>Answer: ' + "ABCD"[x.answer] + '. ' + E(x.explanation || "") + '</p>';
+    }).join("") + '</div>';
   }
   function paintMsgs() {
     paintCtx(); paintModel(); paintAgenda();
@@ -5285,10 +4032,9 @@
       // text untouched, only markdown/LaTeX markers are not shown raw)
       var clean = m.r === "a" ? stripMarkers(m.t)
         : (window.SLBoardDSL && SLBoardDSL.scrubPlain ? SLBoardDSL.scrubPlain(m.t) : m.t);
-      if (m.quizPending && !m.quiz) clean = stripQuizAnswers(clean);
       var acts = "";
       if (m.busy) acts = '<div class="bd-msg__acts"><button type="button" class="bd-chip bd-chip--stop" data-bd-stop="1" ' +
-        'title="Stop this turn only: cancel the current answer/retry. Chapters stay resumable.">Stop this turn</button></div>';
+        'title="Stop the current answer or board action.">Stop this turn</button></div>';
       // a message that promises Retry always carries the button (defect
       // D: "tap Retry" with no button, incl. after reload from history)
       else if (m.retry || (i === lastA && promisesRetry(clean)))
@@ -5301,7 +4047,9 @@
           .replace(/(^|<br>)(Chapter \d+ \u00b7 [^<]+?)(<br>|$)/g,
             '$1<b class="bd-sec">$2</b>$3') +
         (m.demo ? ' <span class="bd-badge">Demo</span>' : "") +
-        quizHTML(m, i) + acts + "</div></div>";
+        (m.boardFeedback && m.boardFeedback.status === "not-requested"
+          ? '<span class="bd-board-receipt" role="status" title="The model returned chat text without a drawing or tool action">No board action</span>' : "") +
+        archivedQuestionHTML(m) + acts + "</div></div>";
     }).join("") + chip || '<p class="bd-empty">Ask anything. ' +
       'Simple AI chat.</p>';
     box.scrollTop = box.scrollHeight;
@@ -5333,17 +4081,7 @@
     return String(text || "").replace(/\[P(\d+)\]/g, function (m, k) { return +k >= 1 && +k <= n ? m : ""; })
       .replace(/[ \t]{2,}/g, " ").replace(/ +([.,;:])/g, "$1");
   }
-  function ensureCheck(prose, lessons, ctx) { // deep + chapter stop-check
-    var deep = S.deep || (ctx && ctx.slash === "deep") ||
-      (ctx && typeof ctx.chapter === "number");
-    if (!deep) return prose;
-    if (extractCheck(prose || "")) return prose; // this reply's own Check
-    // a Check only inside a caption still belongs to this chapter:
-    // surface it in chat instead of reusing an older chapter's
-    var q = chapterCheckQ("", lessons,
-      ctx && typeof ctx.chapter === "number" ? ctx.chapter : null);
-    return (prose ? prose + "\n" : "") + "Check: " + q;
-  }
+
   function paintSlash() { /* Retained no-op for legacy saved-board compatibility. */ }
   function paintMemory() { /* Retained no-op for legacy saved-board compatibility. */ }
   function paintSlashPop() {
@@ -5718,9 +4456,9 @@
         return r.at.slice(11, 19) + " [" + r.k + "] " + r.t.slice(0, 300);
       }).join("\n") || "Nothing logged yet.") + '</pre>' +
       '<div class="bd-pane__storage-acts">' +
-      '<button type="button" class="bd-chip" data-bd="log-export">Export log file</button>' +
-      '<button type="button" class="bd-chip" data-bd="log-copy">Copy log</button>' +
-      '<button type="button" class="bd-chip" data-bd="log-clear">Clear log</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-export" title="Export log file" aria-label="Export log file">Export log file</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-copy" title="Copy log" aria-label="Copy log">Copy log</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-clear" title="Clear log" aria-label="Clear log">Clear log</button>' +
       '</div><p>' + rows.length + ' entries saved.</p>' +
       '<p data-bd-log-sync role="status">' + E(blogSync.status) + '</p></div>';
     var pre = box.querySelector(".bd-log__pre");
@@ -6342,35 +5080,15 @@
         if (!visualCurrent()) clearNativeVisual(tx);
       }
     }
-  
+
   function failAsk(live, j, prose, ctx, kind) {
-    // Transient chapter failure: auto-retry with backoff first; manual
-    // Resume only after retries are exhausted / non-transient error.
-    if (ctx && scheduleChapterRetry(ctx, j, kind || "error")) return;
     S.busy = false; stepEnd(true);
-    live.busy = false; live.err = true; live.retry = true; live.quizPending = false;
+    live.busy = false; live.err = true; live.retry = true;
     live.t = (stripMarkers(prose || "") ? stripMarkers(prose) + "\n" : "") + errorText(j);
-    if (ctx && typeof ctx.chapter === "number") {
-      // Resume chapter is THE action here; a second Retry button beside
-      // it was Pause/Stop-style confusion all over again.
-      live.retry = false;
-      live.t = live.t.replace(/\s*Tap Retry[^.]*\./g, "").replace(/\s*Retry for[^.]*\./g, "");
-    }
-    if (ctx && typeof ctx.chapter === "number" && S.agenda)
-      live.t += "\nChapters paused at chapter " + (ctx.chapter + 1) + " of " +
-        S.agenda.items.length +
-        ((ctx.retryAttempt || 0) >= RETRY_MAX
-          ? " after one retry" : "") +
-        " -- tap Resume chapter " + (ctx.chapter + 1) + " in the outline to continue.";
-    chapterPause(ctx);
-    setPanel(true); // the error must be seen, not hidden behind the board
-    setStatus(ctx && typeof ctx.chapter === "number"
-      ? "Chapter paused \u2014 tap Resume chapter " + (ctx.chapter + 1) + " in the outline."
-      : "AI Assist could not finish \u2014 tap Retry in the sheet.");
-    paintMsgs(); save(); paintPack(); paintAgenda(); paintPlayer();
+    setPanel(true); setStatus("AI Assist could not finish — tap Retry.");
+    paintMsgs(); save(); paintPack(); paintPlayer();
     var inp = S.el.querySelector("#bdIn");
-    if (inp && !inp.value && S.lastAsk && !(ctx && typeof ctx.chapter === "number"))
-      inp.value = S.lastAsk.displayQ || S.lastAsk.q; // edit + resend, or just Retry
+    if (inp && !inp.value && S.lastAsk) inp.value = S.lastAsk.displayQ || S.lastAsk.q;
   }
   // One POST (entry or repair). Resolves to the agentcore result shape in all
   // cases; partial text rides along on error/timeout/abort for salvage.
@@ -6537,153 +5255,6 @@
   // the final chapter. The answer persists as checkFeedback until the
   // feedback lands, so a failure/reload still opens the next chapter
   // with feedback instead of swallowing the answer.
-  function gradeAnswerId(gateCh, gateQ, answer) {
-    var raw = gateCh + "|" + gateQ + "|" + String(answer || "").trim().toLowerCase();
-    var h = 0;
-    for (var i = 0; i < raw.length; i++) h = ((h << 5) - h + raw.charCodeAt(i)) | 0;
-    return "ans-" + Math.abs(h).toString(36);
-  }
-  function gradeCheckAnswer(gateCh, gateQ, answer) {
-    var a = S.agenda; if (!a || S.busy) return false; // duplicate reply: one grade turn
-    var stopped = !!a.stoppedAt;
-    var next = agendaNextIndex(a.items), final = next < 0;
-    var concept = a.conceptWait === gateCh;
-    var wasAwaiting = a.awaitingCheck === gateCh;
-    var answerId = gradeAnswerId(S.teacherSession && S.teacherSession.pendingCheck ? S.teacherSession.pendingCheck.id : gateCh, gateQ, answer);
-    // Same answer already graded correct/skipped: never advance twice.
-    if (answerId === S.lastGradeAnswerId && S.teacherSession &&
-        S.teacherSession.lastGrade &&
-        ["correct", "skipped"].indexOf(S.teacherSession.lastGrade.outcome) >= 0) {
-      setStatus("Already graded — say continue when you are ready.");
-      return true;
-    }
-    S.checkFeedback = { q: gateQ, a: answer, ch: gateCh,
-                        forChapter: concept ? gateCh : final ? gateCh : gateCh + 1,
-                        stopped: stopped, final: final };
-    clearCheckGate(a); clearConceptGate(a); cancelContinue(); stopPlay();
-    gateRun(concept ? gateCh : final ? null : next);
-    // Session pending Check stays committed while grading; it is replaced
-    // only by a host-verified recheck/next Check, or cleared on a
-    // supported correct/skip outcome in finishCheckGrade.
-    syncTeacherSession({ phase: "running" });
-    pushMsg("u", answer);
-    paintAgenda(); paintPlayer(); saveNow();
-    return ask("Grade the student's Check answer for chapter " + (gateCh + 1) +
-        " (" + a.items[gateCh].label + ") of " + a.topic + ". Check: \"" +
-        gateQ + "\" Student answered: \"" + answer + "\"",
-      "Give accurate feedback and use the existing board as useful. Choose corrections, explanations and next concepts according to the learner's instructions" +
-      (stopped || final ? " of this same chapter only (do not teach past the stop/final chapter)" : "") +
-      ". Ask a follow-up only if helpful and consistent with the learner's requested pacing.",
-      { notCheckAnswer: true, noUser: true, continuation: true,
-        agendaChapter: gateCh, displayQ: answer, depth: "deep",
-        checkGrade: { ch: gateCh, next: final ? null : next, concept: concept,
-                      stopped: stopped, final: final, question: gateQ,
-                      answerId: answerId, checkId: S.teacherSession && S.teacherSession.pendingCheck && S.teacherSession.pendingCheck.id, wasAwaiting: wasAwaiting } });
-  }
-  function finishCheckGrade(ctx, feedback, failed, verified, commitCandidate) {
-    var g = ctx.checkGrade, a = S.agenda;
-    S.busy = false; stepEnd(!!failed);
-    ctx.live.busy = false; ctx.live.quizPending = false;
-    ctx.live.err = false; ctx.live.retry = false;
-    var body = stripMarkers(feedback || "").trim();
-    var GA = agentCore();
-    var gradeInput = ctx.serverGrade;
-    failed = failed || !verified || !verified.ok || !gradeInput ||
-      gradeInput.turnId !== ctx.qid || gradeInput.generation !== S.turnGen ||
-      gradeInput.answerId !== g.answerId || gradeInput.checkId !== g.checkId;
-    var applied = null;
-    if (S.teacherSession && GA && GA.applyCheckGrade)
-      applied = GA.applyCheckGrade(S.teacherSession, gradeInput,
-        { failed: !!failed || !body, answerId: g.answerId, checkId: g.checkId, continuing: true });
-    var outcome = applied && applied.grade ? applied.grade.outcome : null;
-    var uncertain = !failed && !!body && outcome === "uncertain" && applied?.ok;
-    var gradeFailed = !!failed || !body || !outcome || !applied || !applied.ok;
-    if (gradeFailed) {
-      // Explicit grade failure: retryable, pending Check + answer intact,
-      // concept index untouched, gate restored exactly as it was.
-      body = uncertain ? body + "\n\nMastery is unverified. You can clarify your answer or skip the Check." :
-        "Your answer is saved. Tap Retry to try grading again.";
-      ctx.live.retry = !uncertain;
-      if (applied && applied.session) S.teacherSession = applied.session;
-      if (a) {
-        if (g.concept) { a.conceptWait = g.ch; a.checkChapter = g.ch; a.checkQ = g.question; }
-        else if (g.wasAwaiting && !g.final) {
-          a.awaitingCheck = g.ch; a.checkChapter = g.ch; a.checkQ = g.question;
-        } else { a.checkChapter = g.ch; a.checkQ = g.question; }
-        a.phase = g.final ? "done" : "paused";
-        gateRun(g.concept ? g.ch : g.final ? null : g.next);
-      }
-      syncTeacherSession({ phase: "waiting_answer" });
-      ctx.live.t = "Check feedback: " + body;
-      setPanel(true); paintMsgs(); paintAgenda(); paintPlayer(); if (!S.nativeTxn && !S.committingTeacher) saveNow();
-      setStatus(uncertain ? "Mastery unverified. The Check remains open." : "Grading did not finish. Your answer is saved.");
-      return true;
-    }
-    if (uncertain) body += "\n\nMastery is unverified; no mastery progress was awarded.";
-    S.checkFeedback = null;
-    S.lastGradeAnswerId = g.answerId || null;
-    if (applied && applied.session) S.teacherSession = applied.session;
-    ctx.live.t = "Check feedback: " + body;
-    var advance = !!(applied && applied.advance);
-    var recheckQ = ctx.checkQ || extractCheck(body) || "";
-    if (ctx.adaptiveTerminal && !commitCandidate && ctx.adaptiveTerminal !== "wait") {
-      // Feedback finished without a new check. Keep the actual grade and
-      // mastery result, but never manufacture or re-arm a question.
-      if (a) { clearCheckGate(a); clearConceptGate(a); a.checkQ = ""; a.phase = "paused"; }
-      syncTeacherSession({ phase: "idle", pendingCheck: null });
-      setTurnState(S.teacherSession && S.teacherSession.topic || "", "", null);
-    } else if (!a && commitCandidate) {
-      commitCandidate({ attempts: advance ? 0 : S.teacherSession.pendingCheck.attempts });
-    } else if (a && g.concept && !g.final && !g.stopped) {
-      // Wrong/partly/uncertain: SAME concept, targeted correction already
-      // drawn, new visible recheck; conceptIndex does not move.
-      a.conceptIndex = S.teacherSession
-        ? S.teacherSession.conceptIndex : (a.conceptIndex || 0);
-      a.conceptWait = g.ch; a.checkChapter = g.ch;
-      a.checkQ = advance ? (recheckQ || genericCheckQ(g.ch))
-        : (verified && recheckQ ? recheckQ : g.question);
-      a.phase = "paused"; gateRun(g.ch);
-      if (commitCandidate)
-        commitCandidate({ attempts: advance ? 0
-          : (S.teacherSession && S.teacherSession.pendingCheck
-              ? S.teacherSession.pendingCheck.attempts : 1) });
-      else if (!advance)
-        syncTeacherSession({ phase: "waiting_answer" });
-      else syncTeacherSession({ phase: "waiting_answer", pendingCheck: null });
-      setTurnState(a.topic + " / " + a.items[g.ch].label, a.checkQ, g.ch);
-    } else if (a) {
-      if (!advance && !g.final && !g.stopped && g.wasAwaiting) {
-        // Chapter Check not passed: stay on this chapter's Check.
-        a.awaitingCheck = g.ch; a.checkChapter = g.ch;
-        a.checkQ = verified && recheckQ ? recheckQ : g.question;
-        a.phase = "paused"; gateRun(g.next);
-        if (commitCandidate)
-          commitCandidate({ attempts: S.teacherSession &&
-            S.teacherSession.pendingCheck
-            ? S.teacherSession.pendingCheck.attempts : 1 });
-        else syncTeacherSession({ phase: "waiting_answer" });
-      } else {
-        a.phase = g.final ? "done" : "paused";
-        a.checkChapter = g.ch;
-        a.checkQ = advance ? (recheckQ || a.checkQ || g.question) : g.question;
-        gateRun(g.final ? null : g.next);
-        if (g.final) a.conceptWait = null;
-        if (commitCandidate && advance) commitCandidate({ attempts: 0 });
-        else syncTeacherSession({ phase: g.final && advance ? "done"
-          : advance ? "idle" : "waiting_answer",
-          pendingCheck: advance && !commitCandidate ? null : undefined });
-      }
-    }
-    // N5: preserve the user's chosen panel state on success; the
-    // answer bar returns if the panel is closed.
-    paintMsgs(); paintAgenda(); paintPlayer(); if (!S.nativeTxn && !S.committingTeacher) saveNow();
-    setStatus(ctx.adaptiveTerminal && !commitCandidate && ctx.adaptiveTerminal !== "wait"
-      ? "Feedback complete." : g.stopped ? stoppedCopy(a)
-      : g.final ? "All chapters done — feedback above."
-      : advance ? "Feedback above — answer the Check, or say continue when ready."
-      : "Not quite yet — same concept, smaller step. Answer the Check again, or say skip.");
-    return true; // commitCandidate handled (or deliberately not needed)
-  }
   async function applyCompiledFlow(nb,compiled,applyOpts,ctx) {
     if(!nb)return {ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
     var plan=nb.planCompiled(compiled,applyOpts);
@@ -6747,8 +5318,16 @@
     // A model may inspect either before or after actions. No compulsory
     // observation round, only user-model requested tool feedback.
     function continueObservation(resultText) {
-      if(!look||!ctx.entryBody||(ctx.observationRounds||0)>=6||Date.now()-(ctx.turnStartedAt||Date.now())>180000)return false;
-      if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return false;
+      if(!look||!ctx.entryBody)return false;
+      if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return false;
+      if((ctx.observationRounds||0)>=32||Date.now()-(ctx.turnStartedAt||Date.now())>30*60*1000) {
+        S.busy = false; ctx.live.busy = false; ctx.live.quizPending = false; stepEnd(false);
+        var prior = resultText || "";
+        ctx.live.t = (prior ? prior + "\n" : "") + "Board inspection paused at the long-run limit. Continue when ready.";
+        setStatus("Board inspection paused; completed work is saved.");
+        blogDetail("board-observation-limit",{turn:ctx.qid,rounds:ctx.observationRounds||0});
+        paintMsgs(); save(); releaseComposerQueue(); return true;
+      }
       var scope=look[1].trim(), question=String(ctx.q||ctx.displayQ||ctx.entryBody.question);
       var next=Object.assign({},ctx.entryBody,{boardObservationScope:scope,boardState:"",
         question:question+"\n[Requested native board observation: "+scope+". "+
@@ -6788,6 +5367,8 @@
       return;
     }
     if (ctx.boardMode && got.lessons.length) { // Board On: draw directly, no lesson/check/player
+      // Provider prose remains provisional until native actions settle.
+      ctx.live.t = "Drawing on the board…"; paintMsgs();
       // AI erase/clear-all is NOT a user reset: never delete the chat.
       S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
       S._lastAwarenessFit=null;
@@ -6890,26 +5471,20 @@
     S.busy = false; stepEnd(false);
     ctx.live.busy = false; ctx.live.quizPending = false;
     ctx.live.t = prose || stripMarkers(text);
-    setStatus("Answered.");
+    if(ctx.boardMode){
+      setBoardFeedback(ctx.live,"not-requested","chat",[],["Model returned chat text without a board action."],0);
+      blogDetail("board-output",{surface:"board",turn:ctx.qid,added:0,updated:0,removed:0,status:"not-requested"});
+      setStatus("Answered in chat · no board action.");
+    }else setStatus("Answered.");
     setPanel(true); paintMsgs(); save(); releaseComposerQueue();
   }
-  
-  function attachGrade(body, grade, answer) {
-    if (!grade || !body.teacherSession) return;
-    body.checkGrade = { checkId: grade.checkId, answerId: grade.answerId,
-      answer: answer, turnId: body.turnId, generation: body.teacherSession.generation };
-  }
-  
-  
+
   function ask(q, instruction, opts) {
     opts = opts || {};
     if (!boardOwnerCurrent() || !String(q || "").trim()) return false;
     if (String(q).length > 10000) { setStatus("Keep your question and attachments under 10,000 characters."); return false; }
     q = String(q).trim();
-    blog(opts.noUser ? "ask-internal" : "ask", q +
-      (opts.checkGrade ? " [checkGrade]" : "") +
-      (opts.fromAnswer ? " [fromAnswerBar]" : "") +
-      (typeof opts.chapter === "number" ? " [chapter " + (opts.chapter + 1) + "]" : ""));
+    blog(opts.noUser ? "ask-internal" : "ask", q);
     // SIMPLE CHAT (2026-12-24): no lesson/memory/mode/check/quiz/deep,
     // no backend guard purpose. Plain model chat only; log stays.
     instruction = ""; opts = { noUser: !!opts.noUser, simpleChat: true, textOnly: true, notCheckAnswer: true, boardMode: S.boardAI !== false };
@@ -6946,22 +5521,14 @@
         return true;
       }
     }
-    var shownQ=q, slash="", depth="quick", agendaIdx=null, attachAgenda=false;
+    var shownQ=q;
     // The model receives the user's wording; no quiz/outline/critique/greeting
     // policy intercepts or rewrites it.
     var mine = S; // a reply landing after teardown/re-entry must not paint the new page
     var P0 = packs(); if (P0) P0.clearServer("board");
     S.packpop = false;
     S.busy = true; S.stopAsk = false;
-    S.lastAsk = { q: q, displayQ: shownQ, instruction: instruction || "",
-      opts: { chapter: typeof opts.chapter === "number" ? opts.chapter : undefined,
-              quiz: !!opts.quiz, critique: !!opts.critique,
-              critiqueReady: !!opts.critiqueReady, textOnly: !!opts.textOnly,
-              annotate: !!opts.annotate, displayQ: shownQ, noUser: true,
-              agendaChapter: agendaIdx, depth: depth, citePs: opts.citePs || null,
-              checkGrade: opts.checkGrade || undefined,
-              retryAttempt: opts.retryAttempt || 0,
-              lesson: opts.lesson || null, turnStartedAt: S.turnStartedAt || Date.now() } };
+    S.lastAsk = { q: q, displayQ: shownQ, instruction: "", opts: { noUser: true } };
     var seq = ++S.askSeq;
     var qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
     S.turnGen = (S.turnGen || 0) + 1; // new turn owns the board; old callbacks stale
@@ -6972,12 +5539,9 @@
     // status pill + answer bar carry the turn. Never auto-open/close.
     S.turnStartedAt = Date.now();
     paintPlayer();
-    var live = { r: "a", t: opts.quiz ? "Writing your quiz\u2026"
-      : opts.checkGrade ? "Checking your answer\u2026" : "Thinking\u2026", busy: true,
-      quizPending: !!opts.quiz, turnId: qid };
+    var live = { r: "a", t: "Thinking…", busy: true, turnId: qid };
     S.msgs.push(live); paintMsgs(); paintPack();
-    setStatus(opts.checkGrade ? "Checking your answer\u2026"
-                              : "AI Assist is thinking\u2026");
+    setStatus("AI Assist is thinking…");
     var pick = boardPick();
     S.pickModel = pick && pick.model ? pick.model : "";
     var obsA = boardObservation();
@@ -6986,11 +5550,6 @@
     history = history.slice(-12).map(function (m) { return { role: m.r === "u" ? "user" : "assistant",
         text: (m.r === "u" ? String(m.t) : stripMarkers(m.t)).slice(0, 2000),
         boardFeedback:priorBoardFeedback(m) }; });
-    // Retry responses can follow the answer in saved history. The learner
-    // attempt must still be the last user turn, including after a reload.
-    if (opts.checkGrade) {
-      while (history.length && history[history.length - 1].role !== "user") history.pop();
-    }
     var body = { mode: "assist", surface: "board", route: "#/board", stream: true,
       qid: qid, pick: pick, textOnly: true, simpleChat: true, boardMode: !!opts.boardMode, smallChat: false, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
       question: q,
@@ -7003,20 +5562,9 @@
       boardRevision: obsA ? obsA.revision : undefined,
       page: { kind: "board", title: (S.lesson && S.lesson.title) || "Excalidraw Assist board",
               route: "#/board", text: boardStateText() || S.summary || "" } };
-    attachGrade(body, opts.checkGrade, shownQ);
     body.teacherLoop = false;
     var pkOv = P0 ? P0.override("board") : null;
     if (pkOv) body.pack = pkOv; // manual override only; Auto sends no pack field
-    if (slash) body.slash = slash;
-    if (opts.lesson) body.lesson = opts.lesson; // Knowledge app: RAG passages, cited [P1]..
-    var sentAgenda = null;
-    if (S.agenda && (typeof opts.chapter === "number" || attachAgenda || opts.quiz || opts.critique)) {
-      sentAgenda = agendaBody(S.agenda, agendaIdx,
-        opts.agendaPhase || (typeof opts.chapter === "number" ? "teaching" : "followup"));
-      if (opts.checkGrade) sentAgenda.phase = "followup"; // not a chapter teach
-      body.agenda = sentAgenda;
-    }
-    paintAgenda();
     if (!S.steps.length || S.steps.every(function (x) { return x.s === "done" || x.s === "err"; }))
       stepStart("Processing request");
     paintSlash();
@@ -7025,14 +5573,8 @@
     sendAsk(body, live, seq, mine).then(function (j) {
       finishAsk(j, { seq: seq, mine: mine, chatGen: askChatGen, chatId: askChatId,
         qid: qid, q: q, displayQ: shownQ, live: live, entryBody: body,
-        history: history, repaired: false, slash: slash, depth: depth,
-        textOnly: true, simpleChat: true, boardMode: !!opts.boardMode, smallChat: false, annotate: !!opts.annotate, citePs: opts.citePs || null,
-        chapter: typeof opts.chapter === "number" ? opts.chapter : undefined,
-        retryAttempt: opts.retryAttempt || 0,
-        quiz: !!opts.quiz, critique: !!opts.critique, agendaBody: sentAgenda,
-        continuation: !!(opts.continuation || opts.checkGrade ||
-          /^(ok|okay|continue|next|yes|got it|and then)\b/i.test(q)),
-        checkGrade: opts.checkGrade || null,
+        history: history, repaired: false, textOnly: true, simpleChat: true,
+        boardMode: !!opts.boardMode, smallChat: false,
         turnStartedAt: S.turnStartedAt });
     });
     return true;
@@ -7270,25 +5812,25 @@
                  elInner.querySelector("#bdIn").value = saved.draft || "";
                  S.chats = saved.chats || [];
                  var remapS = {};
-                 S.agenda = cleanAgenda(saved.agenda, remapS);
+                 S.archivedAgenda = cleanAgenda(saved.agenda, remapS); S.agenda = null;
                  S.checkWait = saved.checkWait !== false;
                  S.playerMin = !!saved.playerMin;
                  S.outlineOpen = saved.outlineOpen !== false;
                  S.sheetMini = !!saved.sheetMini;
-                 S.boardChapter = remapBoardChapter(saved.boardChapter, S.agenda, remapS);
-                 S.checkFeedback = cleanCheckFeedback(saved.checkFeedback, S.agenda); S.turnState = cleanTurnState(saved.turnState);
+                 S.archivedBoardChapter = remapBoardChapter(saved.boardChapter, S.archivedAgenda, remapS); S.boardChapter = null;
+                 S.archivedCheckFeedback = cleanCheckFeedback(saved.checkFeedback, S.archivedAgenda); S.checkFeedback = null; S.turnState = cleanTurnState(saved.turnState);
                  S.teacherSession = migrateTeacherSession({ teacherSession: saved.teacherSession,
                    agenda: S.agenda, turnState: S.turnState,
                    chatId: saved.activeChat, scene: saved.scene });
-                 if (S.teacherSession?.phase === "running")
+                 if (S.teacherSession)
                    S.teacherSession = cleanTeacherSession(Object.assign({}, S.teacherSession, {
-                     phase: S.teacherSession.pendingCheck ? "waiting_answer" : "paused" }));
+                     phase: "idle", pendingCheck: null }));
                  S.turnGen = S.teacherSession ? (S.teacherSession.generation || 0) : 0;
                  S.lastGradeAnswerId = S.teacherSession && S.teacherSession.lastGrade
                    ? S.teacherSession.lastGrade.answerId || null : null;
                  S.lastAsk = cleanLastAsk(saved.lastAsk, S.agenda);
-                 S.agendaRun = agendaRunFor(S.agenda);
-                 if (S.agenda && S.agenda.phase === "teaching") S.agenda.phase = "paused";
+                 S.agendaRun = null;
+
                  syncRestoredTitle(); enrichChatFromLesson();
                  S.chatId = typeof saved.activeChat === "string" && saved.activeChat ? saved.activeChat : newChatId();
                  var cm = saved.chatMeta && typeof saved.chatMeta === "object" ? saved.chatMeta : {};
@@ -7371,8 +5913,6 @@
         if (S.controls) { e.preventDefault(); S.controls = false; paintPanel(); var teach = elInner.querySelector(".bd-composer-mode"); if(teach)teach.focus(); return; }
         if (S.modelpop) { S.modelpop = false; paintModel(); var mb=elInner.querySelector(".bd-modelbtn"); if(mb)mb.focus(); return; }
       }
-      if (e.key === "Enter" && e.target && e.target.id === "bdKq") { e.preventDefault(); searchKnowledgeBoard(e.target.value); return; }
-      if (e.key === "Enter" && e.target && e.target.id === "bdDeepIn") { e.preventDefault(); askKnowledgeBoard(e.target.value, true); return; }
       if (e.key === "Escape" && S && S.packpop) { e.stopPropagation(); S.packpop = false; paintPack(); var pbtn = elInner.querySelector("#bdPackBtn"); if (pbtn) pbtn.focus(); return; }
       if (e.key === "Escape" && S && S.panel && S.controls && innerWidth < 1200) { e.stopPropagation(); S.controls = false; paintPanel(); return; }
       if (e.key === "Escape" && S && S.panel && S.chatsOpen && innerWidth < 1200) { e.stopPropagation(); setPane(false, "toggle"); return; }
@@ -7450,9 +5990,6 @@
         if (window.SL && SL.assist && SL.assist.setEffort) SL.assist.setEffort(e.target.value);
         paintModel(); return;
       }
-      if (e.target && e.target.id === "bdStopAfter") {
-        setStopAfter(e.target.value ? +e.target.value : null); return;
-      }
       if (S && e.target?.id === "bdImport" && e.target.files?.[0]) {
         importChats(e.target.files[0]); e.target.value = ""; return;
       }
@@ -7498,44 +6035,6 @@
       if (e.target.closest("[data-bd-memclear]")) { if (confirm("Forget everything I remember?")) { var M2 = memApi(); if (M2) M2.clear(); paintMemory(); } return; }
       var memDecide = e.target.closest("[data-bd-memdecide]");
       if (memDecide) { var M3 = memApi(); if (M3 && M3.decide) M3.decide(memDecide.getAttribute("data-bd-memdecide")); paintMsgs(); paintMemory(); return; }
-      var quizBtn = e.target.closest("[data-bd-quiz]");
-      if (quizBtn && !quizBtn.disabled) {
-        var qp = quizBtn.getAttribute("data-bd-quiz").split(":").map(Number);
-        var qm = S.msgs[qp[0]];
-        if (qm && qm.quiz) {
-          if (!Array.isArray(qm.quizAns)) qm.quizAns = qm.quiz.questions.map(function () { return null; });
-          if (typeof qm.quizAns[qp[1]] !== "number") {
-            qm.quizAns[qp[1]] = qp[2]; paintMsgs(); save();
-          }
-        }
-        return;
-      }
-      var agendaBtn = e.target.closest("[data-bd-agenda]");
-      if (agendaBtn && !agendaBtn.disabled) {
-        var aa2 = agendaBtn.getAttribute("data-bd-agenda");
-        if (aa2 === "pause") pauseAgenda();
-        else if (aa2 === "stop") stopTurn();
-        else if (aa2 === "resume") resumeAgenda();
-        else if (aa2 === "check-continue") { stopPlay(); continueCheck(false); }
-        else if (aa2 === "check-skip") { stopPlay(); continueCheck(true); }
-        else if (aa2 === "check-answer") {
-          // Compact answer bar first; never force the panel open (N5).
-          paintPlayer();
-          var inpA = elInner.querySelector(S.panel ? "#bdIn" : "#bdAnswerIn");
-          if (inpA) { inpA.placeholder = "Answer the Check\u2026"; inpA.focus(); }
-          setStatus("Answer the Check \u2014 you get feedback right away.");
-        }
-        else if (aa2 === "resume-beyond") { stopPlay(); resumeBeyond(); }
-        else if (aa2 === "stop-clear") setStopAfter(null);
-        else if (aa2 === "wait-on") setCheckWait(true);
-        else if (aa2 === "wait-off") setCheckWait(false);
-        else if (aa2 === "outline-toggle") {
-          S.outlineOpen = S.outlineOpen === false; paintAgenda(); save();
-        }
-        else if (aa2 === "quiz") ask("Quiz me on " + (S.agenda ? S.agenda.topic : "this"));
-        else if (aa2 === "critique") ask("Critique this design");
-        return;
-      }
       var retryBtn = e.target.closest("[data-bd-retry]");
       if (retryBtn) {
         if (!S.busy) {
@@ -7546,8 +6045,6 @@
           if (S.lastAsk && S.lastAsk.q)
             ask(S.lastAsk.q, S.lastAsk.instruction,
               Object.assign({ noUser: true }, S.lastAsk.opts || {}));
-          else if (S.agenda && agendaNextIndex(S.agenda.items) >= 0)
-            resumeAgenda();
           else if (lastBoardQ())
             ask(lastBoardQ(), "", { noUser: true, notCheckAnswer: true });
           else setStatus("Ask the question again and I will retry it.");
@@ -7562,8 +6059,6 @@
       if (dot) { S.userPausedPlay = true; stopPlay(); showStep(+dot.getAttribute("data-bd-step")); return; }
       var sig = e.target.closest("[data-bd-signal]");
       if (sig) { signal(sig.getAttribute("data-bd-signal")); return; }
-      var mode = e.target.closest("[data-bd-mode]");
-      if (mode) { setMode(mode.getAttribute("data-bd-mode")); return; }
       var pk = e.target.closest("[data-bd-pack]");
       if (pk) { var P1 = packs(); if (P1) P1.setOverride("board", pk.getAttribute("data-bd-pack") || null); S.packpop = false; paintPack(); paintPanel(); var pbtn = elInner.querySelector("#bdPackBtn"); if (pbtn) pbtn.focus(); return; }
       var pace = e.target.closest("[data-bd-pace]");
@@ -7608,34 +6103,6 @@
       if (mo) { if (window.SL && SL.assist && SL.assist.setModel) SL.assist.setModel(mo.getAttribute("data-bd-model")); S.modelpop = false; paintModel(); return; }
       var mp = e.target.closest("[data-bd-provider]");
       if (mp && !mp.disabled) { if (window.SL && SL.assist && SL.assist.setProvider) SL.assist.setProvider(mp.getAttribute("data-bd-provider")); S.modelpop = false; paintModel(); return; }
-      var appBtn = e.target.closest("[data-bd-app]");
-      if (appBtn) { setApp(appBtn.getAttribute("data-bd-app")); return; }
-      var appAct = e.target.closest("[data-bd-appact]");
-      if (appAct) {
-        var aa = appAct.getAttribute("data-bd-appact");
-        if (aa === "close") setApp(S.app);
-        else if (aa === "ksearch") { var kq = elInner.querySelector("#bdKq"); searchKnowledgeBoard(kq ? kq.value : ""); }
-        else if (aa === "kask") { var kq2 = elInner.querySelector("#bdKq"); var q2 = kq2 ? kq2.value.trim() : S.kq;
-          if (!q2) { S.appNote = "Type a question first, then Ask + draw."; paintApp(); } else askKnowledgeBoard(q2, false); }
-        else if (aa === "kopen") { var kr = (S.kres || [])[+appAct.getAttribute("data-i")];
-          var K2 = window.SL && SL.assist && SL.assist.knowledge;
-          if (kr && K2 && K2.open) K2.open(kr); }
-        else if (aa === "apppack") { var P2 = packs(); if (P2) P2.setOverride("board", appAct.getAttribute("data-id") || null);
-          paintPack(); paintApp(); }
-        else if (aa === "critfocus") { S.critFocus = appAct.getAttribute("data-id"); paintApp(); }
-        else if (aa === "critrefresh") refreshCritSnap();
-        else if (aa === "annotate") annotateBoard();
-        else if (aa === "critrun") critiqueBoard();
-        else if (aa === "deepresearch" || aa === "deeplesson" || aa === "deepquiz") {
-          var di = elInner.querySelector("#bdDeepIn"), topic = di ? di.value.trim() : S.deepTopic;
-          S.deepTopic = topic;
-          if (!topic) { S.appNote = "Type a topic first."; paintApp(); }
-          else if (aa === "deepresearch") askKnowledgeBoard(topic, true);
-          else { S.app = null; paintApp(); ask((aa === "deepquiz" ? "/quiz " : "/deep ") + topic); }
-        }
-        else if (aa === "appstop") stopTurn();
-        return;
-      }
       var b = e.target.closest("[data-bd]"); if (!b) return;
       var act = b.getAttribute("data-bd");
       if (act === "log-export") {
@@ -7690,7 +6157,6 @@
       else if (act === "export-legacy") { var legacy=S.store?.exportLegacy?.(); if (legacy) download("study-board-legacy.json", new Blob([JSON.stringify(legacy,null,2)],{type:"application/json"})); }
       else if (act === "export-chats") exportAllChats();
       else if (act === "import-chats") elInner.querySelector("#bdImport").click();
-      else if (act === "agenda-next") resumeAgenda();
       else if (act === "player-min") {
         S.playerMin = !S.playerMin; paintPlayer(); save(); refitCurrent();
       }
@@ -7770,10 +6236,12 @@
         setStatus(S.deep ? "Deep mode on: smaller steps, diagrams one by one." : "Deep mode off.");
       }
       else if (act === "png" || act === "svg" || act === "json") exportAs(act);
-      else if (act === "clear") { // delete active chat+drawing; other chats + library survive
+      else if (act === "clear") {
         if (busyGuard()) return;
-        if (!confirm("Delete this chat and its drawing? Other chats and your library stay.")) return;
-        resetLesson();
+        if (!confirm("Clear this canvas? The chat and your library stay.")) return;
+        var cleared = boardAction("clear-board", "", true);
+        setStatus(cleared.ok ? cleared.line : cleared.error);
+        if (cleared.ok) saveNow();
       }
     });
     } // end bind-once
@@ -7852,20 +6320,12 @@
     if (S.busy) stopTurn();
     holdComposerQueue(); saveNow();
   });
-  // Auto-resume on return: hidden-tab timers throttle/stall, so a due
-  // auto-retry or pending chapter continue fires on visibility return
-  // instead of waiting for a manual Resume (unless Pause/Stop held it:
-  // those cancel the timers, so nothing fires here).
+  // Refresh storage on visibility return; never restart a model run.
   if (!window.__bdVis) { window.__bdVis = 1;
     document.addEventListener("visibilitychange", function () {
       if (!boardOwnerCurrent()) return;
       if (document.hidden) { saveNow(); blogFlushSync(); return; }
       S.store.refresh(); paintModel();
-      if (S.retry && S.retry.fire && Date.now() >= (S.retry.due || 0)) S.retry.fire();
-      else if (S._contFire && S.agendaRun && S.agendaRun.active &&
-               !(S.agenda && (S.agenda.awaitingCheck != null || S.agenda.stoppedAt)) &&
-               !S.agendaRun.paused && !S.busy && !S.playing && !S.userPausedPlay)
-        S._contFire();
     });
   }
 
@@ -7876,12 +6336,12 @@
                      return loadLesson(window.SLBoardDSL.compile(dsl), dsl, autoplay !== false);
                    },
                    _test: { state: function () { return S; }, parseSlash: parseSlash, guardCitations: guardCitations,
-                            ensureCheck: ensureCheck, fitCamera: fitCamera, pulse: pulse,
+                            fitCamera: fitCamera, pulse: pulse,
                             appendSkeletons: appendSkeletons, clearBoard: clearBoard, showStep: showStep,
                             saveNow: saveNow, paintChats: paintChats, newBoardChat: newBoardChat,
                             openBoardChat: openBoardChat, deleteBoardChat: deleteBoardChat,
                             commitRename: commitRename, cleanChat: cleanChat, chatTitleOf: chatTitleOf,
-                            resetLesson: resetLesson, parseAddLibrary: parseAddLibrary,
+                            parseAddLibrary: parseAddLibrary,
                             canonicalScene: canonicalScene, cleanCamera: cleanCamera,
                             sceneCamera: sceneCamera, enterReplay: enterReplay,
                             exitReplay: exitReplay, mountBoard: mountBoard,
@@ -7895,12 +6355,7 @@
                             captureEdits: captureEdits, applyEdits: applyEdits, chromeInsets: chromeInsets,
                             cleanNarration: cleanNarration, paintPlayer: paintPlayer,
                             holdComposerQueue: holdComposerQueue, releaseComposerQueue: releaseComposerQueue, composerIcon: composerIcon, effortChoices: effortChoices, effortKeyIndex: effortKeyIndex, actualMetaModel: actualMetaModel,
-                            followLabels: followLabels, play: play, setApp: setApp,
-                            parseAgenda: parseAgenda, explicitAreas: explicitAreas,
-                            parseStopAfter: parseStopAfter,
-                            gradeCheckAnswer: gradeCheckAnswer,
-                            chapterCheckQ: chapterCheckQ, checkQFor: checkQFor,
-                            isAnswerLike: isAnswerLike, isExplicitLongTopic: isExplicitLongTopic,
+                            followLabels: followLabels, play: play,
                             agendaNextIndex: agendaNextIndex, agendaDoneCount: agendaDoneCount,
                             cleanCheckFeedback: cleanCheckFeedback, cleanLastAsk: cleanLastAsk,
                             cleanTeacherSession: cleanTeacherSession,
@@ -7914,20 +6369,12 @@
                             compileBlocks: compileBlocks,
                             eraseIds: eraseIds,
                             invalidateTurnWork: invalidateTurnWork,
-                            cleanAgenda: cleanAgenda, agendaBody: agendaBody,
-                            parseQuiz: parseQuiz, stripQuizAnswers: stripQuizAnswers,
-                            paintAgenda: paintAgenda, askChapter: askChapter,
-                            resumeAgenda: resumeAgenda, stopAgenda: stopAgenda,
-                            pauseAgenda: pauseAgenda, stopTurn: stopTurn,
-                            scheduleChapterRetry: scheduleChapterRetry,
-                            transientFailure: transientFailure, RETRY_MAX: RETRY_MAX, errorText: errorText,
-                            chapterSuccess: chapterSuccess, captureEcho: captureEcho,
-                            paintCtx: paintCtx, ask: ask, critiquePrompt: critiquePrompt,
-                            setCheckWait: setCheckWait, setStopAfter: setStopAfter,
-                            continueCheck: continueCheck, resumeBeyond: resumeBeyond,
+                            cleanAgenda: cleanAgenda, paintAgenda: paintAgenda, stopTurn: stopTurn,
+                            errorText: errorText,
+                            paintCtx: paintCtx, ask: ask,
                             retitleDSL: retitleDSL, extractCheck: extractCheck,
                             displayChapterIdx: displayChapterIdx, refitCurrent: refitCurrent,
-                            paintApp: paintApp, critiqueBoard: critiqueBoard,
+                            paintApp: paintApp,
                             paintPlayer: paintPlayer,
                             waitingForAnswer: waitingForAnswer, nativeDelta: nativeDelta, rollbackNativeChanges: rollbackNativeChanges, performNativeTools: performNativeTools, clearNativeVisual: clearNativeVisual, finishNativeTxn: finishNativeTxn } };
   // Direct load/reload on #/board with an older cached index.html: app.js

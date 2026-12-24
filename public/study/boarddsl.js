@@ -3146,7 +3146,9 @@
       return { elements: next, appliedIds: applied, killed: Object.keys(kill) };
     }
     function postInspect(action, expect) {
-      var obs = observe({ focusIds: expect.present || [], evidenceIds: expect.present || [], absentIds: expect.absent || [], scope: action.op === "observe" ? action.payload?.scope : "all" });
+      var payload = action.payload || {};
+      var focus = (expect.present || []).concat(action.op === "connect" ? [payload.from, payload.to] : []);
+      var obs = observe({ focusIds: focus, evidenceIds: expect.present || [], absentIds: expect.absent || [], scope: action.op === "observe" ? action.payload?.scope : "all" });
       if (!obs) return { error: nativeError("inspect_failed",
         "post-action inspection unavailable; success is not claimed",
         "observe the board and reconcile by actionId before retrying") };
@@ -3163,7 +3165,11 @@
       var p = action.payload || {};
       if (action.op === "connect") {
         var rid = p.id || ("e_" + p.from + "_" + p.to);
-        var relation = obs.relations.filter(function (r) { return r.id === rid; })[0];
+        // Exact action evidence is deliberately independent of the compact,
+        // paged model observation. Offscreen endpoints must never make
+        // a correctly bound native arrow appear missing on a large board.
+        var relation = (obs.evidence && obs.evidence.relations || []).find(function (r) { return r.id === rid; }) ||
+          obs.relations.find(function (r) { return r.id === rid; });
         if (!relation || relation.from !== p.from || relation.to !== p.to)
           missing.push(rid + " (exact bindings)");
         // Typed connect creates its label in the same native append. A

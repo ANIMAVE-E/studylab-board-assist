@@ -59,8 +59,6 @@ const rawApi = () => S.api.api
 const blog = (k, t) => logs.push(k + ': ' + t)
 const sceneElements = () => S.api._els()
 const sceneElementsAll = () => S.api.api.getSceneElements()
-const resetLesson = () => { S.chatId = 'chat-2'
-  S.api.api.updateScene({ elements: [] }) }
 const exportAs = (kind) => { exported.push(kind); return true }
 const importLibrary = async (url) => { importedLib.push(url); return true }
 const setPanel = (open) => panelCalls.push(open)
@@ -71,7 +69,7 @@ const fakeFetch = async () => ({ ok: true, json: async () => ({
   elements: [{ id: 'z', type: 'diamond', x: 0, y: 0, width: 60, height: 60,
     text: 'Loaded?' }], files: {} }) })
 const fn = new Function('S', 'rawApi', 'blog', 'sceneElements',
-  'sceneElementsAll', 'resetLesson', 'exportAs', 'importLibrary',
+  'sceneElementsAll', 'exportAs', 'importLibrary',
   'setPanel', 'document', 'window', 'fetch', 'location',
   block + '; return { activateBoardTool, setBoardToggle, parseToolDirectives,' +
   ' toolIntentFromQuestion, toggleIntentFromQuestion, executeToolDirectives,' +
@@ -80,7 +78,7 @@ const fn = new Function('S', 'rawApi', 'blog', 'sceneElements',
   ' userIntentDirs, executeToolDirectivesAsync, activateBoardToolAsync,' +
   ' laserTrailDemo,' +
   ' BOARD_TOOL_TYPES, BOARD_TOGGLES }')
-const T = fn(S, rawApi, blog, sceneElements, sceneElementsAll, resetLesson,
+const T = fn(S, rawApi, blog, sceneElements, sceneElementsAll,
   exportAs, importLibrary, setPanel, fakeDocument, fakeWindow, fakeFetch,
   { origin: 'https://x.test', pathname: '/public/study/' })
 
@@ -218,10 +216,12 @@ check('action load-scene url', act('load-scene',
   'https://x.test/scene.json').ok)
 await new Promise(r => setTimeout(r, 10))
 check('load-scene applied', sceneElements().some(e => e.id === 'z'))
-check('action clear-board', act('clear-board').ok &&
+check('unconfirmed clear leaves board untouched', !act('clear-board').ok && sceneElements().length > 0)
+check('explicit action clear-board', T.boardAction('clear-board','',true).ok &&
   sceneElements().length === 0 && S.chatId === 'chat-1')
 check('unconfirmed model reset preserves chat', !act('reset-canvas').ok && S.chatId === 'chat-1')
-check('explicit reset-canvas deletes chat', T.boardAction('reset-canvas','',true).ok && S.chatId === 'chat-2')
+S.api = freshApi(false); S.msgs = [{r:'u',t:'preserve me'}];
+check('explicit reset-canvas clears only scene', T.boardAction('reset-canvas','',true).ok && S.chatId === 'chat-1' && sceneElements().length === 0 && S.msgs[0].t === 'preserve me')
 check('log recorded actions', logs.some(l => /board-action/.test(l)))
 
 // ---- FULL VISIBILITY ----

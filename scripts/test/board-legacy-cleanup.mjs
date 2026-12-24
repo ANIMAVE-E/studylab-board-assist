@@ -1,0 +1,158 @@
+// UI entry-point regression with the actual boardpage and its current dependencies.
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=join(dirname(fileURLToPath(import.meta.url)),'..','..');
+const n8Tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+class N8El {
+  constructor(tag = 'div') {
+    this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}
+    this.style = { setProperty() {} }; this.attrs = {}; this._q = new Map()
+    this.textHistory = []; this.textContent = ''; this.value = ''; this.hidden = false; this.disabled = false
+    this.inert = false; this.offsetParent = null; this.parentNode = null
+    this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 600
+    const set = new Set()
+    this.classList = { add: c => set.add(c), remove: c => set.delete(c),
+      contains: c => set.has(c), toggle: (c, f) => { if (f === undefined ? !set.has(c) : f) set.add(c); else set.delete(c) } }
+  }
+  set textContent(v) { this._text = String(v); if (this.textHistory) this.textHistory.push(this._text) }
+  get textContent() { return this._text || '' }
+  set innerHTML(v) { this._html = String(v); this._q.clear() }
+  get innerHTML() { return this._html || '' }
+  get firstChild() { if (!this._first) this._first = new N8El(); return this._first }
+  querySelector(sel) {
+    if (!this._q.has(sel)) { const e = new N8El(); e._sel = sel; this._q.set(sel, e) }
+    return this._q.get(sel)
+  }
+  querySelectorAll() { return [] }
+  closest() { return null }
+  contains(el) { return el===this||this.children.includes(el); }
+  setAttribute(k, v) { this.attrs[k] = String(v) }
+  getAttribute(k) { return this.attrs[k] ?? null }
+  addEventListener() {}
+  appendChild(c) { this.children.push(c); c.parentNode = this; return c }
+  focus() {} select() {} click() { this.clicked = true }
+  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(x => x !== this); this.parentNode = null; this.removed = true }
+  scrollIntoView() {}
+  getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 } }
+}
+
+function n8World(seed = {}) {
+  const store = new Map(Object.entries(seed))
+  const records=new Map(); let prefs={}; const copy=x=>x==null?x:JSON.parse(JSON.stringify(x));
+  const mounts = []; const downloads = []; const rafQ = []; const created = []
+  const sandbox = {}
+  sandbox.window = sandbox; sandbox.globalThis = sandbox
+  sandbox.crypto = { randomUUID: (()=>{let n=0;return ()=>"id-"+(++n)})() }
+  const scope={id:1,epoch:1}; sandbox.SLSync={capture:()=>scope,current:s=>s===scope}
+  const fakeBoardStore={load:async()=>[...records.values()].map(copy),boards:()=>[...records.values()].map(copy),
+    preferences:()=>copy(prefs),setPreferences:p=>{prefs=copy(p)},baseline:id=>copy(records.get(id)),
+    stage:(id,value)=>value==null?records.delete(id):records.set(id,copy(value)),
+    hasPending:()=>false,isOwnAcknowledged:()=>false,refresh:async()=>{},flush:async()=>{},status:()=> "Saved",legacyRecovery:()=>null,exportLegacy:()=>null}
+  sandbox.SLBoardStore={open:()=>fakeBoardStore}
+  sandbox.console = console; sandbox.setTimeout = setTimeout; sandbox.clearTimeout = clearTimeout
+  sandbox.setInterval = setInterval; sandbox.clearInterval = clearInterval
+  sandbox.performance = performance; sandbox.Blob = Blob; sandbox.AbortController = AbortController
+  sandbox.URL = class extends URL { static createObjectURL(b) { downloads.push(b); return 'blob:x' + downloads.length } static revokeObjectURL() {} }
+  sandbox.requestAnimationFrame = fn => { rafQ.push(fn); return rafQ.length }
+  sandbox.innerWidth = 1280; sandbox.innerHeight = 800
+  sandbox.matchMedia = () => ({ matches: false })
+  sandbox.getComputedStyle = () => ({ display: 'block', visibility: 'visible', opacity: '1' })
+  sandbox.confirm = () => true
+  sandbox.fetch = () => Promise.reject(new Error('offline'))
+  sandbox.location = { hash: '#/board', origin: 'https://example.test', pathname: '/study/', href: 'https://example.test/study/' }
+  sandbox.history = { replaceState() {} }
+  sandbox.navigator = {}
+  sandbox.localStorage = {
+    getItem: k => store.has(k) ? store.get(k) : null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  }
+  const documentEl = new N8El('html')
+  documentEl.getAttribute = k => k === 'data-theme' ? 'light' : null
+  sandbox.document = {
+    body: new N8El('body'), documentElement: documentEl, head: new N8El('head'),
+    title: '', hidden: false, activeElement: null,
+    createElement: t => { const el = new N8El(t); created.push(el); return el },
+    createElementNS: (_, t) => { const el = new N8El(t); created.push(el); return el },
+    querySelector: () => null,
+    getElementById: () => new N8El(), addEventListener() {},
+  }
+  sandbox.addEventListener = () => {}
+  sandbox.MutationObserver = class { observe() {} disconnect() {} }
+  // Fake Excalidraw bundle: controllable async mount.
+  sandbox.SLBoard = {
+    mount(el, opts) {
+      const m = { el, opts, destroyed: false, elements: JSON.parse(JSON.stringify(opts.initialData?.elements || [])),
+        files: JSON.parse(JSON.stringify(opts.initialData?.files || {})),
+        appState: { width: 1280, height: 720, scrollX: opts.initialData?.appState?.scrollX || 0,
+          scrollY: opts.initialData?.appState?.scrollY || 0,
+          zoom: { value: opts.initialData?.appState?.zoom?.value || 1 }, selectedElementIds: {} } }
+      m.fire = () => opts.onChange(m.elements, m.appState, m.files)
+      const handle = {
+        appendStep(skels) {
+          for (const sk of skels) {
+            const e = JSON.parse(JSON.stringify(sk)); e.version = 1; e.isDeleted = false
+            if (sk.label) { e.boundElements = [{ id: sk.id + '-t', type: 'text' }]
+              m.elements.push(e, { id: sk.id + '-t', type: 'text', x: sk.x, y: sk.y, width: 80, height: 20,
+                text: sk.label.text, containerId: sk.id, version: 1, isDeleted: false }) }
+            else m.elements.push(e)
+          }
+          m.fire()
+        },
+        setViewMode() {}, setTheme() {}, destroy() { m.destroyed = true },
+        getAppState: () => m.appState,
+        getElements: () => m.elements,
+        scrollTo() {},
+        api: {
+          updateScene(u) {
+            if (u.elements) m.elements = u.elements
+            if (u.appState) Object.assign(m.appState, u.appState)
+            m.fire()
+          },
+          getSceneElements: () => m.elements.filter(e => !e.isDeleted),
+          getSceneElementsIncludingDeleted: () => m.elements,
+          getAppState: () => m.appState,
+          updateLibrary: async o => Array.isArray(o.libraryItems) ? o.libraryItems : [],
+          addFiles() {}, scrollToContent() {},
+        },
+      }
+      m.handle = handle
+      m.promise = new Promise(res => { m.resolve = () => res(handle) })
+      mounts.push(m)
+      return m.promise
+    },
+  }
+  vm.createContext(sandbox)
+  for (const f of ['boarddsl.js', 'agentcore.js', 'board-awareness.js', 'meta-playground.js', 'boardpage.js'])
+    vm.runInContext(readFileSync(join(root, 'public/study', f), 'utf8'), sandbox, { filename: f })
+  const elInner = new N8El(); const elFoot = new N8El()
+  function saved(){const active=records.get(prefs.active);return active&&{...copy(active),activeChat:prefs.active,scene:{...copy(active.scene),appState:prefs.camera&&{scrollX:prefs.camera.scrollX,scrollY:prefs.camera.scrollY,zoom:{value:prefs.camera.zoom}}},chats:[...records.values()].filter(x=>x.id!==prefs.active).map(copy)}}
+  return { sandbox, store, saved, records, fakeBoardStore, mounts, downloads, rafQ, created, elInner, elFoot,
+    BP: sandbox.SL.boardPage, T: sandbox.SL.boardPage._test,
+    async settle() { let stable = 0
+      for (let i = 0; i < 50 && stable < 3; i++) { let any = false
+        for (const m of mounts) if (!m.resolved) { m.resolved = true; m.resolve(); any = true }
+        await n8Tick(0); stable = any ? 0 : stable + 1 } },
+  }
+}
+const n8El = (id, extra = {}) => ({ id, type: 'rectangle', x: 0, y: 0, width: 100, height: 60, version: 1, isDeleted: false, ...extra })
+
+
+const w=n8World();
+w.BP.render(['board'],w.elInner,w.elFoot);await w.settle();await n8Tick(20);
+assert.equal(w.mounts.length,1,'board entry point mounts');
+const legacy={id:'archive',t:'Historic chat',rn:1,u:1,msgs:[{r:'u',t:'Original question'},{r:'a',t:'Original explanation',quiz:{questions:[{q:'Old question?',options:['a','b','c','d'],answer:0}]},quizAns:[0]}],scene:{elements:[n8El('old-drawing')],files:{}},agenda:{topic:'DNS',items:[{id:'one',label:'DNS',status:'done'},{id:'two',label:'TLS',status:'current'}],phase:'teaching'},boardChapter:0,teacherSession:{topic:'DNS',phase:'waiting_answer',pendingCheck:{id:'q',question:'Old question?',visibleElementId:'old-drawing'}},lastAsk:{q:'Teach chapter 2',displayQ:'',opts:{chapter:1}}};
+const other={id:'other-chat',t:'Other',u:2,msgs:[{r:'u',t:'Keep other chat'}],scene:{elements:[n8El('other-drawing')],files:{}}};
+w.records.set(legacy.id,legacy);w.records.set(other.id,other);
+w.T.applyChat(w.T.cleanChat(legacy));await w.settle();await n8Tick(10);
+let S=w.T.state();assert.equal(S.chatId,'archive');assert.equal(S.agenda,null);assert(S.archivedAgenda?.items.length===2);assert.equal(S.lastAsk,null);assert.equal(w.T.waitingForAnswer(),false);assert.equal(S.msgs[0].t,'Original question');assert.equal(S.msgs[1].quiz.questions[0].q,'Old question?');assert.equal(S.scene.elements[0].id,'old-drawing');
+w.T.saveNow();assert.equal(w.records.get('archive').agenda.items.length,2);
+assert(w.T.ask('reset canvas'));await new Promise(r=>setTimeout(r,100));await w.settle();
+S=w.T.state();w.T.saveNow();assert.equal(S.chatId,'archive');assert.equal(S.scene.elements.length,0,'explicit reset empties only canvas');assert.equal(S.msgs[0].t,'Original question');assert(w.records.has('other-chat'));assert(w.records.get('archive').msgs.some(m=>m.t==='Original explanation'));
+w.BP.teardown();w.BP.render(['board'],w.elInner,w.elFoot);await w.settle();S=w.T.state();assert.equal(S.chatId,'archive');assert.equal(S.scene.elements.length,0);assert.equal(S.msgs[0].t,'Original question');assert.equal(S.agenda,null);assert.equal(w.T.waitingForAnswer(),false);
+assert.equal(typeof w.T.stopTurn,'function');assert.equal(w.T.askChapter,undefined);assert.equal(w.T.resumeAgenda,undefined);assert.equal(w.T.gradeCheckAnswer,undefined);
+w.BP.teardown();console.log('PASS actual route mount, archived chat and quiz data, no active lesson gate, explicit reset preserves chat and other board, reload and Stop retained');
+process.exit(0);

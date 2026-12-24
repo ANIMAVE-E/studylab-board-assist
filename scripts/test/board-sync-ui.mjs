@@ -1,6 +1,6 @@
 import fs from 'node:fs';import assert from 'node:assert/strict';
 const bp=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
-const fn=bp.slice(bp.indexOf('  function boardStoreUpdated('),bp.indexOf('  function agendaRunFor('));
+const fn=bp.slice(bp.indexOf('  function boardStoreUpdated('),bp.indexOf('  function paintChats('));
 let current={id:'chat',u:1,msgs:[{r:'a',t:'This turn was interrupted. Retry when you are ready.'}]};
 let pending=false,own=true,applied=[],base={revision:1,board:current};
 const store={status:()=>'Saved locally',boards:()=>[current],baseline:()=>base,hasPending:()=>pending,isOwnAcknowledged:()=>own};
