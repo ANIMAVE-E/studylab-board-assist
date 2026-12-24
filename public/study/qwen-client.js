@@ -15,31 +15,74 @@
   function splitThink(raw) {
     var t = String(raw == null ? "" : raw);
     var open = t.indexOf("<think>");
+    var close = t.indexOf("</think>");
+    // Live shape (2026-12-24): reasoning with NO opening tag, then
+    // "</think>", then the answer. Everything before that first
+    // closing tag is thinking; the answer follows it. (Also covers
+    // an answer that arrived before a later think block.)
+    if (close >= 0 && (open < 0 || close < open)) {
+      var after = t.slice(close + 8);
+      var inner = splitThink(after);
+      return { thinking: t.slice(0, close) + inner.thinking,
+        text: inner.text.replace(/^\s+/, ""), pending: inner.pending };
+    }
     if (open < 0) {
       // A partial "<thi" at the very start is a think tag still arriving.
       if (/^\s*<\/?t?h?i?n?k?$/.test(t)) return { thinking: "", text: "", pending: true };
+      // A partial "</thi" at the end may still become a closing tag:
+      // hold only that fragment back, show the rest.
+      var partial = t.match(/<\/?t?h?i?n?k?$/);
+      if (partial && partial[0].length > 1)
+        return { thinking: "", text: t.slice(0, t.length - partial[0].length), pending: true };
       return { thinking: "", text: t, pending: false };
     }
     var before = t.slice(0, open);
     var rest = t.slice(open + 7);
-    var close = rest.indexOf("</think>");
-    if (close < 0) return { thinking: rest, text: before, pending: true };
+    var closeAt = rest.indexOf("</think>");
+    if (closeAt < 0) return { thinking: rest, text: before, pending: true };
+    var tail = splitThink(rest.slice(closeAt + 8));
     return {
-      thinking: rest.slice(0, close),
-      text: (before + rest.slice(close + 8)).replace(/^\s+/, ""),
-      pending: false,
+      thinking: rest.slice(0, closeAt) + tail.thinking,
+      text: (before + tail.text).replace(/^\s+/, ""),
+      pending: tail.pending,
     };
   }
 
+  // Content can be a string or an array of parts ({type:"text",text}).
+  function contentText(v) {
+    if (typeof v === "string") return v;
+    if (Array.isArray(v)) return v.map(function (p) {
+      return typeof p === "string" ? p : String((p && (p.text || p.content)) || "");
+    }).join("");
+    return "";
+  }
   // One OpenAI-style SSE event -> content delta string ("" if none).
   function deltaText(ev) {
     if (!ev || typeof ev !== "object") return "";
     var c = ev.choices && ev.choices[0];
+    if (!c) return contentText(ev.text);
+    if (c.delta) return contentText(c.delta.content);
+    if (c.message) return contentText(c.message.content);
+    return contentText(c.text);
+  }
+  // Reasoning may ride in its own field (llama.cpp reasoning_content)
+  // instead of <think> tags inside content.
+  function reasoningText(ev) {
+    if (!ev || typeof ev !== "object") return "";
+    var c = ev.choices && ev.choices[0];
     if (!c) return "";
-    if (c.delta && typeof c.delta.content === "string") return c.delta.content;
-    if (c.message && typeof c.message.content === "string") return c.message.content;
-    if (typeof c.text === "string") return c.text;
-    return "";
+    var d = c.delta || c.message || {};
+    return contentText(d.reasoning_content) || contentText(d.reasoning) ||
+      contentText(c.reasoning_content) || "";
+  }
+  // Final visible text: never empty when the model sent anything.
+  // If only thinking arrived (unclosed think / reasoning field only),
+  // show that rather than "no answer text".
+  function finalText(raw, reasoning) {
+    var parts = splitThink(raw);
+    var thinking = String(reasoning || "") + parts.thinking;
+    var text = parts.text.trim() ? parts.text : thinking.trim();
+    return { thinking: thinking, text: text, pending: parts.pending };
   }
   function finishReason(ev) {
     var c = ev && ev.choices && ev.choices[0];
@@ -100,7 +143,8 @@
   }
 
   var api = { MODEL: MODEL, LABEL: LABEL, EFFORTS: EFFORTS, effort: effort, timeouts: timeouts,
-    splitThink: splitThink, deltaText: deltaText, finishReason: finishReason,
+    splitThink: splitThink, deltaText: deltaText, reasoningText: reasoningText,
+    contentText: contentText, finalText: finalText, finishReason: finishReason,
     errorReason: errorReason };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SLQwen = api;
