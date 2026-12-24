@@ -2765,7 +2765,9 @@
     var lines = [], failures = [], chain = Promise.resolve();
     (dirs.tools || []).forEach(function (t) {
       chain = chain.then(function () {
-        return activateBoardToolAsync(t).then(function (r) {
+        var started=performance.now();blog("tool-call","surface=board op=select-tool name="+t);
+        return activateBoardToolAsync(t).then(function(r){
+          blog("tool-result","surface=board op=select-tool name="+t+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.label||""));
           if (r.ok) lines.push(r.label + " tool selected on the board" +
             (r.type === "stickynote" ? " \u2014 tap the board to place the sticky note." :
              r.type === "text" ? " \u2014 tap the board to add text." :
@@ -2777,7 +2779,9 @@
     });
     (dirs.actions || []).forEach(function (a) {
       chain = chain.then(function () {
-        return boardActionAsync(a.name, a.arg).then(function (r) {
+        var started=performance.now(),prev=typeof boardTraceSnapshot==="function"?boardTraceSnapshot():null;blog("tool-call","surface=board op="+a.name+" argument="+String(a.arg||""));
+        return boardActionAsync(a.name,a.arg).then(function(r){
+          blog("tool-result","surface=board op="+a.name+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.line||""));if(prev)boardTraceDiff(prev,boardTraceSnapshot(),String(S.askSeq||0));
           if (r.ok) lines.push(r.line);
           else failures.push("Could not " + a.name + ": " + r.error);
         });
@@ -2785,7 +2789,9 @@
     });
     (dirs.toggles || []).forEach(function (t) {
       chain = chain.then(function () {
-        return setBoardToggleAsync(t.name, t.value).then(function (r) {
+        var started=performance.now();blog("tool-call","surface=board op=toggle name="+t.name+" value="+t.value);
+        return setBoardToggleAsync(t.name,t.value).then(function(r){
+          blog("tool-result","surface=board op=toggle name="+t.name+" elapsedMs="+Math.round(performance.now()-started)+" ok="+r.ok+" result="+(r.error||r.value||""));
           if (r.ok) lines.push("Toggle set: " + r.name + " = " + r.value + " (verified).");
           else failures.push("Could not set " + t.name + ": " + r.error);
         });
@@ -5460,6 +5466,13 @@
         : "";
     var lastA = -1;
     S.msgs.forEach(function (m, i) { if (m.r === "a" && !m.busy) lastA = i; });
+    if(lastA>=0) {
+      var rendered=S.msgs[lastA],actual=stripMarkers(rendered.t||"");
+      if(tracedChatOutputs.get(rendered)!==actual){
+        tracedChatOutputs.set(rendered,actual);
+        if(actual)blogDetail("chat-output",{surface:"chat",role:"assistant",text:actual});
+      }
+    }
     var firstMessage = Math.max(0, S.msgs.length - (S.visibleMessages || 80));
     var older = firstMessage ? '<button type="button" class="bd-chip" data-bd="older-messages">Load older messages</button>' : "";
     box.innerHTML = older + S.msgs.slice(firstMessage).map(function (m, i) {
@@ -5821,7 +5834,12 @@
       for (var i = rows.length - 1; i >= 0; i--) if (rows[i].id === syncedId) { idx = i; break; }
       start = idx >= 0 ? idx + 1 : 0; // unknown marker: resend, server dedupes
     }
-    var batch = rows.slice(start, start + 100);
+    var batch=[], bytes=0;
+    for(var i=start;i<rows.length&&batch.length<100;i++){
+      var n=new TextEncoder().encode(JSON.stringify(rows[i])).length+2;
+      if(batch.length&&bytes+n>44000)break;
+      batch.push(rows[i]);bytes+=n;
+    }
     if (!batch.length) return;
     blogSync.busy = true;
     fetch("/api/log", { method: "POST", keepalive: true,
@@ -5849,38 +5867,128 @@
         blogSetSync("Backend sync: unreachable — local log kept, will retry.");
       });
   }
-  function blogRedact(t) {
-    t = String(t == null ? "" : t);
-    return t.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
-      .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
-      .slice(0, 4000);
+  function blogRedact(t,limit) {
+    t=String(t==null?"":t);
+    t=t.replace(/Bearer\s+[^\s"']+/gi,"Bearer [REDACTED]")
+      .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi,"[REDACTED-KEY]")
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,"[REDACTED-KEY]")
+      .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/g,"[REDACTED-KEY]")
+      .replace(/((?:\\?["'])?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)(?:\\?["'])?\s*[:=]\s*)(?:\\"[^\n]*?\\"|"[^"]*"|'[^']*'|[^\s,;}]+)/gi,"$1[REDACTED]");
+    return limit===0?t:t.slice(0,limit||4000);
+  }
+  function traceEntries(kind,value) {
+    var text=blogRedact(typeof value==="string"?value:JSON.stringify(value,function(k,v){return /^(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)$/i.test(k)?"[REDACTED]":typeof v==="string"?blogRedact(v,0):v;}),0);
+    if(!text.trim())return [];
+    var cap=3300,n=Math.ceil(text.length/cap),entries=[];
+    for(var i=0;i<n;i++)entries.push({kind:kind,text:(n>1?"part "+(i+1)+"/"+n+" ":"")+text.slice(i*cap,(i+1)*cap)});
+    return entries;
+  }
+  function blogDetail(kind,value) { blogBatch(traceEntries(kind,value)); }
+  function boardTraceSnapshot() {
+    var rows=Object.create(null);
+    sceneElements().forEach(function(e){
+      if(e.customData&&e.customData.slPulse)return;
+      rows[e.id]={id:e.id,type:e.type,text:e.text||(e.label&&e.label.text)||e.name||"",
+        x:e.x,y:e.y,width:e.width,height:e.height,angle:e.angle||0,
+        from:e.startBinding&&e.startBinding.elementId||e.start&&e.start.id||null,
+        to:e.endBinding&&e.endBinding.elementId||e.end&&e.end.id||null,
+        container:e.containerId||null,frame:e.frameId||null,
+        labelFor:e.customData&&e.customData.slLabelFor||null,stroke:e.strokeColor,fill:e.backgroundColor};
+    });
+    return rows;
+  }
+  function boardTraceDiff(before,after,turn) {
+    var added=[],updated=[],removed=[];
+    Object.keys(after).forEach(function(id){
+      var a=after[id],b=before[id];if(!b)added.push(a);else if(JSON.stringify(a)!==JSON.stringify(b))updated.push({before:b,after:a});
+    });Object.keys(before).forEach(function(id){if(!after[id])removed.push(before[id]);});
+    var events=traceEntries("board-output",{surface:"board",turn:turn,added:added.length,updated:updated.length,removed:removed.length});
+    added.forEach(function(e){events=events.concat(traceEntries("board-write",{surface:"board",turn:turn,change:"added",element:e}));});
+    updated.forEach(function(e){events=events.concat(traceEntries("board-write",{surface:"board",turn:turn,change:"updated",element:e}));});
+    removed.forEach(function(e){events=events.concat(traceEntries("board-write",{surface:"board",turn:turn,change:"removed",element:e}));});
+    blogBatch(events);
+  }
+  var tracedChatOutputs=new WeakMap();
+  function safeExistingLog(kind,text) {
+    text=String(text==null?"":text);
+    // Legacy PR logs included the entire function arguments and arbitrary
+    // input values. Their shape is not reliable enough to redact field-by-field.
+    text=text.replace(/tool call requested:\s*([A-Za-z0-9_.-]{1,64})\([\s\S]*$/i,
+      "Tool call requested: $1 (legacy argument values omitted)");
+    if(kind==="change" && / = /.test(text))text=text.split(" = ")[0]+" (legacy input value omitted)";
+    return blogRedact(text,0);
+  }
+  function summarizeFunctionArguments(raw) {
+    // User-defined tool argument values (and arbitrary key names) may hold
+    // secrets even when they don't look like known token types. Only shape
+    // and size are recorded; do not retain raw argument JSON in fnCalls.
+    var val=raw, chars=typeof raw==="string"?raw.length:0;
+    try{if(typeof raw==="string")val=JSON.parse(raw);}catch(e){return {format:"unparsed",chars:chars,valuesLogged:false};}
+    var type=val===null?"null":Array.isArray(val)?"array":typeof val;
+    var summary={format:type,chars:chars,valuesLogged:false};
+    if(type==="object"&&val){summary.fields=Object.keys(val).length;summary.types={};
+      Object.values(val).forEach(function(v){var t=v===null?"null":Array.isArray(v)?"array":typeof v;summary.types[t]=(summary.types[t]||0)+1;});}
+    if(type==="array")summary.items=val.length;
+    return summary;
+  }
+  function safeToolName(name) {
+    name=String(name||"tool");
+    return /^[A-Za-z0-9_.-]{1,64}$/.test(name)&&blogRedact(name,0)===name?name:"tool";
+  }
+  function safeChangeSummary(t) {
+    var name=t.getAttribute("data-meta-set")||t.id||t.tagName;
+    var key=String(t.getAttribute("data-meta-set")||"");
+    // Allow only numeric/boolean built-in settings; free-form examples,
+    // tool schemas, passwords and learner inputs are never logged by the
+    // generic change handler. The actual submitted task is logged separately.
+    if(["temperature","top_p","max_output_tokens"].indexOf(key)>=0&&Number.isFinite(Number(t.value)))
+      return key+" (numeric setting "+Number(t.value)+")";
+    if(["stream","web_search"].indexOf(key)>=0&&t.type==="checkbox")return key+" (enabled "+!!t.checked+")";
+    return String(name).slice(0,80)+" (input value omitted; type "+String(t.type||t.tagName).slice(0,24)+")";
+  }
+  function safeLogHref(href) {
+    try{var u=new URL(href,location.href);return u.origin+" (path/query omitted)";}
+    catch(e){return "[link omitted]";}
   }
   function blogRead() {
     try { var v = JSON.parse(localStorage.getItem(BOARD_LOG_KEY) || "[]");
-      return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      if(!Array.isArray(v))return [];
+      var changed=false;var safe=v.map(function(r){if(r.safeVersion===2)return r;changed=true;return Object.assign({},r,{t:safeExistingLog(r.k,r.t),safeVersion:2});});
+      if(changed)try{localStorage.setItem(BOARD_LOG_KEY,JSON.stringify(safe));}catch(e){}return safe; } catch (e) { return []; }
   }
-  function blog(kind, text) {
+  function blogBatch(entries) {
+    if(!entries.length)return;
     try {
-      text = blogRedact(text); if (!text.trim()) return;
-      var rows = blogRead(), last = rows[rows.length - 1];
-      if (last && last.k === kind && last.t === text) return; // dedupe repeats
-      rows.push({ id: Date.now().toString(36) + "-" + (++blogSync.seq) + "-" +
-          Math.random().toString(36).slice(2, 8),
-        at: new Date().toISOString(), k: kind, t: text,
-        chat: S && S.chatId ? String(S.chatId).slice(0, 40) : "",
-        phase: S && S.teacherSession ? S.teacherSession.phase || "" : "",
-        pendingCheck: !!(S && S.teacherSession && S.teacherSession.pendingCheck),
-        awaiting: S && S.agenda ? (S.agenda.awaitingCheck != null ? S.agenda.awaitingCheck
-          : S.agenda.conceptWait != null ? S.agenda.conceptWait : null) : null,
-        busy: !!(S && S.busy) });
-      if (rows.length > 800) rows = rows.slice(-800);
-      localStorage.setItem(BOARD_LOG_KEY, JSON.stringify(rows));
-      paintLog(); blogScheduleSync();
-    } catch (e) {}
+      var rows=blogRead(), appended=false;
+      entries.forEach(function(entry){
+        var kind=entry.kind,text=blogRedact(safeExistingLog(kind,entry.text));if(!text.trim())return;
+        var last=rows[rows.length-1];if(last&&last.k===kind&&last.t===text)return;
+        rows.push({id:Date.now().toString(36)+"-"+(++blogSync.seq)+"-"+Math.random().toString(36).slice(2,8),
+          at:new Date().toISOString(),k:kind,t:text,safeVersion:2,
+          chat:S&&S.chatId?String(S.chatId).slice(0,40):"",
+          turn:S?String(S.askSeq||0):"",
+          phase:S&&S.teacherSession?S.teacherSession.phase||"":"",
+          pendingCheck:!!(S&&S.teacherSession&&S.teacherSession.pendingCheck),
+          awaiting:S&&S.agenda?(S.agenda.awaitingCheck!=null?S.agenda.awaitingCheck:S.agenda.conceptWait!=null?S.agenda.conceptWait:null):null,
+          busy:!!(S&&S.busy)});
+        appended=true;
+      });
+      if(!appended)return;
+      if(rows.length>800)rows=rows.slice(-800);
+      try{localStorage.setItem(BOARD_LOG_KEY,JSON.stringify(rows));}
+      catch(e){ // localStorage quota: keep the newest evidence and expose retention.
+        rows=rows.slice(-Math.min(rows.length,400));
+        localStorage.setItem(BOARD_LOG_KEY,JSON.stringify(rows));
+        blogSync.status="Local log quota reached; older entries trimmed. Export the recent trace.";
+      }
+      paintLog();blogScheduleSync();
+    }catch(e){}
   }
+  function blog(kind,text) { blogBatch([{kind:kind,text:text}]); }
   function blogText() {
     return blogRead().map(function (r) {
       return r.at + " [" + r.k + "]" +
+        (r.chat ? " chat="+r.chat : "") + (r.turn ? " turn="+r.turn : "") +
         (r.phase ? " phase=" + r.phase : "") +
         (r.pendingCheck ? " pendingCheck=1" : "") +
         (r.awaiting != null ? " awaiting=" + r.awaiting : "") +
@@ -5893,7 +6001,7 @@
     if (blogSync.status.indexOf("not tried") >= 0) blogScheduleSync();
     var rows = blogRead();
     box.innerHTML = '<p class="bd-pane__sec">Live log</p>' +
-      '<div class="bd-pane__storage bd-log"><p>Recording every tap, tab, chat, AI reply, error and state in this browser. No API key is recorded.</p>' +
+      '<div class="bd-pane__storage bd-log"><p>Detailed trace: chat output, actual board writes, tool targets/results, timing and errors. Free-form setting values and custom function argument values are omitted. Known credential patterns are redacted.</p>' +
       '<pre class="bd-log__pre" aria-label="Live log">' +
       E(rows.slice(-40).map(function (r) {
         return r.at.slice(11, 19) + " [" + r.k + "] " + r.t.slice(0, 300);
@@ -7152,6 +7260,7 @@
         .concat([{ role: "user", content: (String(body.question || "") + (boardState ? "\n[Current board full state:\n" + boardState + "]" : "") + boardCtx +
           (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 14000) }]);
       diag("calling " + lm.model, "");
+      blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,maxOutputTokens:set.max_output_tokens,stream:set.stream});
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: set.max_output_tokens,
@@ -7190,13 +7299,16 @@
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
-          var t = "", citations = [], fnCalls = [], searches = 0;
+          var t = "", citations = [], fnCalls = [], searches = 0, seenOutput=new Set();
           var noteOutput = function (output) {
             (output || []).forEach(function (o) {
               if (!o) return;
-              if (o.type === "web_search_call") searches++;
-              if (o.type === "function_call")
-                fnCalls.push({ name: o.name || "tool", arguments: o.arguments || "" });
+              var outputId=o.call_id||o.id||"";
+              if(outputId&&seenOutput.has(outputId))return;
+              if(outputId)seenOutput.add(outputId);
+              if(o.type==="web_search_call")searches++;
+              if(o.type==="function_call")
+                fnCalls.push({name:safeToolName(o.name),argumentSummary:summarizeFunctionArguments(o.arguments||"")});
               (o.content || []).forEach(function (c) {
                 (c.annotations || []).forEach(function (a) {
                   if (a && a.type === "url_citation" && a.url &&
@@ -7225,7 +7337,7 @@
                     noteOutput([ev.item]);
                   else if (ev.type === "response.completed" && ev.response) {
                     if (ev.response.output_text) t = ev.response.output_text;
-                    noteOutput(ev.response.output);
+                    if(Array.isArray(ev.response.output)&&ev.response.output.length){fnCalls=[];searches=0;seenOutput.clear();noteOutput(ev.response.output);}
                   }
                   else if (ev.error) { blog("error", "stream error: " + JSON.stringify(ev.error).slice(0, 300)); }
                 } catch (e) {}
@@ -7253,15 +7365,14 @@
             blog("state", "web search: " + searches + " search call(s), " +
               citations.length + " cited source(s)");
           if (r.ok && fnCalls.length) {
-            fnCalls.forEach(function (c) {
-              blog("state", "tool call requested: " + c.name + "(" +
-                String(c.arguments).slice(0, 400) + ") -- no local function attached, not executed");
+            fnCalls.forEach(function(c) {
+              blogDetail("tool-call",{surface:"provider",name:c.name,argumentShape:c.argumentSummary,status:"requested",providerElapsedMs:Date.now()-started});
+              blogDetail("tool-result",{surface:"provider",name:c.name,status:"not_executed",ok:false,reason:"No local function attached",executionMs:null});
             });
-            var callText = fnCalls.map(function (c) {
-              return "Tool call requested: " + c.name + "(" + c.arguments + ")" +
-                "\nNo local function is attached to this tool here, so it was not executed.";
+            var callText=fnCalls.map(function(c){
+              return "Tool call requested: "+c.name+" (argument values omitted). No local function is attached, so it was not executed.";
             }).join("\n\n");
-            t = t ? String(t) + "\n\n" + callText : callText;
+            t=t?String(t)+"\n\n"+callText:callText;
           }
           if (r.ok && t && citations.length) {
             var fresh = citations.filter(function (c) { return String(t).indexOf(c.url) < 0; });
@@ -7702,6 +7813,7 @@
       (((Date.now() - (ctx.live._sentAt || ctx.turnStartedAt || Date.now())) / 1000).toFixed(1)) + "s" +
       (ctx.live._firstTextAt && ctx.live._sentAt
         ? ", thinking " + ((ctx.live._firstTextAt - ctx.live._sentAt) / 1000).toFixed(1) + "s" : ", no streamed text"));
+    blogDetail("model-output",{surface:"provider-visible-response",turn:ctx.qid,status:j&&j._status||0,elapsedMs:Date.now()-(ctx.live._sentAt||ctx.turnStartedAt||Date.now()),visibleText:text});
     blog(failed ? "ai-error" : "ai-reply",
       (ctx.checkGrade ? "[grading] " : "") +
       (j && j.grade ? "grade=" + (j.grade.outcome || "?") + " " : "") +
@@ -7769,7 +7881,8 @@
     var toolDirs = ctx.boardMode ? parseToolDirectives(text)
       : { tools: [], toggles: [], actions: [] };
     if (ctx.boardMode) text = toolDirs.text;
-    var got = compileBlocks(text, ctx);
+    var compileAt=performance.now(),got=compileBlocks(text,ctx);
+    if(ctx.boardMode)blogDetail("board-compile",{turn:ctx.qid,elapsedMs:Math.round(performance.now()-compileAt),blocks:got.ex.blocks||[],errors:got.errors||[]});
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
     if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
       "Hi! What would you like to learn today?";
@@ -7788,7 +7901,12 @@
       S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
       var nb = nativeBoard({ trustedSkeleton: true }), drawn = 0, drawErr = "", appliedIds = [];
       got.lessons.forEach(function (l) {
-        try { var r = nb && nb.applyCompiled(l.compiled, { turnId: ctx.qid });
+        try {
+          var before=boardTraceSnapshot(), appliedAt=performance.now();
+          blogDetail("tool-call",{surface:"board",turn:ctx.qid,op:"applyCompiled",source:"model DSL",task:ctx.displayQ||ctx.q,visiblePurpose:prose});
+          var r=nb&&nb.applyCompiled(l.compiled,{turnId:ctx.qid});
+          blogDetail("tool-result",{surface:"board",turn:ctx.qid,op:"applyCompiled",ok:!!(r&&r.ok),elapsedMs:Math.round(performance.now()-appliedAt),actions:(r&&r.actions||[]).map(function(a){var p=a.payload||{};return {id:a.actionId,op:a.op,target:p.id||p.ids||p.scope||null,from:p.from||null,to:p.to||null};}),results:(r&&r.results||[]).map(function(x){return {id:x.actionId,ok:!!x.ok,appliedIds:x.appliedIds||[],error:x.error||null};})});
+          boardTraceDiff(before,boardTraceSnapshot(),ctx.qid);
           if (r && r.ok) { drawn++; appliedIds = appliedIds.concat(r.appliedIds || []); } else drawErr = (r && r.error && (r.error.message || r.error.code)) || "board apply failed";
         } catch (e) { drawErr = String(e && e.message || e); }
       });
@@ -8750,14 +8868,11 @@
         t.getAttribute("data-bd-model") || t.getAttribute("data-bd-effort-value") || "";
       blog(t.getAttribute("role") === "tab" ? "tab" : "tap",
         label + (act ? " [" + act + "]" : "") +
-        (t.getAttribute("href") ? " -> " + t.getAttribute("href") : ""));
+        (t.getAttribute("href") ? " -> " + safeLogHref(t.getAttribute("href")) : ""));
     }, true);
     elInner.addEventListener("change", function (e) {
       var t = e.target; if (!t || !t.tagName) return;
-      var name = t.getAttribute("data-meta-set") || t.id || t.tagName;
-      var secret = t.type === "password" || /key/i.test(name);
-      blog("change", name + (secret ? " (value not logged)"
-        : " = " + String(t.type === "checkbox" ? t.checked : t.value).slice(0, 120)));
+      blog("change",safeChangeSummary(t));
     }, true);
     if (!window.__bdLogBound) { window.__bdLogBound = 1;
       window.addEventListener("hashchange", function () { blog("tab", "route " + location.hash); });
