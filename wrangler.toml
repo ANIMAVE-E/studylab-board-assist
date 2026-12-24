@@ -18,3 +18,14 @@ binding = "ASSETS"
 # LOG_READ_TOKEN runtime secret in the dashboard — see brain/LOG-SYNC.md.
 # No binding id or token is committed here; without them /api/log
 # answers 501 and the board log stays local-only.
+
+
+# Strongly consistent per-device chat backup; a browser opts in explicitly.
+# No chat is uploaded merely by enabling the separate LOGS binding.
+[[durable_objects.bindings]]
+name = "CHAT_STORE"
+class_name = "BoardChatStore"
+
+[[migrations]]
+tag = "v1_board_chat_store"
+new_sqlite_classes = ["BoardChatStore"]

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import worker from '../../worker.js';
+globalThis.window=globalThis;
+await import('../../public/study/meta-playground.js');
+const bp=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
+const code=bp.slice(bp.indexOf('  function blogRedact('),bp.indexOf('  function paintLog()'));
+const cache=new Map(),storage={getItem:k=>cache.get(k)||null,setItem:(k,v)=>cache.set(k,v)};
+const state={chatId:'sample-chat',askSeq:42,busy:true};
+const live=[{id:'a',type:'text',x:20,y:40,width:150,height:25,text:'Tier one'}];
+const L=new Function('S','localStorage','sceneElements','blogSync','BOARD_LOG_KEY','paintLog','blogScheduleSync','location',code+
+  ';return {blogDetail,blogRead,blogText,boardTraceSnapshot,boardTraceDiff,safeChangeSummary,safeLogHref,safeExistingLog};')
+(state,storage,()=>live,{seq:0,status:''},'testlog',()=>{},()=>{},{href:'https://example.test/board'});
+const mock={api_key:'fakeApiSecret123',password:'fakePassword123',token:'fakeToken123',arbitrary:'fakeArbitraryData123',nested:{credential:'fakeCredential123'}};
+const shape=SLMetaPlayground.shape(JSON.stringify(mock));assert.equal(shape.fields,5);assert.equal(shape.valuesLogged,false);assert.equal(shape.types.string,4);assert.equal(shape.types.object,1);
+const invalid=SLMetaPlayground.shape('bad-format fakeBrokenArg123');assert.equal(invalid.format,'unparsed');assert.equal(invalid.valuesLogged,false);
+L.blogDetail('tool-call',{surface:'provider',name:'test_function',argumentShape:shape,status:'requested',providerElapsedMs:213});
+L.blogDetail('tool-result',{surface:'provider',name:'test_function',status:'not_executed',ok:false,reason:'No local function attached',executionMs:null});
+L.blogDetail('model-output',{visibleText:JSON.stringify({api_key:'fakeNestedValue321',token:'fakeNestedToken321',note:'normal information'}),api_key:'fakeDirectValue321'});
+const target={id:'tool-schema',tagName:'TEXTAREA',type:'textarea',value:'fakeSchemaValue321',getAttribute:()=>null};
+L.blogDetail('change',L.safeChangeSummary(target));assert.match(L.safeLogHref('https://user:fakeUrlPassword321@example.test/private/path?token=fakeUrlToken321#fakeHash321'),/example\.test/);
+const before=L.boardTraceSnapshot();live.push({id:'b',type:'text',x:300,y:500,width:200,height:28,text:'Actual board explanation'});L.boardTraceDiff(before,L.boardTraceSnapshot(),'native-turn');
+L.blogDetail('chat-output',{role:'assistant',surface:'chat',text:'Look at the board.'});
+const text=L.blogText();
+for(const secret of [...Object.values(mock).filter(x=>typeof x==='string'),'fakeCredential123','fakeBrokenArg123','fakeNestedValue321','fakeNestedToken321','fakeDirectValue321','fakeSchemaValue321','fakeUrlPassword321','fakeUrlToken321','fakeHash321'])assert(!text.includes(secret),secret);
+assert.match(text,/actual|Actual board explanation/);assert.match(text,/board-write/);assert.match(text,/chat-output/);assert.match(text,/providerElapsedMs":213/);assert.match(text,/not_executed/);assert.match(text,/chat=sample-chat turn=42/);
+assert(!L.safeExistingLog('state','tool call requested: tool({"password":"legacyRawSecret321"}) -- no local function attached').includes('legacyRawSecret321'));
+assert(!L.safeExistingLog('change','schema = legacySchemaSecret321').includes('legacySchemaSecret321'));
+// Verify server redacts new and legacy entries on write AND retrieval.
+const data=new Map(),logs={get:async k=>data.get(k)||null,put:async(k,v)=>data.set(k,v),list:async()=>({keys:[{name:'log:fixture',metadata:{count:4,updatedAt:'2026-12-24'}}]})};
+const env={LOGS:logs,LOG_READ_TOKEN:'fixture-only-token',ASSETS:{fetch:()=>new Response('ok')}};
+const stamp=new Date().toISOString();
+data.set('log:fixture',JSON.stringify({entries:[{id:'old',at:stamp,k:'state',t:'tool call requested: foo({"other":"legacyOpaqueValue999"}) -- no local function attached'}]}));
+const req=(u,init)=>new Request('https://fixture.test'+u,init);
+const entry={id:'new',at:stamp,k:'model-output',t:JSON.stringify({visibleText:JSON.stringify({api_key:'serverNestedKey999'}),password:'serverPassword999',token:'serverToken999'}),turn:'42'};
+const post=await worker.fetch(req('/api/log',{method:'POST',body:JSON.stringify({sessionId:'fixture',entries:[entry]})}),env);assert.equal(post.status,200);
+const stored=data.get('log:fixture');for(const secret of ['legacyOpaqueValue999','serverNestedKey999','serverPassword999','serverToken999'])assert(!stored.includes(secret),secret);
+assert.match(stored,/"turn":"42"/);
+data.set('log:fixture',JSON.stringify({entries:[{id:'previous',at:stamp,k:'change',t:'schema = oldUnredacted999'}]}));
+const get=await worker.fetch(req('/api/log/latest?session=fixture',{headers:{authorization:'Bearer fixture-only-token'}}),env);assert.equal(get.status,200);assert(!(await get.text()).includes('oldUnredacted999'));
+assert(!bp.includes('String(c.arguments).slice(0, 400)'));assert(!bp.includes('c.name + "(" + c.arguments'));assert(bp.includes('safeChangeSummary(t)'));
+console.log('PASS PR log: raw tool/function and setting values withheld; chat/board trace, timings, legacy/storage/server read redaction');

@@ -1441,6 +1441,7 @@
     if (!S.chats.length && !chatHasContent(active))
       h += '<p class="bd-pane__none">No board chats yet. Ask for a topic and it is saved here.</p>';
     h += '<div class="bd-pane__storage"><p data-bd-sync role="status">' + E(S.store ? S.store.status() : "") + '</p>' +
+      (S.store?.cloudEnabled?.()?'<p>Cloud backup is on for this browser. Not cross-device sync.</p><button type="button" class="bd-chip" data-bd="cloud-pause">Pause cloud backup</button>':'<p>Local only. Optional cloud backup sends chats and board scenes to the server under this browser’s private device token.</p><button type="button" class="bd-chip" data-bd="cloud-enable">Enable cloud backup</button>')+
       '<div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="export-chats">Export chats</button>' +
       '<button type="button" class="bd-chip" data-bd="import-chats">Import chats</button>' +
       '<input id="bdImport" type="file" accept="application/json,.json" hidden>' +
@@ -5592,33 +5593,68 @@
     try { localStorage.setItem(META_SEL_KEY, JSON.stringify(v)); } catch (e) {}
     return v;
   }
-  function metaSettings(lm) {
-    var d = { temperature: 0.4, top_p: 0.95, max_output_tokens: 2500, stream: true };
-    var s = lm && lm.settings && lm.settings[lm.model] || {};
-    return { temperature: typeof s.temperature === "number" ? s.temperature : d.temperature,
-      top_p: typeof s.top_p === "number" ? s.top_p : d.top_p,
-      max_output_tokens: typeof s.max_output_tokens === "number" ? s.max_output_tokens : d.max_output_tokens,
-      stream: typeof s.stream === "boolean" ? s.stream : d.stream };
-  }
+  function metaSettings(lm) { return window.SLMetaPlayground.settings(lm&&lm.settings&&lm.settings[lm.model]); }
   function saveMetaSettings(patch) {
     var lm = metaSel();
     lm.settings = lm.settings || {};
     lm.settings[lm.model] = Object.assign({}, metaSettings(lm), patch);
     saveMetaSel({ settings: lm.settings });
   }
-  function paintMetaSettings() {
+  function paintMetaSettings(force) {
     var box = S && S.el && S.el.querySelector("#bdMetaSettings");
     if (!box) return;
-    if (box.contains(document.activeElement)) return; // keep typing
+    if (!force && box.contains(document.activeElement)) return; // keep typing
     var lm = metaSel();
     var set = metaSettings(lm);
+    var effort = ["low", "medium", "high", "max"].indexOf(lm.effort) >= 0 ? lm.effort : "low";
+    var adv=!!(S&&S.metaAdvanced), boardOn=S&&S.boardAI!==false;
+    var exHtml = set.examples.map(function (e, i) {
+      return '<div class="bd-meta-adv__item">' +
+        '<label>Example message ' + (i + 1) + ' role<select data-meta-example-role="' + i + '">' +
+        ["user", "assistant", "system", "developer"].map(function (r) {
+          return '<option value="' + r + '"' + (e.role === r ? " selected" : "") + ">" + r + "</option>";
+        }).join("") + "</select></label>" +
+        '<label>Message<textarea data-meta-example-text="' + i + '" rows="2" maxlength="2000" ' +
+        'placeholder="Example message sent before the chat history">' + E(e.content) + "</textarea></label>" +
+        '<button type="button" class="bd-chip" data-bd="meta-example-remove" data-i="' + i + '">Remove message</button></div>';
+    }).join("");
+    var toolHtml = set.tools.map(function (t, i) {
+      return '<div class="bd-meta-adv__item">' +
+        '<label>Tool name<input data-meta-tool-name="' + i + '" type="text" maxlength="64" value="' + E(t.name) + '" placeholder="get_weather"></label>' +
+        '<label>Description<input data-meta-tool-desc="' + i + '" type="text" maxlength="500" value="' + E(t.description) + '" placeholder="What this tool does"></label>' +
+        '<label>Parameters (JSON Schema)<textarea data-meta-tool-params="' + i + '" rows="3" maxlength="4000" ' +
+        'placeholder="{\"type\":\"object\",\"properties\":{}}">' + E(t.parameters) + "</textarea></label>" +
+        '<button type="button" class="bd-chip" data-bd="meta-tool-remove" data-i="' + i + '">Remove tool</button></div>';
+    }).join("");
     box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
       '<div class="bd-pane__storage bd-meta-settings">' +
       '<p><b>' + E(lm.model) + '</b></p>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
+      '<label>Max tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
-      '<label>Max output tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
-      '<p>Reasoning effort stays in the composer picker.</p></div>';
+      '<p>Reasoning effort stays in the composer picker.</p>' +
+      '<label class="bd-meta-settings__row"><input data-meta-set="stream" type="checkbox"' +
+        (set.stream ? " checked" : "") + '>Streaming</label>' +
+      '<label class="bd-meta-settings__row"><input data-meta-set="web_search" type="checkbox"' +
+        (set.web_search ? " checked" : "") + '>Web search</label>' +
+      (set.web_search ? '<p>Web search on: Meta search grounding; the model decides when to search and sources are listed under the answer.</p>' : "") +
+      '<button type="button" class="bd-chip bd-meta-adv__toggle" data-bd="meta-advanced" aria-expanded="' + adv + '">Advanced ' + (adv ? "\u2212" : "+") + "</button>" +
+      (adv ?
+        '<div class="bd-meta-adv">' +
+        "<p><b>Add message / example</b></p>" + exHtml +
+        '<button type="button" class="bd-chip" data-bd="meta-example-add">Add message</button>' +
+        '<label>Response format<select data-meta-set="response_format"'+(boardOn?' disabled title="Board On uses native draw text"':'')+'>' +
+        [["text", "Text"], ["json_object", "JSON object"], ["json_schema", "JSON schema"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + ((boardOn?"text":set.response_format) === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+        }).join("") + "</select></label>" +
+        (!boardOn && set.response_format === "json_schema"
+          ? '<label>JSON schema<textarea data-meta-set="response_schema" rows="4" maxlength="8000" placeholder="{\"type\":\"object\",\"properties\":{}}">' + E(set.response_schema) + "</textarea></label>"
+          : "") +
+        (boardOn?'<p>Board On uses text format for native board actions. JSON settings are retained for Board Off.</p>':"") + "<p><b>Tools</b></p>" + toolHtml +
+        '<button type="button" class="bd-chip" data-bd="meta-tool-add">Add tool</button>' +
+        "<p>Custom function declarations are a Board Off playground feature. No local implementation is connected; requests are shown as not executed. Argument values are not logged. Board On uses the native board tools.</p>" +
+        "</div>" : "") +
+      "</div>";
   }
   function diag(stage, error) {
     if (!S) return;
@@ -7058,6 +7094,7 @@
       var boardState=body.boardMode?body.boardState:"";
       if (body.boardMode) blog("board-state","native scene "+boardState.length+" chars, scope="+(body.boardObservationScope||"all"));
       var msgs=[{role:"system",content:sys}]
+        .concat(set.examples.filter(function(e){return e.content.trim()&&(!body.boardMode||["user","assistant"].includes(e.role));}).map(function(e){return {role:e.role,content:e.content};}))
         .concat((body.history||[]).slice(-12).map(function(h){return {role:h.role==="assistant"?"assistant":"user",content:String(h.text||"").slice(0,1500)};}))
         .concat([{role:"user",content:String(body.question||"")+
           (boardState?"\n[Current board full state (native data):\n"+boardState+"]":"")+
@@ -7068,43 +7105,47 @@
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: set.max_output_tokens,
         stream: set.stream };
+      var advanced=window.SLMetaPlayground.extras(payload,set,!!body.boardMode);
+      advanced.notes.forEach(function(note){blog("model-settings",note);});
       req = fetch("/api/meta", { method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
-          var t = "";
+          var collector=window.SLMetaPlayground.collector(),t="",j=null;
           if (set.stream && r.ok && r.body && r.body.getReader) {
-            var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
-            for (;;) {
-              var chunk = await reader.read(); if (chunk.done) break;
-              buf += dec.decode(chunk.value, { stream: true });
-              var lines = buf.split("\n"); buf = lines.pop();
-              lines.forEach(function (line) {
-                line = line.trim(); if (line.indexOf("data:") !== 0) return;
-                var data = line.slice(5).trim(); if (!data || data === "[DONE]") return;
-                try { var ev = JSON.parse(data);
-                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(t); }
-                  else if (ev.type === "response.completed" && ev.response && ev.response.output_text) t = ev.response.output_text;
-                  else if (ev.error) { blog("error", "stream error: " + JSON.stringify(ev.error).slice(0, 300)); }
-                } catch (e) {}
-              });
+            var reader=r.body.getReader(),dec=new TextDecoder(),buf="";
+            function lineIn(line){
+              line=line.trim();if(line.indexOf("data:")!==0)return;
+              var dat=line.slice(5).trim();if(!dat||dat==="[DONE]")return;
+              try{var ev=JSON.parse(dat);collector.event(ev);
+                if(ev.type==="response.output_text.delta")onText(collector.result().text);
+                else if(ev.type==="response.in_progress")onProgress({stage:"thinking"});
+              }catch(e){}
             }
+            for(;;){var chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});var lines=buf.split("\n");buf=lines.pop();lines.forEach(lineIn);}
+            buf+=dec.decode();if(buf)buf.split("\n").forEach(lineIn);
           } else {
-            var j = await r.json().catch(function () { return {}; });
-            t = j.output_text || (j.output || []).map(function (o) {
-              return (o.content || []).map(function (c) { return c.text || ""; }).join("");
-            }).join("") || (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "";
-            if (!r.ok) {
-              var reason;
-              if (j.error === "meta_key_not_configured" || r.status === 501)
-                reason = "Meta API key is not set on Cloudflare yet. Add the META_API_KEY secret in Worker Settings > Variables and Secrets, then Retry.";
-              else if (r.status === 404 || r.status === 405 || /text\/html/i.test(r.headers.get("content-type") || ""))
-                reason = "/api/meta is not available on this host (GitHub Pages has no backend). Open the Cloudflare workers.dev link instead (your key is sent through its Worker), then Retry.";
-              else reason = (j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 250)
-                : "Meta API request failed (HTTP " + r.status + ") via /api/meta. Check the Cloudflare META_API_KEY secret and model.";
-              diag("model call failed", reason);
-              return { _status: r.status || 502, error: "model_failed", reason: reason };
+            j=await r.json().catch(function(){return {};});collector.response(j);
+            if(!r.ok){
+              var reason=j.error==="meta_key_not_configured"||r.status===501?"Meta API key not configured.":
+                (j.error&&(j.error.message||j.error))?blogRedact(String(j.error.message||j.error),250):"Meta API request failed (HTTP "+r.status+").";
+              diag("model call failed",reason);return {_status:r.status||502,error:"model_failed",reason:reason};
             }
+          }
+          var result=collector.result();t=result.text;
+          if(result.failed||body.boardMode&&window.SLBoardDSL.extract(t).pending)
+            return {_status:502,error:"incomplete-provider-response",reason:"Model response did not finish; no board action executed."};
+          if(result.searches||result.citations.length)blogDetail("tool-result",{surface:"provider",op:"web_search",calls:result.searches,citations:result.citations.length,elapsedMs:Date.now()-started});
+          if(result.calls.length){
+            result.calls.forEach(function(c){
+              blogDetail("tool-call",{surface:"provider",name:c.name,argumentShape:c.argumentShape,status:"requested",providerElapsedMs:Date.now()-started});
+              blogDetail("tool-result",{surface:"provider",name:c.name,status:"not_executed",ok:false,reason:"No local function attached",executionMs:null});
+            });
+            t+=(t?"\n\n":"")+result.calls.map(function(c){return "Tool call requested: "+c.name+" (arguments omitted; no local function attached, not executed).";}).join("\n");
+          }
+          if(result.citations.length&&t){
+            var fresh=result.citations.filter(function(c){return t.indexOf(c.url)<0;});
+            if(fresh.length)t+="\n\nSources:\n"+fresh.map(function(c,i){return (i+1)+". ["+c.title+"]("+c.url+")";}).join("\n");
           }
           if (r.ok && t) {
             t = String(t);
@@ -8729,11 +8770,45 @@
     elInner.addEventListener("change", function (e) {
       if (e.target && e.target.matches && e.target.matches("[data-meta-set]")) {
         var k = e.target.getAttribute("data-meta-set"), patch = {};
-        if (k === "stream") patch.stream = !!e.target.checked;
+        if(!["stream","web_search","response_format","response_schema","temperature","top_p","max_output_tokens"].includes(k))return;
+        if(S.boardAI!==false&&(k==="response_format"||k==="response_schema"))return;
+        if (k === "stream" || k === "web_search") patch[k] = !!e.target.checked;
+        else if (k === "response_format" || k === "response_schema") patch[k] = e.target.value;
         else { var v = parseFloat(e.target.value); if (!isFinite(v)) return;
           patch[k] = k === "max_output_tokens" ? Math.round(Math.max(64, Math.min(32000, v)))
             : Math.max(0, Math.min(k === "temperature" ? 2 : 1, v)); }
-        saveMetaSettings(patch); setStatus("Model settings saved for " + metaSel().model + ".");
+        saveMetaSettings(patch);
+        blog("state", "model setting " + k + " = " +
+          (k === "response_schema" ? "(" + String(patch[k]).length + " chars)" : patch[k]));
+        setStatus("Model settings saved for " + metaSel().model + ".");
+        if (k === "web_search" || k === "response_format") paintMetaSettings(true);
+        return;
+      }
+      var exRole = e.target && e.target.getAttribute && e.target.getAttribute("data-meta-example-role");
+      var exText = e.target && e.target.getAttribute && e.target.getAttribute("data-meta-example-text");
+      if (exRole != null || exText != null) {
+        var cur = metaSettings(metaSel()), idx = +(exRole != null ? exRole : exText);
+        if (cur.examples[idx]) {
+          if (exRole != null) cur.examples[idx].role = e.target.value;
+          else cur.examples[idx].content = e.target.value;
+          saveMetaSettings({ examples: cur.examples });
+          setStatus("Example messages saved for " + metaSel().model + ".");
+        }
+        return;
+      }
+      var toolField = null, toolIdx = null;
+      [["data-meta-tool-name", "name"], ["data-meta-tool-desc", "description"],
+       ["data-meta-tool-params", "parameters"]].forEach(function (pair) {
+        var v2 = e.target && e.target.getAttribute && e.target.getAttribute(pair[0]);
+        if (v2 != null) { toolField = pair[1]; toolIdx = +v2; }
+      });
+      if (toolField) {
+        var curT = metaSettings(metaSel());
+        if (curT.tools[toolIdx]) {
+          curT.tools[toolIdx][toolField] = e.target.value;
+          saveMetaSettings({ tools: curT.tools });
+          setStatus("Tools saved for " + metaSel().model + ".");
+        }
         return;
       }
       if (e.target && e.target.matches && e.target.matches("[data-bd-effort]")) {
@@ -8860,6 +8935,26 @@
       if (pace) { var v=+pace.getAttribute("data-bd-pace");if([4400,2600,1500].includes(v)){S.pace=v;save();}paintPanel();setPacePop(false,true);return; }
       if (e.target.closest(".sidebar")) { var libGen = captureGen();
         setTimeout(function () { if (genCurrent(libGen)) syncLibrary(); }, 700); } // manual library edits persist
+      var metaAdv = e.target.closest('[data-bd="meta-advanced"]');
+      if (metaAdv) { S.metaAdvanced = !S.metaAdvanced; paintMetaSettings(true); return; }
+      var metaExAdd = e.target.closest('[data-bd="meta-example-add"]');
+      if (metaExAdd) { var curA = metaSettings(metaSel());
+        if (curA.examples.length < 8) { curA.examples.push({ role: "user", content: "" });
+          saveMetaSettings({ examples: curA.examples }); }
+        paintMetaSettings(true); return; }
+      var metaExRem = e.target.closest('[data-bd="meta-example-remove"]');
+      if (metaExRem) { var curR = metaSettings(metaSel());
+        curR.examples.splice(+metaExRem.getAttribute("data-i"), 1);
+        saveMetaSettings({ examples: curR.examples }); paintMetaSettings(true); return; }
+      var metaToolAdd = e.target.closest('[data-bd="meta-tool-add"]');
+      if (metaToolAdd) { var curTA = metaSettings(metaSel());
+        if (curTA.tools.length < 8) { curTA.tools.push({ name: "", description: "", parameters: "" });
+          saveMetaSettings({ tools: curTA.tools }); }
+        paintMetaSettings(true); return; }
+      var metaToolRem = e.target.closest('[data-bd="meta-tool-remove"]');
+      if (metaToolRem) { var curTR = metaSettings(metaSel());
+        curTR.tools.splice(+metaToolRem.getAttribute("data-i"), 1);
+        saveMetaSettings({ tools: curTR.tools }); paintMetaSettings(true); return; }
       var metaModel = e.target.closest("[data-bd-meta-model]");
       if (metaModel && !metaModel.disabled) {
         saveMetaSel({ model: metaModel.getAttribute("data-bd-meta-model") });
@@ -8951,6 +9046,12 @@
         S.visibleMessages = (S.visibleMessages || 80) + 80; paintMsgs();
         history.scrollTop = history.scrollHeight - oldHeight;
       }
+      else if(act==="cloud-enable"){
+        if(S.store?.enableCloud?.(true))paintChats();
+      }
+      else if(act==="cloud-pause"){
+        if(S.store?.enableCloud?.(false))paintChats();
+      }
       else if (act === "export-legacy") { var legacy=S.store?.exportLegacy?.(); if (legacy) download("study-board-legacy.json", new Blob([JSON.stringify(legacy,null,2)],{type:"application/json"})); }
       else if (act === "export-chats") exportAllChats();
       else if (act === "import-chats") elInner.querySelector("#bdImport").click();
@@ -8976,7 +9077,7 @@
       else if (act === "pack") {setPacePop(false,false);S.controls=false;S.modelpop=false;setBoardEffortOpen(false,false);closeComposerMenu();paintPanel();paintModel();S.packpop=!S.packpop;paintPack();if(S.packpop){var p=elInner.querySelector(".bd-packopt.is-on");if(p)p.focus();}}
       else if (act === "board-ai") { S.boardAI = S.boardAI === false;
         try { localStorage.setItem("studylab:board-ai-v1", S.boardAI ? "1" : "0"); } catch (e) {}
-        blog("board-ai", S.boardAI ? "on" : "off"); paintComposer();
+        blog("board-ai", S.boardAI ? "on" : "off"); paintComposer(); paintMetaSettings(true);
         setStatus(S.boardAI ? "Board On — AI can draw with all board tools." : "Board Off — plain chat only."); }
       else if (act === "panel-close") setPanel(false);
       else if (act === "controls") { S.packpop=false;paintPack();S.memoryOnly=false;setPacePop(false,false); S.controls = !S.controls; setBoardEffortOpen(false,false); S.modelpop=false; paintModel(); closeComposerMenu(); if (S.controls && innerWidth < 1200 && S.chatsOpen) setPane(false); paintPanel(); if(S.controls) { var first=elInner.querySelector("#bdOpts button:not([disabled])"); if(first)first.focus(); } }

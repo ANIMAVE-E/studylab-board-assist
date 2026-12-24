@@ -1,3 +1,5 @@
+import { assistBoards, BoardChatStore } from "./chat-store.js";
+export { BoardChatStore };
 // Cloudflare Worker entry for Study Lab Board + AI Assist.
 //
 // Serves the static board from Workers Static Assets (env.ASSETS) and
@@ -29,11 +31,7 @@ export default {
         message: "Use /api/meta on this host." }, 501);
     }
     if (url.pathname === "/api/assist-boards") {
-      return new Response(JSON.stringify({ error: "local_only",
-        message: "Boards are saved on this device on this host." }),
-        { status: 501, headers: { "content-type": "application/json",
-          "cache-control": "no-store",
-          "x-assist-boards-mode": "local-only" } });
+      return assistBoards(request,env,url);
     }
 
     // Everything else: static assets (index.html, public/study/**, ...).

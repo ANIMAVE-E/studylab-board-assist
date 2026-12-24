@@ -36,9 +36,13 @@ owner instead of adding it.
 - **The board is its tool.** When Board is On, the board is part of
   the model — not a separate app it talks about. It sees the full
   board state and acts on the board directly.
-- Board Off = plain chat only. Board On = chat + full board access.
-- Model settings in the left pane are only: temperature, top_p, max
-  output tokens. Reasoning effort is in the composer picker (default
+- Board Off = plain chat only. Board On = chat for conversation and learner
+  input; the board is the primary surface for written explanations and drawings.
+  No fixed lesson sequence. Chat backup is optional; see brain/CHAT-SYNC.md.
+- Model settings in the left pane include temperature, top_p, max
+  output tokens, optional streaming/web search and advanced playground settings.
+  Board On retains the native drawing protocol; JSON response formats and
+  unattached custom function declarations are available only in Board Off. Reasoning effort is in the composer picker (default
   Low). There is no in-interface API-key field; the Meta key lives
   only as the Cloudflare Worker runtime secret `META_API_KEY`. Never
   ask the owner to paste a key in chat.

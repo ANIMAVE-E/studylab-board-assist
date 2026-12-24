@@ -74,3 +74,5 @@ or image file bytes are included. Known credential-shaped strings and
 sensitive JSON fields are redacted before logging and again server-side.
 
 Free-form settings are recorded by field/type, not value. Clicked URLs log only the origin (not path/query/hash). Existing local log entries are sanitized on read, and the server sanitizes historical entries when read or appended. This does not guarantee that all arbitrary unlabelled strings are credentials; never paste real API keys into chat or learning content.
+
+Provider function requests log only the name, argument shape/count/types, and timing; raw argument values are never recorded. Unattached functions are reported as not executed. Advanced setting and example contents are not written to the interaction-change log.

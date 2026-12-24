@@ -2038,3 +2038,10 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .bd-ai-cursor { transition: none; }
   .bd-ai-cursor.is-click .bd-ai-cursor__ring { animation: none; } }
+
+/* Optional playground settings */
+.bd-meta-adv { display: flex; flex-direction: column; gap: 8px;
+  border-top: 1px solid var(--border-soft); padding-top: 8px; }
+.bd-meta-adv__item { display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--border-soft); border-radius: var(--r-ctl); padding: 8px; }
+.bd-meta-adv .bd-chip, .bd-meta-adv__toggle { min-height: 40px; align-self: flex-start; }
