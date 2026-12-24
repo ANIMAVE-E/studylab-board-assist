@@ -4999,7 +4999,11 @@
         }).join(" ");
       }).join(" ").replace(/\s+/g, " ").trim();
     }
-    if (text.length > 300) text = text.slice(0, 297).replace(/\s+\S*$/, "") + "\u2026";
+    if (text.length > 300) {
+      var cut = text.slice(0, 300);
+      var sent = cut.match(/^[\s\S]*[.!?](?=\s|$)/);
+      text = sent && sent[0].length >= 80 ? sent[0].trim() : cut.replace(/\s+\S*$/, "").trim();
+    }
     return text;
   }
   function textSkeleton(id, text, x, y, kind) {
@@ -5621,7 +5625,7 @@
             // Missing elements / bad targets remain hard failures.
             var ok = !!(result && result.ok) && !missing.length &&
               !badTargets.length;
-            if (ok && geoIssues.length) S.lastGeoIssues = geoIssues.slice(0, 6);
+            if (ok) S.lastGeoIssues = geoIssues.slice(0, 6);
             if (!ok && result && result.ok && ++tries <= 10 &&
                 gen === S.turnGen && !S.stopAsk && genCurrent(drawGen))
               return new Promise(function (res) {
@@ -5795,6 +5799,8 @@
         syncTeacherSession({ phase: "running", pendingCheck: null });
       else if (candidateQ)
         syncTeacherSession({ phase: "waiting_answer" });
+      else
+        syncTeacherSession({ phase: "idle" });
       saveNow(); paintPlayer();
       if (note) setStatus(note);
       else if (S.agenda && S.agenda.stoppedAt) setStatus(stoppedCopy(S.agenda));
