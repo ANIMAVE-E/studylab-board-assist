@@ -246,6 +246,22 @@ const priorCount=payloads.length;assert(w.T.ask('हाँ हाँ'));await n8
 assert.equal(payloads.length,priorCount+1,'acknowledgment goes through the actual model path, not a deterministic laser command');
 assert(payloads.at(-1).input.some(x=>x.role==='user'&&x.content.includes('हाँ हाँ')));
 assert(!S.busy);
+// Light pre-context carries the actual screen as information (phone here),
+// with the soft horizontal-blackboard suggestion, no strict layout rule.
+{
+ const sys=payloads.at(-1).input.find(x=>x.role==='system').content;
+ assert(sys.includes('390x800')&&sys.includes('a phone'),'phone viewport in pre-context: '+sys.slice(0,400));
+ assert(sys.includes('wide horizontal blackboard')&&sys.includes('not a rule'),'soft horizontal suggestion');
+ assert(sys.includes('next diagram'),'diagram pacing suggestion');
+ // Same ask on a laptop screen reports the laptop viewport instead.
+ w.sandbox.innerWidth=1440;w.sandbox.innerHeight=900;
+ const c2=payloads.length;assert(w.T.ask('Explain caching on the board'));await n8Tick(80);
+ assert(payloads.length>=c2+1);
+ const sys2=payloads[c2].input.find(x=>x.role==='system').content;
+ assert(sys2.includes('1440x900')&&sys2.includes('laptop/desktop'),'laptop viewport in pre-context');
+ assert(!S.busy);
+ w.sandbox.innerWidth=390;w.sandbox.innerHeight=800;
+}
 const boardHost=w.elInner.querySelector('.bd-board');boardHost.clientWidth=390;boardHost.clientHeight=750;
 const beforeLaser=w.created.filter(e=>e.getAttribute('class')==='bd-laser-trail').length;
 providerReply='Okay, let us continue.\ntool: laser';assert(w.T.ask('हाँ हाँ'));await n8Tick(50);

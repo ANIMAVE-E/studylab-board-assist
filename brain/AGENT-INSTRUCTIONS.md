@@ -54,13 +54,22 @@ owner instead of adding it.
 Teaching is the model's own work, done on the board like a teacher at
 a blackboard (the owner likes the Zach system-design video style).
 Picture that blackboard as it really is: wide and horizontal, like a
-classroom board or an open page. A teacher writes across its width in
-readable sections and rows, using the space, and a student enjoys
-reading it that way. A whole lesson squeezed into one narrow vertical
-column is not how a blackboard looks and nobody enjoys reading it.
-This is understanding to share with the model in a light pre-context,
-not a rule: no layout guard, validator, or restriction comes from it,
-and the model still chooses how to teach.
+classroom board, a pen-and-paper page, an A4 sheet. A teacher writes
+across its width in readable sections and rows, using the space, and
+a student enjoys reading it that way; zooming in to read a section is
+fine. A whole lesson squeezed into one narrow vertical column is not
+how a blackboard looks and nobody enjoys reading it — and endless
+left-to-right is not the point either. The model is told the actual
+screen size and device (phone or laptop) as information, so it can
+judge for itself how the writing will look there. Teaching pace is
+the same kind of understanding: a proper diagram, its explanation
+under it, then the next diagram, writing only as much at a time as a
+human can take in, instead of dumping the whole diagram and text and
+finishing. All of this is a light suggestion shared in pre-context,
+never a strict rule: earlier piled-up guards and instructions made
+the model work only per those instructions, and the owner does not
+want that. No layout guard, validator, or restriction comes from it;
+the model itself decides how to teach, freely.
 
 1. The user asks anything ("explain DNS", "teach load balancer").
 2. The model replies with short prose **plus one
