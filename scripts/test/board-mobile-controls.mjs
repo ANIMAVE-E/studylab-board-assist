@@ -165,13 +165,29 @@ let S=w.T.state();
 const fab=new N8El('button');fab.setAttribute('data-bd','panel');fab.closest=sel=>sel==='.bd-fab'||sel==='[data-bd]'?fab:null;
 S.panel=false;w.elInner.emit('pointerdown',{target:fab,pointerId:13});assert(!S.panel,'do not open or hide on pointerdown');
 w.elInner.emit('click',{target:fab});assert(S.panel,'single tap click opens Assist');
+function mobileClick(act){const b=new N8El('button');b.setAttribute('data-bd',act);b.closest=sel=>sel==='[data-bd]'?b:null;w.elInner.emit('click',{target:b});}
+assert(w.elInner.innerHTML.includes('bdMobileSettings')&&w.elInner.innerHTML.includes('bd-thinking-trace'),'in-place settings and trace mounted');
+mobileClick('mobile-gear');assert.equal(S.mobilePage,'settings');assert(w.elInner.querySelector('.bd-card').classList.contains('is-mobile-settings'));
+mobileClick('mobile-storage');assert.equal(S.mobilePage,'storage');assert.equal(w.elInner.querySelector('#bdMobileBody').getAttribute('data-page'),'storage');
+mobileClick('mobile-back');assert.equal(S.mobilePage,'settings');
+mobileClick('mobile-advanced');assert.equal(S.mobilePage,'advanced');assert(S.metaAdvanced);
+mobileClick('mobile-log');assert.equal(S.mobilePage,'log');
+mobileClick('mobile-back');mobileClick('mobile-back');assert(!S.mobilePage);assert(w.elInner.querySelector('#bdMobileSettings').hidden);
+const webKey='studylab:meta-server-v1';mobileClick('mobile-web');assert.equal(JSON.parse(w.store.get(webKey)).settings['muse-spark-1.3'].web_search,true);
+mobileClick('mobile-web');assert.equal(JSON.parse(w.store.get(webKey)).settings['muse-spark-1.3'].web_search,false);
+mobileClick('mobile-history');assert(S.mobileHistory);mobileClick('mobile-history');assert(!S.mobileHistory);
+const blankCard=new N8El();blankCard.closest=sel=>sel==='.bd-card'?blankCard:null;
+w.elInner.emit('pointerup',{target:blankCard,pointerType:'touch',clientX:100,clientY:100});assert(S.panel,'first tap does not close');
+w.elInner.emit('pointerup',{target:blankCard,pointerType:'touch',clientX:100,clientY:100});assert(!S.panel&&S.mobileCollapsed,'second tap collapses');
+w.elInner.emit('click',{target:fab});assert(S.panel&&!S.mobileCollapsed,'single tap restores without long press');
+
 for(const val of ['medium','high','max','low']){
   const option=new N8El('button');option.setAttribute('data-bd-effort-value',val);option.closest=sel=>sel==='[data-bd-effort-value]'||sel==='.bd-effort-chip'?option:null;
   S.effortChoices=['low','medium','high','max'];S.effortpop=true;w.elInner.emit('pointerdown',{target:option,pointerId:14});w.elInner.emit('click',{target:option});
   assert.equal(w.T.standaloneEffort(),val,'selected actual standalone value '+val);
-  S.boardAI=false;assert(w.T.ask('Explain fixture concept '+val));await n8Tick(30);
+  S.boardAI=false;assert(w.T.ask('Explain fixture concept '+val));assert(S.mobileThinking,'outline starts while provider waits');await n8Tick(30);
   assert.equal(payloads.at(-1).reasoning.effort,val,'actual serialized provider effort '+val);
-  assert(!S.busy);
+  assert(!S.busy);assert(!S.mobileThinking,'thinking stops after response');
 }
 providerReply='[[action: delete-all-chats]]';S.boardAI=false;
 assert(w.T.ask('Please manage my unwanted conversations'));await n8Tick(20);
@@ -191,4 +207,4 @@ m.appState.selectedElementsAreBeingDragged=false;w.T.finishCanvasGesture({pointe
 assert.equal(w.records.get(movedId).scene.elements[0].x,234);assert.equal(w.records.get(movedId).scene.elements[0].y,456);
 w.BP.teardown();w.BP.render(['board'],w.elInner,w.elFoot);await w.settle();
 assert.equal(w.T.state().chatId,movedId);assert.equal(w.T.state().scene.elements[0].x,234);assert.equal(w.T.state().scene.elements[0].y,456);
-w.BP.teardown();console.log('PASS actual phone-width entry point, single tap, four stored/payload efforts, explicit approval/cancel/stale scope, provider-requested deletion, native drag release and reload');process.exit(0);
+w.BP.teardown();console.log('PASS actual phone-width entry point, in-card settings, advanced, history, web search, double tap collapse/single tap restore, thinking lifecycle, four stored/payload efforts, explicit approval/cancel/stale scope, provider-requested deletion, native drag release and reload');process.exit(0);

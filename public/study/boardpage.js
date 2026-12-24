@@ -1205,6 +1205,7 @@
       '</div>' + (S.store?.quarantineExists?.() ? '<p>Older local boards without verified ownership are retained on this device. Import an export you can verify belongs to you.</p>' : '') + '</div>';
     list.innerHTML = h;
     paintMetaSettings(); paintLog();
+    paintMobileComposer();
     var rep = S.el.querySelector(".bd-pane__replay");
     if (rep) rep.hidden = !S.replayMode;
     var nb = S.el.querySelector('.bd-pane__new');
@@ -1229,6 +1230,7 @@
     invalidateTurnWork("chat-switch"); // no ghost timers/reveal from the old chat
     S.busy = false; S.stopAsk = false; S.replaySnapshot = null;
     S._canvasPointerIds=new Set(); S.lastCanvasInput=0;
+    S.mobileDrawing=false; S.mobileHistory=false; S.mobilePage="";
     S.chatId = c.id; S.chatMeta = { t: c.t || "New chat", u: c.u || Date.now(), rn: c.rn || undefined };
     S.displayedBase = S.store.baseline(c.id);
     S.savedSignature = chatHasContent(c) ? JSON.stringify(Object.assign({}, durableChat(c), { u: 0 })) : null;
@@ -2081,7 +2083,7 @@
     // Assist sheet OPEN: inset by its actual intersection. A sheet that
     // is animating CLOSED (play/annotate just closed it) must not inset:
     // fitting to the leaving sheet shrank the diagram into the top strip.
-    var sheet = S.el.querySelector(".bd-chat");
+    var sheet = S.el.querySelector(mobileComposer()?".bd-form":".bd-chat");
     if (sheet && S.panel && getComputedStyle(sheet).visibility !== "hidden") {
       var cr = sheet.getBoundingClientRect();
       var ix = Math.min(cr.right, hr.right) - Math.max(cr.left, hr.left);
@@ -2120,7 +2122,7 @@
     if(!els.length||!st0) return 0;
     // Explicit focus is supposed to show the board; close a full phone
     // overlay rather than shrinking to the few pixels behind it.
-    if(S.panel && innerWidth<900 && awarenessViewport(st0).usable.h<120) setPanel(false);
+    // Mobile composer stays visible unless the learner collapses it.
     var v=awarenessViewport(st0), t=A.fit(els,v,{maxZoom:1.1,minZoom:.1});
     if(!t) return 0;
     S.lastZoom=ids.slice(); S.lastFitZoom=t.zoom; S.overview=!!opts.overview;
@@ -2883,7 +2885,7 @@
           Promise.resolve(f.text()).then(function (t) {
             if(S!==fileMine||S.chatId!==fileChat||S.chatGen!==fileGen||S.turnGen!==fileTurn)return;
             var r = loadSceneData(JSON.parse(t), "open-file " + (f.name || ""));
-            if (typeof setPanel === "function") setPanel(false);
+            if (typeof setPanel === "function" && !mobileComposer()) setPanel(false);
             blog(r.ok ? "board-action" : "error", r.line || r.error);
           }).catch(function (e) {
             blog("error", "board-action open-file failed: " + (e && e.message || e)); });
@@ -3203,6 +3205,7 @@
     els.forEach(function(e){if(e.containerId&&allIds.has(e.containerId)&&allIds.has(e.id)){if(!bound.has(e.containerId))bound.set(e.containerId,[]);bound.get(e.containerId).push(e.id);}});
     order=order.filter(function(id){var e=byId.get(id);return !(e&&e.containerId&&allIds.has(e.containerId));});
     if (!api || !order.length) return Promise.resolve(0);
+    mobileDrawingStarted();
     var reduced = typeof window !== "undefined" && window.matchMedia &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) { blog("board-cursor", "reduced motion: instant reveal");
@@ -3439,6 +3442,7 @@
     if (!S) return;
     t = stripMarkers(t || "");
     var n = S.el.querySelector(".bd-status"); if (n) n.textContent = t || "";
+    if(n)n.classList.toggle("bd-mobile-thinking-status",/^AI Assist is thinking/i.test(t));
     var note = S.el.querySelector(".bd-sheet__note");
     if (note) { note.textContent = t || ""; note.hidden = !t; }
     if (t) blog("status", t);
@@ -3447,23 +3451,25 @@
   // ---- dashboard panel (left rail on desktop, bottom sheet on phones) ---
   function setPanel(open) {
     if (!S) return;
-    if (open) { // Phone fix: library/find sidebar (z93) covered the Assist
+    if (open && !mobileComposer()) { // Phone fix: library/find sidebar (z93) covered the Assist
       // sheet (z92), so after "open the library" the composer was
       // unclickable and Assist looked dead. Opening Assist closes it.
       try { var _api = rawApi(); if (_api) _api.updateScene({ appState:
         { openSidebar: null, openMenu: null, openDialog: null } }); } catch (e) {}
     }
-    if(!open){setPacePop(false,false);S.packpop=false;}S.panel = !!open; if(!open) { S.controls=false; S.modelpop=false; setBoardEffortOpen(false,false); paintPanel(); }
+    if(!open){setPacePop(false,false);S.packpop=false;S.mobilePage="";S.mobileHistory=false;}S.panel = !!open; if(!open) { S.controls=false; S.modelpop=false; setBoardEffortOpen(false,false); paintPanel(); }
     if (S.panel && innerWidth < 1200) { S.chatsOpen = false; if (S.controls) { S.controls = false; paintPanel(); } } // phone drawers start closed, chat full-screen
-    if (S.panel) paintChats();
+    if (S.panel) { S.mobileCollapsed=false; paintChats(); } else if(mobileComposer()) S.chatsOpen=false;
     S.el.querySelector(".bd").classList.toggle("is-sheet", S.panel);
     var t = S.el.querySelector('[data-bd="panel"]');
-    if (t) t.setAttribute("aria-expanded", String(S.panel));
+    if (t) {t.setAttribute("aria-expanded", String(S.panel));t.classList.toggle("is-mobile-collapsed",!!S.mobileCollapsed&&!S.panel);}
     var panel = S.el.querySelector(".bd-chat");
     if (panel) {
       panel.setAttribute("aria-hidden", String(!S.panel));
-      panel.classList.toggle("is-mini", !!S.sheetMini);
+      panel.classList.toggle("is-mini", !!S.sheetMini && !mobileComposer());
+      panel.classList.toggle("is-mobile-collapsed",!!S.mobileCollapsed);
     }
+    paintMobileComposer();
     paintPlayer(); // teacher/answer bar yields to the open panel
     var miniBtn = S.el.querySelector('[data-bd="sheet-mini"]');
     if (miniBtn) {
@@ -3665,6 +3671,77 @@
   function composerIcon(name) {
     return '<svg class="kiro-composer-icon'+(name === "down" ? ' kiro-composer-chevron' : '')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(COMPOSER_PATHS[name] || "")+'</svg>';
   }
+  function mobileComposer() { return innerWidth < 900; }
+  function mobileGlyph(name) {
+    var paths = {
+      gear:'<polygon points=" 8.94,4.61 10.13,4.22 10.03,1.38 13.97,1.38 13.87,4.22 15.06,4.61 15.06,4.61 16.18,5.18 18.12,3.10 20.90,5.88 18.82,7.82 19.39,8.94 19.39,8.94 19.78,10.13 22.62,10.03 22.62,13.97 19.78,13.87 19.39,15.06 19.39,15.06 18.82,16.18 20.90,18.12 18.12,20.90 16.18,18.82 15.06,19.39 15.06,19.39 13.87,19.78 13.97,22.62 10.03,22.62 10.13,19.78 8.94,19.39 8.94,19.39 7.82,18.82 5.88,20.90 3.10,18.12 5.18,16.18 4.61,15.06 4.61,15.06 4.22,13.87 1.38,13.97 1.38,10.03 4.22,10.13 4.61,8.94 4.61,8.94 5.18,7.82 3.10,5.88 5.88,3.10 7.82,5.18 8.94,4.61" fill="currentColor" stroke="currentColor" stroke-width=".5" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.7" fill="currentColor" stroke="var(--kc-shelf,#162235)" stroke-width=".85"/>',
+      web:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18m0-18a14 14 0 0 0 0 18"/>',
+      newchat:'<path d="M16 3.7A10.7 10.7 0 0 0 2 12q0 4.2 3.3 7.1l-1.2 3.1 4.2-1.7A10.7 10.7 0 0 0 22 9.7M20 1v6m-3-3h6"/><circle cx="7" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="17" cy="12" r="1.1"/>',
+      chats:'<path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/>',
+      log:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 8 4 4-4 4m7 0h3"/>',
+      storage:'<path d="M4 7h16v13H4zM2 4h20v3H2zM9 11h6"/>',
+      model:'<path d="M5 7h14M5 12h14M5 17h14M8 5v4m8 1v4m-6 1v4"/>',
+      bot:'<rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/>',
+      board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-4 3 2 4-5"/>'
+    };
+    return '<svg class="bd-mobile-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.model)+'</svg>';
+  }
+  function mobileSettingsHTML() {
+    var items=[["board-ai","board","Board On"],["mobile-chats","chats","Chats"],["newchat","newchat","New chat"],["mobile-modelsettings","model","Model settings"],["mobile-advanced","model","Advanced"],["mobile-log","log","Live log"],["mobile-storage","storage","Storage"]];
+    return '<div class="bd-mobile-grid">'+items.map(function(a){return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'">'+mobileGlyph(a[1])+'<span>'+a[2]+'</span></button>';}).join("")+'</div>';
+  }
+  function paintMobileComposer() {
+    if(!S||!S.el)return;
+    var card=S.el.querySelector(".bd-card"), view=S.el.querySelector("#bdMobileSettings"), pane=S.el.querySelector("#bdChats"), chat=S.el.querySelector(".bd-chat");
+    if(!card||!view||!pane||!chat)return;
+    var mobile=mobileComposer(), page=mobile?(S.mobilePage||""):"";
+    S.mobileViewport=mobile;
+    var body=S.el.querySelector("#bdMobileBody"), grid=S.el.querySelector("#bdMobileGrid"), head=S.el.querySelector("#bdMobileTitle");
+    var scrim=S.el.querySelector(".bd-pane-scrim");
+    if(mobile&&body&&pane.nodeType===1&&pane.parentNode!==body) body.appendChild(pane);
+    if(!mobile&&scrim&&scrim.parentNode&&pane.nodeType===1&&pane.parentNode!==scrim.parentNode) scrim.parentNode.insertBefore(pane,scrim);
+    view.hidden=!page;
+    card.classList.toggle("is-mobile-settings",!!page);
+    card.classList.toggle("is-board-on",S.boardAI!==false);
+    card.classList.toggle("is-mobile-thinking",!!S.busy&&!!S.mobileThinking);
+    chat.classList.toggle("is-mobile-history",!!S.mobileHistory);
+    chat.classList.toggle("is-mobile-drawing",!!S.mobileDrawing);
+    if(!mobile){var di=card.querySelector("#bdIn"),db=card.querySelector(".bd-form__bar");if(di)di.inert=false;if(db)db.inert=false;return;}
+    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:""};
+    if(head)head.textContent=labels[page]||"";
+    var back=S.el.querySelector('[data-bd="mobile-back"]');if(back){back.textContent=page==="settings"?"×":"‹";back.setAttribute("aria-label",page==="settings"?"Close settings":"Back to settings");}
+    var stop=S.el.querySelector("#bdMobileStop");if(stop)stop.hidden=!S.busy;
+    if(grid)grid.hidden=page!=="settings";
+    if(body)body.hidden=!page||page==="settings";
+    if(body)body.setAttribute("data-page",page);
+    if(pane){pane.inert=!page||page==="settings";pane.setAttribute("aria-hidden",String(pane.inert));}
+    var gear=S.el.querySelector('[data-bd="mobile-gear"]'), orb=S.el.querySelector('[data-bd="mobile-history"]'), web=S.el.querySelector('[data-bd="mobile-web"]');
+    if(gear)gear.setAttribute("aria-expanded",String(!!page));
+    if(orb)orb.setAttribute("aria-expanded",String(!!S.mobileHistory));
+    if(web){var on=!!metaSettings(metaSel()).web_search;web.setAttribute("aria-pressed",String(on));}
+    var input=card.querySelector("#bdIn"), bar=card.querySelector(".bd-form__bar");
+    if(input)input.inert=!!page;
+    if(bar)bar.inert=!!page;
+  }
+  function mobilePage(page) {
+    if(!S||!mobileComposer())return;
+    S.mobilePage=page||"";S.modelpop=false;S.mobileHistory=false;
+    if(page){var active=document.activeElement;if(active&&active.id==="bdIn"&&active.blur)active.blur();}
+    closeComposerMenu();setBoardEffortOpen(false,false);
+    if(page==="advanced")S.metaAdvanced=true;else if(page==="modelsettings")S.metaAdvanced=false;
+    if(page&&page!=="settings"){S.chatsOpen=true;paintChats();}
+    else {S.chatsOpen=false;paintChats();}
+    paintModel();paintMobileComposer();
+  }
+  function mobileCollapse() {
+    if(!S||!mobileComposer()||!S.panel)return;
+    S.mobilePage="";S.mobileHistory=false;S.mobileCollapsed=true;S.chatsOpen=false;
+    setPanel(false);paintMobileComposer();
+  }
+  function mobileDrawingStarted() {
+    if(!S||!S.busy)return;
+    S.mobileDrawing=true;S.mobileThinking=false;paintMobileComposer();
+  }
   function paintComposer() {
     if (!S || !S.el) return;
     var input = S.el.querySelector("#bdIn"), card = S.el.querySelector(".bd-card");
@@ -3684,10 +3761,8 @@
       held.hidden = !S.composerQueued;
       if (S.composerQueued) { held.querySelector("span").textContent = (S.composerQueued.auto ? "Queued: " : "Held: ") + S.composerQueued.text; }
     }
-    var bai = S.el.querySelector('[data-bd="board-ai"]');
-    if (bai) { var on = S.boardAI !== false; bai.setAttribute("aria-pressed", String(on));
-      bai.classList.toggle("is-on", on);
-      var bs = bai.querySelector("span"); if (bs) bs.textContent = on ? "Board On" : "Board Off"; }
+    S.el.querySelectorAll('[data-bd="board-ai"]').forEach(function(bai){var on=S.boardAI!==false;bai.setAttribute("aria-pressed",String(on));bai.classList.toggle("is-on",on);var bs=bai.querySelector("span");if(bs)bs.textContent=on?"Board On":"Board Off";});
+    paintMobileComposer();
     var mode = card.querySelector(".bd-composer-mode span");
     if(mode)mode.innerHTML=compactIcon(S.mode||"teach"); var mb=card.querySelector(".bd-composer-mode");if(mb){mb.title="Mode: "+(MODES.find(function(m){return m.id===S.mode;})||MODES[0]).label;mb.setAttribute("aria-label",mb.title);}
   }
@@ -4175,7 +4250,7 @@
       // D: "tap Retry" with no button, incl. after reload from history)
       else if (m.retry || (i === lastA && promisesRetry(clean)))
         acts = '<div class="bd-msg__acts"><button type="button" class="bd-chip bd-chip--retry" data-bd-retry="1">Retry</button></div>';
-      return '<div class="bd-msg bd-msg--' + m.r + (m.err ? " bd-msg--err" : "") + '">' +
+      return '<div class="bd-msg bd-msg--' + m.r + (m.err||m.retry||(i===lastA&&promisesRetry(clean)) ? " bd-msg--err" : "") + (m.busy?" bd-msg--busy":"") + (m.busy&&/^(?:AI Assist is )?Thinking|^Drawing on the board/i.test(clean)?" bd-msg--placeholder":"") + (i===S.msgs.length-1?" bd-msg--latest":"") + (i===S.msgs.length-2?" bd-msg--previous":"") + '">' +
         (m.r === "a" ? '<span class="bd-msg__who">' + SPARK + "</span>" : "") +
         '<div class="bd-msg__body">' + E(clean).replace(/\n/g, "<br>")
           .replace(/(^|<br>)(Simple first|Deep|Check|Check feedback \(chapter \d+\)):/g,
@@ -4284,6 +4359,7 @@
     el.querySelector(".bd-ctx__pct").textContent = (source === "estimate" ? "~" : "") + shown + "%";
     el.querySelector(".bd-ctx__bar i").style.width =
       Math.max(pct, pct > 0 ? 2 : 0) + "%";
+    var send=S.el.querySelector(".bd-card .bd-send");if(send){send.style.setProperty("--bd-context",pct+"%");send.title="Send (Enter) · Context "+shown+"%";send.setAttribute("aria-label","Send; context "+shown+" percent");}
     el.title = "Context " + shown + "% (" + source +
       (used != null && limit ? ", " + used + " / " + limit + " tokens" : "") + ")";
   }
@@ -4595,6 +4671,7 @@
     if (!box) return;
     if (blogSync.status.indexOf("not tried") >= 0) blogScheduleSync();
     var rows = blogRead();
+    var oldPre=box.querySelector(".bd-log__pre"), oldLogTop=oldPre&&oldPre.scrollTop, atLogEnd=!oldPre||oldPre.scrollHeight-oldPre.clientHeight-oldPre.scrollTop<12;
     box.innerHTML = '<p class="bd-pane__sec">Live log</p>' +
       '<div class="bd-pane__storage bd-log"><p>Detailed trace: chat output, actual board writes, native tool targets/results, timing and errors. Known credential patterns are redacted. Export for the complete recent trace.</p>' +
       '<pre class="bd-log__pre" aria-label="Live log">' +
@@ -4608,7 +4685,7 @@
       '</div><p>' + rows.length + ' entries saved.</p>' +
       '<p data-bd-log-sync role="status">' + E(blogSync.status) + '</p></div>';
     var pre = box.querySelector(".bd-log__pre");
-    if (pre) pre.scrollTop = pre.scrollHeight;
+    if (pre) pre.scrollTop = atLogEnd ? pre.scrollHeight : oldLogTop;
   }
   // Meta mark: Simple Icons meta.svg, blob d9a1631d1a704ffa2d0c7dd79eb5270e4a8f2dca (CC0; trademark remains Meta's).
   function metaModelMark() { return '<svg class="kc-meta-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z"/></svg>'; }
@@ -4711,7 +4788,8 @@
       META_MODELS.map(function (m) { var on = metaSel().model === m;
         return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
           ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-meta-model="' + E(m) + '"><b>' + E(m) +
-          '</b><small>Meta via Cloudflare /api/meta</small></button>'; }).join("");
+          '</b><small>Meta via Cloudflare /api/meta</small></button>'; }).join("") +
+      '<div class="bd-mobile-only bd-mobile-effort"><b>Reasoning effort</b><div role="group" aria-label="Reasoning effort">'+["low","medium","high","max"].map(function(v){return '<button type="button" data-bd-effort-value="'+v+'" aria-pressed="'+(standaloneEffort()===v)+'"'+(S.busy?' disabled':'')+'>'+effortName(v)+'</button>';}).join("")+'</div></div>';
   }
   function errorText(j) { // plain words for every failure shape; never a raw code
     if (!j) return "AI Assist could not answer just now. Check your connection, then Retry.";
@@ -5084,6 +5162,7 @@
         caret.style.opacity="0";
       }
       async function trace(action) {
+        mobileDrawingStarted();
         var p=action.payload||{}, sk=p.skeleton||(nb.previewAction&&nb.previewAction(action))||geomOf(p.id);
         if (!sk || !visualCurrent()) return;
         var view=safeViewport(sk); if (!view || !visualFor(view)) return;
@@ -5239,6 +5318,7 @@
         boardState:body.boardObservationScope?boardFullStateText(body.boardObservationScope):
           (typeof body.boardState==="string"&&body.boardState||boardFullStateText())});
     }
+    if(S===mine&&seq===S.askSeq){S.mobileThinking=true;paintMobileComposer();}
     var partial = "", gotText = false, started = Date.now(), T = askTimeouts();
     var ctrl = window.AbortController ? new AbortController() : null;
     S.ctrl = ctrl; S.stopAsk = false;
@@ -5255,7 +5335,7 @@
       if (sec >= 4) setStatus("AI Assist is thinking\u2026 " + sec + "s" +
         (sec >= 20 ? " (slow models can take a minute)" : ""));
     }, 1000);
-    function cleanup() { clearTimeout(idleT); clearTimeout(overallT); clearInterval(tickT); }
+    function cleanup() { clearTimeout(idleT); clearTimeout(overallT); clearInterval(tickT); if(S===mine&&seq===S.askSeq){S.mobileThinking=false;paintMobileComposer();} }
     var onText = function (text) {
       if (!boardOwnerCurrent() || S !== mine || seq !== S.askSeq) return;
       if (!live._firstTextAt && String(text || "").trim()) {
@@ -5263,7 +5343,7 @@
         blog("timing", "thinking/first-response " +
           ((live._firstTextAt - started) / 1000).toFixed(1) + "s");
       }
-      partial = text; gotText = true; armIdle();
+      partial = text; gotText = true; S.mobileThinking=false; armIdle();
       var ex = window.SLBoardDSL.extract(text);
       // Transport success is provisional until the host inspects the board.
       live.t = text;
@@ -5527,7 +5607,7 @@
       S._lastAwarenessFit=null;
       var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false, observedChanges=0;
       var hasGeometry=got.lessons.some(function(l){return l.compiled.all.length>0;});
-      if(S.panel&&innerWidth<900)setPanel(false);
+      if(S.panel&&mobileComposer())mobileDrawingStarted();
       for(var blockIndex=0;blockIndex<got.lessons.length;blockIndex++){
         var l=got.lessons[blockIndex];
         if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return;
@@ -5590,7 +5670,7 @@
         setStatus(drawErr||toolRes.failures.length?"Board action incomplete.":"Drawn on the board."); save();
         if(!continueObservation(ctx.live.t))releaseComposerQueue();
       } else {
-        if (drawn && innerWidth < 900) setPanel(false);
+        if (drawn && mobileComposer()) paintMobileComposer();
         if(!continueObservation(ctx.live.t))releaseComposerQueue();
       }
       });
@@ -5610,7 +5690,7 @@
           if (!res.ok) ctx.live.retry = true;
           setBoardFeedback(ctx.live,res.ok?"applied":(res.lines.length?"partial":"failed"),"tool",res.failures,res.lines,null);
           setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
-          setPanel(false); // never cover the board/library (phone + laptop)
+          if(!mobileComposer())setPanel(false);else {S.mobileDrawing=!!res.ok;paintMobileComposer();} // floating card leaves board accessible
           var isLaser2 = (dirs.tools || []).some(function (t) {
             return /laser/.test(String(t).toLowerCase()); });
           if (res.ok && isLaser2) laserTrailDemo();
@@ -5678,7 +5758,7 @@
             operation:"tool",errors:res.failures,notes:res.lines,changes:null})});
           setStatus(res.ok ? res.lines[0] : "Could not do that \u2014 " +
             (res.failures[0] || "unknown error"));
-          setPanel(false); // never cover the board/library (phone + laptop)
+          if(!mobileComposer())setPanel(false);else {S.mobileDrawing=!!res.ok;paintMobileComposer();} // floating card leaves board accessible
           paintMsgs(); save();
           var isLaser = (pureDirs.tools || []).some(function (t) {
             return /laser/.test(String(t).toLowerCase()); });
@@ -5694,7 +5774,7 @@
     var mine = S; // a reply landing after teardown/re-entry must not paint the new page
     var P0 = packs(); if (P0) P0.clearServer("board");
     S.packpop = false;
-    S.busy = true; S.stopAsk = false;
+    S.busy = true; S.stopAsk = false; S.mobileThinking=true; S.mobileDrawing=false; S.mobileHistory=false;
     S.lastAsk = { q: q, displayQ: shownQ, instruction: "", opts: { noUser: true } };
     var seq = ++S.askSeq;
     var qid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
@@ -5893,7 +5973,7 @@
       '<section class="bd" aria-label="Excalidraw Assist board">' +
         '<div class="bd-board"><p class="bd-loading" role="status">Loading the board\u2026</p></div>' +
         '<button type="button" class="bd-fab" data-bd="panel" aria-expanded="false" aria-haspopup="true" ' +
-          'aria-label="Open AI Assist" title="AI Assist: teach me on this board">' + SPARK + "</button>" +
+          'aria-label="Open AI Assist" title="AI Assist: teach me on this board">' + SPARK + '<span class="bd-mobile-bot">'+mobileGlyph("bot")+'</span></button>'  +
         /* Normal teacher bar (N5): gate actions + compact answer
            affordance. No step counter, Next/Previous or Replay here. */
         '<p class="bd-status" aria-live="polite"></p>' +
@@ -5937,7 +6017,7 @@
           '<form class="bd-form"><label class="sr-only" for="bdIn">Ask AI Assist to teach on the board</label>' +
             '<div class="bd-card"><textarea id="bdIn" class="bd-input" rows="1" autocomplete="off" placeholder="Ask anything"></textarea>' +
             '<div class="bd-form__bar"><span class="bd-form__l">' +
-              '<button type="button" class="bd-tool" data-bd="composer-plus" aria-haspopup="true" aria-expanded="false" aria-controls="bdComposerMenu" aria-label="Add context or commands" title="Add context">' + composerIcon("plus") + "</button>" +
+              '<button type="button" class="bd-tool" data-bd="composer-plus" aria-haspopup="true" aria-expanded="false" aria-controls="bdComposerMenu" aria-label="Add context or commands" title="Add context">' + composerIcon("plus") + '<span class="bd-mobile-only bd-mobile-clip">'+composerIcon("clip")+"</span></button>" +
               '<input type="file" id="bdFileIn" accept=".txt,.md,.json,.csv,.js,.py,.html,.css" hidden>' +
               '<div id="bdComposerMenu" class="bd-composer-menu" hidden>' +
                 '<button type="button" data-bd="attach">' + composerIcon("clip") + 'Attach a text file</button>' +
@@ -5948,10 +6028,16 @@
               '<button type="button" class="bd-tool" data-bd="mic" aria-label="Voice input" title="Voice">' + composerIcon("mic") + "</button>" +
               '<button type="submit" class="bd-send" disabled aria-label="Send" title="Send (Enter)">' + composerIcon("up") + "</button>" +
             '<button type="button" class="bd-tool bd-composer-stop" data-bd-stop="1" hidden aria-label="Stop now" title="Stop now">' + composerIcon("stop") + '</button>' +
-            "</span></div></div>" +
+            "</span></div>"+
+            '<button type="button" class="bd-mobile-only bd-mobile-orb" data-bd="mobile-history" aria-label="Show chat history" aria-expanded="false"></button>'+
+            '<div class="bd-mobile-only bd-mobile-settings" id="bdMobileSettings" hidden><div class="bd-mobile-settings-head"><b id="bdMobileTitle">Settings</b><button type="button" id="bdMobileStop" data-bd-stop="1" hidden aria-label="Stop now">Stop</button><button type="button" data-bd="mobile-back" aria-label="Back or close settings">×</button></div><div id="bdMobileGrid">'+mobileSettingsHTML()+'</div><div id="bdMobileBody" hidden></div></div>'+
+            '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true"><rect class="bd-trace-tail" x="1" y="1" width="100%" height="100%" rx="15" pathLength="100"/><rect class="bd-trace-head" x="1" y="1" width="100%" height="100%" rx="15" pathLength="100"/></svg>'+
+            "</div>" +
             '<div id="bdQueued" class="bd-queued" hidden role="status"><span></span><button type="button" data-bd="composer-edit-queue">Edit</button><button type="button" data-bd="composer-cancel-queue" aria-label="Remove queued message">×</button></div>' +
               '<div class="bd-shelf">' +
                 '<span class="bd-shelf__separator" aria-hidden="true"></span><button type="button" class="bd-shelf__chip" data-bd="panel-close" title="Back to board">' + composerIcon("folder") + "<span>Board</span></button>" +
+                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-gear" data-bd="mobile-gear" aria-label="Settings" aria-expanded="false">'+mobileGlyph("gear")+'</button>'+
+                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-web" data-bd="mobile-web" aria-label="Web search" aria-pressed="false">'+mobileGlyph("web")+'</button>'+
                 '<span class="bd-shelf__sp"></span>' +
                 '<button type="button" class="bd-shelf__chip bd-boardai" data-bd="board-ai" aria-pressed="true" title="Board: AI can draw on the Excalidraw board with all tools">' + composerIcon("folder") + '<span>Board On</span></button>' +
                 '<button type="button" class="bd-shelf__chip bd-modelbtn" data-bd="model" aria-haspopup="listbox" aria-expanded="false" aria-label="Model" title="Model"><span class="bd-model-name">Auto</span><span class="bd-model-brand" hidden>' + metaModelMark() + '</span>' + composerIcon("down") + "</button>" +
@@ -6013,6 +6099,7 @@
     // excalidraw.com / libraries / Plus / docs. Sign-in/up goes to OUR
     // login; other Excalidraw links are stopped with a status note.
     // (User-added element links to other sites are untouched.)
+    if(!window.__bdMobileResize){window.__bdMobileResize=true;window.addEventListener("resize",function(){if(S){if(S.mobileViewport!==mobileComposer()){S.mobilePage="";S.mobileHistory=false;S.chatsOpen=!mobileComposer()&&innerWidth>=1200&&S.panePref;paintChats();}paintMobileComposer();}});}
     if (window.visualViewport && !window.__bdVvh) { window.__bdVvh = 1;
       var setVvh = function () { document.documentElement.style.setProperty("--bd-vvh", window.visualViewport.height + "px"); };
       window.visualViewport.addEventListener("resize", setVvh); setVvh(); }
@@ -6074,6 +6161,8 @@
         e.preventDefault(); if (S && !S.busy && ask(e.target.value)) { e.target.value = ""; saveNow(); } paintComposer(); paintCtx(); return;
       }
       if (e.key === "Escape" && S) {
+        if(mobileComposer()&&S.mobilePage){e.preventDefault();mobilePage(S.mobilePage==="settings"?"":"settings");return;}
+        if(mobileComposer()&&S.mobileHistory){e.preventDefault();S.mobileHistory=false;paintMobileComposer();return;}
         var cm = elInner.querySelector("#bdComposerMenu");
         if (cm && !cm.hidden) { e.preventDefault(); closeComposerMenu(); var cb = elInner.querySelector('[data-bd="composer-plus"]'); if (cb) cb.focus(); return; }
         if (S.effortpop) { e.preventDefault(); setBoardEffortOpen(false,true); return; }
@@ -6090,6 +6179,14 @@
       var ren = e.target.closest && e.target.closest("[data-bd-rename-input]");
       if (ren && S && S.renaming === ren.getAttribute("data-bd-rename-input"))
         commitRename(S.renaming, ren.value);
+    });
+    elInner.addEventListener("dblclick",function(e){
+      if(S&&mobileComposer()&&e.target.closest&&e.target.closest(".bd-card")&&!e.target.closest("button,textarea,input,select,label,#bdMobileSettings"))mobileCollapse();
+    });
+    elInner.addEventListener("pointerup",function(e){
+      if(!S||!mobileComposer()||e.pointerType!=="touch"||!e.target.closest||!e.target.closest(".bd-card")||e.target.closest("button,textarea,input,select,label,#bdMobileSettings"))return;
+      var now=Date.now(),prev=S.mobileTap;S.mobileTap={at:now,x:e.clientX,y:e.clientY};
+      if(prev&&now-prev.at<350&&Math.hypot(prev.x-e.clientX,prev.y-e.clientY)<28){S.mobileTap=null;mobileCollapse();}
     });
     elInner.addEventListener("pointerdown", function (e) {
       // Keep the Assist trigger mounted and stationary until its native
@@ -6130,6 +6227,7 @@
           (k === "response_schema" ? "(" + String(patch[k]).length + " chars)" : patch[k]));
         setStatus("Model settings saved for " + metaSel().model + ".");
         if (k === "web_search" || k === "response_format") paintMetaSettings(true);
+        paintMobileComposer();
         return;
       }
       var exRole = e.target && e.target.getAttribute && e.target.getAttribute("data-meta-example-role");
@@ -6192,6 +6290,7 @@
       }
       if (!e.target.closest(".bd-form")) return;
       e.preventDefault();
+      if(S&&mobileComposer()&&S.mobilePage)return; // nested settings fields must never send a draft
       var inp = elInner.querySelector("#bdIn");
       if (!inp) return;
       if (S && !S.busy && ask(inp.value)) { inp.value = ""; saveNow(); }
@@ -6261,14 +6360,14 @@
       var metaModel = e.target.closest("[data-bd-meta-model]");
       if (metaModel && !metaModel.disabled) {
         saveMetaSel({ model: metaModel.getAttribute("data-bd-meta-model") });
-        S.modelpop = false; paintModel(); paintMetaSettings();
+        S.modelpop = false; paintModel(); paintMetaSettings(); paintMobileComposer();
         setStatus("Assist will use " + metaSel().model + " via Cloudflare /api/meta.");
         return;
       }
       var eo = e.target.closest("[data-bd-effort-value]");
       if (eo) { var value=eo.getAttribute("data-bd-effort-value");
         if(S.effortChoices&&S.effortChoices.indexOf(value)>=0)chooseStandaloneEffort(value);
-        setBoardEffortOpen(false,true); paintModel(); return; }
+        setBoardEffortOpen(false,!mobileComposer()); paintModel(); return; }
       var mo = e.target.closest("[data-bd-model]");
       if (mo) { if (window.SL && SL.assist && SL.assist.setModel) SL.assist.setModel(mo.getAttribute("data-bd-model")); S.modelpop = false; paintModel(); return; }
       var mp = e.target.closest("[data-bd-provider]");
@@ -6294,12 +6393,21 @@
         else setStatus("This Check is no longer on the board. Ask to restore it before answering.");
         return;
       }
-      if (act === "panel") { setPanel(true); }
+      if (act === "mobile-gear") { mobilePage(S.mobilePage?"":"settings"); return; }
+      else if (act === "mobile-back") { mobilePage(S.mobilePage==="settings"?"":"settings"); return; }
+      else if (act === "mobile-chats") { mobilePage("chats"); return; }
+      else if (act === "mobile-modelsettings") { mobilePage("modelsettings"); return; }
+      else if (act === "mobile-advanced") { mobilePage("advanced"); return; }
+      else if (act === "mobile-storage") { mobilePage("storage"); return; }
+      else if (act === "mobile-log") { mobilePage("log"); return; }
+      else if (act === "mobile-history") { var next=!S.mobileHistory;mobilePage("");S.mobileHistory=next;paintMobileComposer();if(next){var hm=S.el.querySelector(".bd-msgs");if(hm)hm.scrollTop=hm.scrollHeight;}return; }
+      else if (act === "mobile-web") { saveMetaSettings({web_search:!metaSettings(metaSel()).web_search});paintMetaSettings(true);paintMobileComposer();return; }
+      else if (act === "panel") { setPanel(true); }
       else if (act === "chats") { if (!S.chatsOpen && innerWidth < 1200 && S.controls) { S.controls = false; paintPanel(); } setPane(!S.chatsOpen, S.chatsOpen ? "toggle" : "pane"); }
       else if (act === "opts-close") { S.controls = false; paintPanel(); var teach=elInner.querySelector(".bd-composer-mode"); if(teach)teach.focus(); }
       else if (act === "pane-close") setPane(false, "toggle");
-      else if (act === "newchat") newBoardChat();
-      else if (act === "openchat") openBoardChat(b.getAttribute("data-id"));
+      else if (act === "newchat") { if(mobileComposer()&&!S.busy)mobilePage("");newBoardChat(); }
+      else if (act === "openchat") {if(mobileComposer()&&!S.busy) S.mobilePage="";openBoardChat(b.getAttribute("data-id"));paintMobileComposer();}
       else if (act === "delchat") deleteBoardChat(b.getAttribute("data-id"));
       else if (act === "renamechat") {
         if (!busyGuard()) { S.renaming = b.getAttribute("data-id"); paintChats();
@@ -6387,7 +6495,7 @@
         try { rec.start(); } catch (err) { b.classList.remove("is-live"); }
       }
       else if (act === "effort-open") { S.packpop=false;paintPack();setPacePop(false,false);if(!b.disabled) { S.controls=false; paintPanel(); closeComposerMenu(); setBoardEffortOpen(!S.effortpop,true); } }
-      else if (act === "model") { S.packpop=false;paintPack();setPacePop(false,false);setBoardEffortOpen(false,false); S.controls=false; paintPanel(); closeComposerMenu(); S.modelpop = !S.modelpop; if (S.modelpop) S.modelFetchedAt = 0; paintModel(); }
+      else if (act === "model") { if(mobileComposer()&&S.mobilePage)mobilePage(""); S.packpop=false;paintPack();setPacePop(false,false);setBoardEffortOpen(false,false); S.controls=false; paintPanel(); closeComposerMenu(); S.modelpop = !S.modelpop; if (S.modelpop) S.modelFetchedAt = 0; paintModel(); }
       else if(act==="pace"){S.controls=false;S.modelpop=false;S.packpop=false;setBoardEffortOpen(false,false);closeComposerMenu();paintPanel();paintModel();paintPack();setPacePop(!S.pacepop,true);}
       else if (act === "memory") { S.memoryOnly=true;
         S.controls = true; if (innerWidth < 1200 && S.chatsOpen) setPane(false); paintPanel(); paintMemory();
