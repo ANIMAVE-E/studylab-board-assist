@@ -1645,22 +1645,16 @@
   // is for. It is tool knowledge only, NOT teacher/lesson rules. Keep
   // in sync with brain/BOARD-TOOLS.md; new provider paths must send it.
   var BOARD_TOOL_KNOWLEDGE =
-    "Board tool map (Excalidraw toolbar, left-to-right on desktop / top bar on phone; " +
-    "you use tools via the [[draw]] DSL, the user uses the same tools by touch): " +
-    "selection/hand (move, pan, select elements; DSL: lasso: a, b selects) | " +
-    "rectangle id[Label|kind] (boxes, services, steps) | diamond id{Question?} (decisions/branches) | " +
-    "ellipse id((Label)) (start/end, states, nodes) | rounded id(Label) (soft boxes, pills) | " +
-    "arrow a -> b (flow/connection; ->|label| labelled, ~> curved, -.-> dashed/optional, ==> thick/main, <-> two-way) | " +
-    "line a -- b (plain connector, divider, underline) | freedraw sketch id[Curve] (hand-drawn curve/check/circle) | " +
-    "text id[Caption] (free label/title) | sticky id[Text] / note: text (sticky note) | " +
-    "image id[Label] (image placeholder) | frame id[Name] {a, b} (group/section boundary around elements) | " +
-    "eraser erase: a (remove one element; clear: removes all board elements, chat stays) | " +
-    "laser laser: a (pointer pulse on an element) | highlight: a (ring an element) | " +
-    "zoom: a|all (camera to element / whole board) | group: a, b (group elements) | " +
-    "front: a / back: a (z-order). Layouts: layout: lr (left-right flow), tb (top-bottom), " +
-    "array (row of cells), list (linked list), tree (hierarchy). Kinds: client service server db cache queue note. " +
-    "Each chat has its own separate board drawing; element ids in [Current board] belong to this chat only -- " +
-    "reuse an id to edit/connect/erase that element, use a new short id for a new element.";
+    "Board tool map -- this board is part of you when Board is On. The user sees Excalidraw on phone; you use the same tools via ONE [[draw]]...[[/draw]] DSL block (one statement per line, no coordinates, no raw JSON). Plain questions: prose only. " +
+    "SCREEN LAYOUT: top-left hamburger menu; top-right sidebar toggle (opens Find/Library panel); bottom toolbar left-to-right: hand, selection, pencil/freedraw, eraser, rectangle, arrow, text (A), more (three dots); undo/redo buttons sit above bottom toolbar right; orange AI stars button right side opens AI Assist chat. " +
+    "BOTTOM TOOLBAR: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
+    "MORE MENU (bottom-right three dots): Insert image (add picture from device; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; no DSL -- user-only, suggest it, do not fake it) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
+    "SIDEBAR (top-right toggle): Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; library items are user-added shapes you can refer to but not insert via DSL). " +
+    "HAMBURGER MENU (top-left): Open (open a saved .excalidraw file) | Save to... (save board file) | Export image... (export PNG/SVG of canvas) | Command palette (search/run any board command by name) | Find on canvas (same as sidebar Find) | Help (shortcuts/help) | Reset the canvas (deletes THIS chat and its drawing completely, fresh empty chat; other chats untouched -- user-only, never do this via DSL; your clear: only removes elements) | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
+    "PREFERENCES SUBMENU (hamburger > Preferences): Select on Wrap/Overlap (Wrap = selection box must fully contain element; Overlap = touching is enough) | Input Trackpad/Mouse (gesture style for pan/zoom) | Tool lock (keep tool active after each use instead of returning to selection) | Snap to objects (elements snap-align to each other while moving) | Toggle grid (show/hide background grid) | Zen mode (hide UI chrome, canvas only) | View mode (read-only viewing, no editing) | Canvas & Shape properties (panel for stroke/fill/opacity/font of selected shapes) | Arrow binding (checked = arrows stick to shapes and follow when moved; your DSL arrows are bound) | Snap to midpoints (checked = arrows/connections snap to shape side midpoints) | Toolbar hints (checked = tool name hints shown). These toggles are user-controlled; you know where they are and what they do, and can tell the user to flip one, but DSL does not change them. " +
+    "UNDO/REDO (above bottom toolbar, right): undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
+    "DSL EXTRAS: title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
+    "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function resetLesson() { // native Reset canvas / delete-all
     // Owner rule (2026-12-24): reset/remove board = this chat AND its
     // drawing are completely deleted, no resurrect on reload. Other
@@ -5974,7 +5968,8 @@
         "Reuse existing element ids from the board state to edit/connect/erase them; new ids are short words. No coordinates, no raw JSON. " +
         BOARD_TOOL_KNOWLEDGE + " " +
         "Plain questions can be answered in prose only, no draw block needed.";
-      var boardState = body.boardMode ? boardStateText() : "";
+      var boardState = body.boardMode ? (boardStateText() || "empty board (blank canvas, no elements)") : "";
+      if (body.boardMode) blog("board-state", "toolMap=" + BOARD_TOOL_KNOWLEDGE.length + " chars | state: " + boardState.slice(0, 600));
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
@@ -6033,7 +6028,7 @@
                 try { var ev = JSON.parse(data);
                   if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(t); }
                   else if (ev.type === "response.completed" && ev.response && ev.response.output_text) t = ev.response.output_text;
-                  else if (ev.error) t = t || "";
+                  else if (ev.error) { blog("error", "stream error: " + JSON.stringify(ev.error).slice(0, 300)); }
                 } catch (e) {}
               });
             }
@@ -6556,6 +6551,16 @@
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
     if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
       "Hi! What would you like to learn today?";
+    if (ctx.boardMode && !got.lessons.length && /\[\[\s*draw\s*\]\]/i.test(text)) {
+      var parseErr = (got.errors || []).map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ") || "draw block produced no elements";
+      blog("error", "board-draw parse failed: " + parseErr.slice(0, 500));
+      S.busy = false; stepEnd(true);
+      ctx.live.busy = false; ctx.live.quizPending = false; ctx.live.retry = true;
+      ctx.live.t = prose || "I could not draw that: " + parseErr;
+      setStatus("Drawing failed \u2014 tap Retry.");
+      paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+      return;
+    }
     if (ctx.boardMode && got.lessons.length) { // Board On: draw directly, no lesson/check/player
       // AI erase/clear-all is NOT a user reset: never delete the chat.
       S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
@@ -6565,7 +6570,7 @@
           if (r && r.ok) { drawn++; appliedIds = appliedIds.concat(r.appliedIds || []); } else drawErr = (r && r.error && (r.error.message || r.error.code)) || "board apply failed";
         } catch (e) { drawErr = String(e && e.message || e); }
       });
-      blog("board-draw", drawn ? "applied " + drawn + " block(s)" : "failed: " + drawErr);
+      blog(drawn ? "board-draw" : "error", drawn ? "applied " + drawn + " block(s), elements: " + appliedIds.slice(0, 30).join(",") + ((got.errors || []).length ? " | compile warnings: " + got.errors.map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ").slice(0, 300) : "") : "board-draw failed: " + drawErr);
       S.busy = false; stepEnd(!drawn);
       ctx.live.busy = false; ctx.live.quizPending = false;
       ctx.live.t = prose || (drawn ? "Drawn on the board." : "I could not draw that: " + drawErr);
