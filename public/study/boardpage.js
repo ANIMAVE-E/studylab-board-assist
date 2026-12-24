@@ -296,12 +296,7 @@
   // as such) + lesson controls + the full Excalidraw tool list. The tools
   // themselves live in the canvas toolbar and are never hidden; this panel
   // only names them so a student can explore what the board can do.
-  var MODES = [
-    { id: "teach", label: "Teach", desc: "Draw + explain on the board" },
-    { id: "deep", label: "Deep", desc: "Smaller steps, one diagram at a time" },
-    { id: "quiz", label: "Quiz", desc: "One question at a time" },
-    { id: "check", label: "Check", desc: "Check my board for mistakes" }
-  ];
+  var MODES = [{ id: "chat", label: "Chat", desc: "Simple AI chat" }]; // Lesson/Deep/Quiz/Check archived
   var PACKS = [
     { id: "core-teach", desc: "Teach any topic on the board", on: true },
     { id: "board-draw", desc: "Richer diagrams, flows, tables" },
@@ -2692,19 +2687,7 @@
     setStatus(S.deep ? "Deep mode: smaller steps, diagrams one by one."
                      : "Teach mode: draw and explain, step by step.");
   }
-  function sheetExtrasHTML() {
-    // Right options pane (render()): mode, slash, pace and memory live
-    // there with pack + model, never stacked over the conversation.
-    // Quick signals + demos stay in the one-line rail above the composer.
-    return '<div class="bd-sheet__extras" id="bdControls" aria-label="Assist controls">' +
-      '<div class="bd-ctl__group"><span class="bd-ctl__lbl">Mode</span>' +
-      '<div class="bd-modes" role="group" aria-label="Teaching mode">' + MODES.map(function (m) {
-        return '<button type="button" class="bd-mode" data-bd-mode="' + m.id + '" aria-pressed="false" title="' + E(m.desc) + '">' +
-          compactIcon(m.id) + "<b>" + m.label + "</b></button>";
-      }).join("") + "</div></div>" +
-      '<div class="bd-membar" id="bdMemBar"></div>' +
-      "</div>";
-  }
+  function sheetExtrasHTML() { return ""; }
 
   // ---- teacher apps (worker K): Knowledge / Critique / Deep / Agent ----
   // Same four apps as the Assist panel, board-native: Knowledge reuses
@@ -2714,14 +2697,9 @@
   // replaces the student's drawing), Deep is the existing deep mode +
   // research plan, Agent shows plan/tools/live steps. Existing tutor
   // contracts only; no backend change. No task-runner, no terminal app.
-  var APPS = [
-    { id: "knowledge", label: "Know", title: "Knowledge: search the course, ask with citations", icon: "library" },
-    { id: "critique", label: "Critique", title: "Design critique: review my board diagram", icon: "clipboard-check" },
-    { id: "deep", label: "Deep", title: "Deep research: plan, research, teach deep", icon: "compass" },
-    { id: "agent", label: "Agent", title: "Agent: plan, tools and live status", icon: "bot" }
-  ];
+  var APPS = []; // Know/Critique/Deep archived
   function appBtns(cls) {
-    return APPS.filter(function(a){return a.id!=="agent";}).map(function (a) {
+    return APPS.map(function (a) {
       return '<button type="button" class="' + cls + '" data-bd-app="' + a.id + '" title="' + E(a.title) +
         '" aria-label="' + E(a.title) + '" aria-pressed="false">' + ico(a.icon) + "<span>" + a.label + "</span></button>";
     }).join("");
@@ -2940,7 +2918,8 @@
       '<p class="bd-app__lbl">Plan + status</p><ol class="bd-app__steps">' + steps + "</ol>" +
       (S.busy ? '<button type="button" class="bd-chip" data-bd-appact="appstop">Stop this turn</button>' : "");
   }
-  function paintApp() {
+  function paintApp() { return; // archived
+
     if (!S || !S.el) return;
     var box = S.el.querySelector(".bd-app");
     S.el.querySelectorAll("[data-bd-app]").forEach(function (btn) {
@@ -3276,7 +3255,8 @@
     }
     paintAgenda(); paintPlayer(); saveNow();
   }
-  function paintAgenda() {
+  function paintAgenda() { return; // archived
+
     if (!S || !S.el) return;
     var box = S.el.querySelector(".bd-agenda"); if (!box) return;
     var a = S.agenda;
@@ -3817,7 +3797,7 @@
     var multiline = input.value.indexOf("\n") >= 0 || input.value.length > 24;
     card.classList.toggle("is-expanded", multiline);
     input.style.height = Math.max(44, Math.min(input.scrollHeight || 44, 180)) + "px";
-    if(input.nodeType===1&&!input.value.trim()&&!S.busy&&!S.hintTimer&&!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)){var hm=S;S.hintTimer=setInterval(function(){if(S!==hm){clearInterval(hm.hintTimer);return;}if(!input.value&&!S.busy&&document.activeElement!==input){S.hintIndex=((S.hintIndex||0)+1)%5;input.placeholder=["Ask anything","Try /quiz","Try /eli5","Try /deep","Try /exam"][S.hintIndex];}else input.placeholder="Ask anything";},4200);}if(input.value||S.busy)input.placeholder="Ask anything";input.classList.toggle("bd-hint-cycle",!input.value&&!S.busy);
+    if(input.nodeType===1&&!input.value.trim()&&!S.busy&&!S.hintTimer&&!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)){var hm=S;S.hintTimer=setInterval(function(){if(S!==hm){clearInterval(hm.hintTimer);return;}if(!input.value&&!S.busy&&document.activeElement!==input){S.hintIndex=((S.hintIndex||0)+1)%1;input.placeholder=["Ask anything"][S.hintIndex];}else input.placeholder="Ask anything";},4200);}if(input.value||S.busy)input.placeholder="Ask anything";input.classList.toggle("bd-hint-cycle",!input.value&&!S.busy);
     var send = card.querySelector(".bd-send"), stop = card.querySelector(".bd-composer-stop");
     if (send) { send.disabled = S.busy || !input.value.trim(); send.hidden = !!S.busy; }
     if (stop) stop.hidden = !S.busy;
@@ -4422,8 +4402,8 @@
             '$1<b class="bd-sec">$2</b>$3') +
         (m.demo ? ' <span class="bd-badge">Demo</span>' : "") +
         quizHTML(m, i) + acts + "</div></div>";
-    }).join("") + chip || '<p class="bd-empty">Ask for a topic and I will teach it on the board, one concept at a time. ' +
-      'Any topic, any question \u2014 on-template or not. Or play a demo below (offline, no AI needed).</p>';
+    }).join("") + chip || '<p class="bd-empty">Ask anything. ' +
+      'Simple AI chat.</p>';
     box.scrollTop = box.scrollHeight;
     paintChats();
   }
@@ -4433,19 +4413,14 @@
     paintMsgs(); save();
   }
   // ---- pack chip (shared with assist.js; hidden if that module is absent) ----
-  function packs() { return window.SL && SL.assist && SL.assist.packs ? SL.assist.packs : null; }
-  var SLASH = [
-    { id: "quiz", label: "/quiz", sub: "One question at a time" },
-    { id: "eli5", label: "/eli5", sub: "Simplest words, analogy first" },
-    { id: "deep", label: "/deep", sub: "Small steps, why behind each" },
-    { id: "exam", label: "/exam", sub: "Exam-style answer" }
-  ];
+  function packs() { return null; }
+  var SLASH = [];
   function parseSlash(q) {
     if (window.SL && SL.assist && SL.assist.slash) return SL.assist.slash.parse(q);
     var m = /^\s*\/(quiz|eli5|deep|exam)\b[ \t:,-]?[ \t]*([\s\S]*)$/i.exec(String(q || ""));
     return m ? { slash: m[1].toLowerCase(), rest: m[2].trim() } : { slash: null, rest: String(q || "") };
   }
-  function memApi() { return window.SL && SL.assist && SL.assist.memory ? SL.assist.memory : null; }
+  function memApi() { return null; } // Memory archived
   function memoryLines(topic) { var M = memApi(); try { return M ? M.lines(topic).slice(0, 4) : []; } catch (e) { return []; } }
   function boardPrefs(depth) {
     var base = {};
@@ -4469,7 +4444,8 @@
       ctx && typeof ctx.chapter === "number" ? ctx.chapter : null);
     return (prose ? prose + "\n" : "") + "Check: " + q;
   }
-  function paintSlash() {
+  function paintSlash() { return; // archived
+
     if (!S || !S.el) return;
     var bar = S.el.querySelector("#bdSlashBar"); if (!bar) {paintMemory();return;}
     bar.innerHTML = SLASH.map(function (x) {
@@ -4478,7 +4454,8 @@
     }).join("") + (S.slash ? '<button type="button" class="bd-chip bd-modechip" data-bd-slashclear="1" title="Clear mode">/' + E(S.slash) + " \u00d7</button>" : "");
     paintMemory();
   }
-  function paintMemory() {
+  function paintMemory() { return; // archived
+
     if (!S || !S.el) return;
     var box = S.el.querySelector("#bdMemBar"); if (!box) return;
     var M = memApi(), items = M ? M.list() : [];
@@ -4504,7 +4481,8 @@
     for (var i = S.msgs.length - 1; i >= 0; i--) if (S.msgs[i].r === "u" && S.msgs[i].t) return S.msgs[i].t;
     return "";
   }
-  function paintPack() {
+  function paintPack() { return; // archived
+
     var bar = S.el && S.el.querySelector("#bdPackBar"); if (!bar) return;
     var P = packs();
     if (!P) { bar.hidden = true; bar.innerHTML = ""; return; }
@@ -4624,6 +4602,8 @@
     lm.settings[lm.model] = Object.assign({}, metaSettings(lm), patch);
     saveMetaSel({ settings: lm.settings });
   }
+  var USER_KEY = "studylab:user-meta-key-v1";
+  function userMetaKey() { try { return localStorage.getItem(USER_KEY) || ""; } catch (e) { return ""; } }
   function paintMetaSettings() {
     var box = S && S.el && S.el.querySelector("#bdMetaSettings");
     if (!box) return;
@@ -4632,7 +4612,10 @@
     var set = metaSettings(lm);
     box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
       '<div class="bd-pane__storage bd-meta-settings">' +
-      '<p><b>' + E(lm.model) + '</b><br>POST /api/meta (Cloudflare Worker secret)</p>' +
+      '<p><b>' + E(lm.model) + '</b><br>Simple AI chat. Put your Meta API key here (stored only in this browser), or leave blank to use the Cloudflare Worker secret.</p>' +
+      '<label>Your Meta API key<input id="bdUserKey" type="password" autocomplete="off" placeholder="Paste key" value="' + E(userMetaKey()) + '"></label>' +
+      '<button type="button" class="bd-chip" data-bd="save-user-key">Save key</button> ' +
+      '<button type="button" class="bd-chip" data-bd="clear-user-key">Clear key</button>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
       '<label>Max output tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="64" value="' + set.max_output_tokens + '"></label>' +
@@ -4656,6 +4639,71 @@
   // Stored only in this browser (localStorage), exportable as a file.
   // API keys are never logged: key fields log name only, values redacted.
   var BOARD_LOG_KEY = "studylab:board-log-v1";
+  // Backend sync: batches go to POST /api/log on the Cloudflare Worker
+  // (KV binding LOGS). Local log/export are unchanged; if the Worker has
+  // no KV bound (501) or this host has no backend (GitHub Pages), sync
+  // reports that in the Live log panel and stays local-only. No API key
+  // is ever sent: entries are the same redacted rows shown locally.
+  var BOARD_LOG_SESSION_KEY = "studylab:board-log-session-v1";
+  var BOARD_LOG_SYNCED_KEY = "studylab:board-log-synced-v1";
+  var blogSync = { status: "Backend sync: not tried yet.", timer: 0, busy: false, seq: 0 };
+  function blogSessionId() {
+    try {
+      var v = localStorage.getItem(BOARD_LOG_SESSION_KEY);
+      if (!v || !/^[A-Za-z0-9_-]{1,64}$/.test(v)) {
+        v = "s-" + Date.now().toString(36) + "-" +
+          Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(BOARD_LOG_SESSION_KEY, v);
+      }
+      return v;
+    } catch (e) { return "s-ephemeral"; }
+  }
+  function blogSetSync(text) {
+    if (blogSync.status === text) return;
+    blogSync.status = text; paintLog();
+  }
+  function blogScheduleSync() {
+    if (blogSync.timer) return;
+    blogSync.timer = setTimeout(function () { blogSync.timer = 0; blogFlushSync(); }, 4000);
+  }
+  function blogFlushSync() {
+    if (blogSync.busy || typeof fetch !== "function") return;
+    var rows = blogRead(), syncedId = "";
+    try { syncedId = localStorage.getItem(BOARD_LOG_SYNCED_KEY) || ""; } catch (e) {}
+    var start = 0;
+    if (syncedId) {
+      var idx = -1;
+      for (var i = rows.length - 1; i >= 0; i--) if (rows[i].id === syncedId) { idx = i; break; }
+      start = idx >= 0 ? idx + 1 : 0; // unknown marker: resend, server dedupes
+    }
+    var batch = rows.slice(start, start + 100);
+    if (!batch.length) return;
+    blogSync.busy = true;
+    fetch("/api/log", { method: "POST", keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: blogSessionId(), entries: batch }) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          blogSync.busy = false;
+          if (r.ok && d.stored) {
+            try { localStorage.setItem(BOARD_LOG_SYNCED_KEY, batch[batch.length - 1].id); } catch (e) {}
+            blogSetSync("Backend sync: on — last synced " +
+              new Date().toLocaleTimeString() + " (" + d.total + " entries on server).");
+            if (blogRead().length > start + batch.length) blogScheduleSync();
+          } else if (r.status === 501) {
+            blogSetSync("Backend sync: not configured on server yet (LOGS KV) — local only.");
+          } else if (r.status === 404) {
+            blogSetSync("Backend sync: unavailable on this host — open the Cloudflare link. Local only here.");
+          } else {
+            blogSetSync("Backend sync: failed (" + r.status + ") — local log kept, will retry.");
+          }
+        });
+      })
+      .catch(function () {
+        blogSync.busy = false;
+        blogSetSync("Backend sync: unreachable — local log kept, will retry.");
+      });
+  }
   function blogRedact(t) {
     t = String(t == null ? "" : t);
     return t.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
@@ -4671,7 +4719,9 @@
       text = blogRedact(text); if (!text.trim()) return;
       var rows = blogRead(), last = rows[rows.length - 1];
       if (last && last.k === kind && last.t === text) return; // dedupe repeats
-      rows.push({ at: new Date().toISOString(), k: kind, t: text,
+      rows.push({ id: Date.now().toString(36) + "-" + (++blogSync.seq) + "-" +
+          Math.random().toString(36).slice(2, 8),
+        at: new Date().toISOString(), k: kind, t: text,
         chat: S && S.chatId ? String(S.chatId).slice(0, 40) : "",
         phase: S && S.teacherSession ? S.teacherSession.phase || "" : "",
         pendingCheck: !!(S && S.teacherSession && S.teacherSession.pendingCheck),
@@ -4680,7 +4730,7 @@
         busy: !!(S && S.busy) });
       if (rows.length > 800) rows = rows.slice(-800);
       localStorage.setItem(BOARD_LOG_KEY, JSON.stringify(rows));
-      paintLog();
+      paintLog(); blogScheduleSync();
     } catch (e) {}
   }
   function blogText() {
@@ -4695,6 +4745,7 @@
   function paintLog() {
     var box = S && S.el && S.el.querySelector("#bdLogBox");
     if (!box) return;
+    if (blogSync.status.indexOf("not tried") >= 0) blogScheduleSync();
     var rows = blogRead();
     box.innerHTML = '<p class="bd-pane__sec">Live log</p>' +
       '<div class="bd-pane__storage bd-log"><p>Recording every tap, tab, chat, AI reply, error and state in this browser. No API key is recorded.</p>' +
@@ -4706,7 +4757,8 @@
       '<button type="button" class="bd-chip" data-bd="log-export">Export log file</button>' +
       '<button type="button" class="bd-chip" data-bd="log-copy">Copy log</button>' +
       '<button type="button" class="bd-chip" data-bd="log-clear">Clear log</button>' +
-      '</div><p>' + rows.length + ' entries saved.</p></div>';
+      '</div><p>' + rows.length + ' entries saved.</p>' +
+      '<p data-bd-log-sync role="status">' + E(blogSync.status) + '</p></div>';
     var pre = box.querySelector(".bd-log__pre");
     if (pre) pre.scrollTop = pre.scrollHeight;
   }
@@ -4934,8 +4986,7 @@
       return "On the board: " + (chapter && chapter.label
         ? chapter.label : stripMarkers(l.compiled.title || "diagram")) +
         (boxes.length ? " (" + boxes.join(" \u2192 ") + ")" : "") +
-        (check ? ". The explanation and question are written on the board."
-               : ". The explanation is written on the board.");
+        ". The explanation and question are written on the board.";
     }).join("\n");
     var parts = [];
     if (chapter && chapter.label)
@@ -5000,11 +5051,7 @@
         }).join(" ");
       }).join(" ").replace(/\s+/g, " ").trim();
     }
-    if (text.length > 300) {
-      var cut = text.slice(0, 300);
-      var sent = cut.match(/^[\s\S]*[.!?](?=\s|$)/);
-      text = sent && sent[0].length >= 80 ? sent[0].trim() : cut.replace(/\s+\S*$/, "").trim();
-    }
+    if (text.length > 300) text = text.slice(0, 297).replace(/\s+\S*$/, "") + "\u2026";
     return text;
   }
   function textSkeleton(id, text, x, y, kind) {
@@ -5347,12 +5394,9 @@
     // The phone composer covers the whole board. Reveal native actions
     // and let the compact answer bar take the next turn.
     if (S.panel && window.innerWidth < 900) setPanel(false);
-    if (S.questionsDeferred) {
-      candidateText = String(candidateText || "").replace(/(?:\r?\n)+\s*Check:[^\n]*(?:\r?\n|$)/gi, "\n").trim();
-    }
-    var candidateQ = (ctx && ctx.noPendingCommit) || S.questionsDeferred ? "" : (extractCheck(candidateText) || "");
-    if (!candidateQ && !S.questionsDeferred && ctx && typeof ctx.chapter === "number" && !(ctx.noPendingCommit || ctx.full)) {
-      // Only explicit chapter-agenda turns require a Check fallback.
+    var candidateQ = ctx && ctx.noPendingCommit ? "" : (extractCheck(candidateText) || "");
+    if (!candidateQ && !(ctx && (ctx.noPendingCommit || ctx.full))) {
+      // A teaching turn always ends with a question on the canvas.
       candidateQ = "Can you explain " +
         stripMarkers(first0Title(lessons) || "this") +
         " back in your own words?";
@@ -5626,7 +5670,7 @@
             // Missing elements / bad targets remain hard failures.
             var ok = !!(result && result.ok) && !missing.length &&
               !badTargets.length;
-            if (ok) S.lastGeoIssues = geoIssues.slice(0, 6);
+            if (ok && geoIssues.length) S.lastGeoIssues = geoIssues.slice(0, 6);
             if (!ok && result && result.ok && ++tries <= 10 &&
                 gen === S.turnGen && !S.stopAsk && genCurrent(drawGen))
               return new Promise(function (res) {
@@ -5732,17 +5776,9 @@
       if (!loop || !loop.ok || !verified.ok) {
         finishNativeTxn(tx, false);
         S.pendingCommit = null;
-        var verifyCode = (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas";
-        diag("drawing verify failed", verifyCode);
-        if (ctx && ctx.metaDirect && String(candidateText || "").trim()) {
-          syncTeacherSession({ phase: S.teacherSession && S.teacherSession.pendingCheck ? "waiting_answer" : "idle" });
-          live.t = String(candidateText).trim() + "\n\n(Note: I couldn't place the extra sketch cleanly on the board this turn.)";
-          live.retry = false; paintMsgs(); saveNow(); paintPlayer();
-          setStatus("Answered in chat — sketch skipped.");
-          return;
-        }
         syncTeacherSession({ phase: "error" });
         if (ctx && ctx.onHostFailed) ctx.onHostFailed(verified);
+        diag("drawing verify failed", (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas");
         live.t = verified.emptyCanvas || (loop && loop.feedback && loop.feedback.code === "canvas_empty")
           ? "The canvas is empty \u2014 the drawing was erased or did not land, so there was nothing to verify. The previous Check has not advanced. Tap Retry to draw it again."
           : "I could not verify the complete drawing and question. The previous Check has not advanced; any learner-edited or unconfirmed marks are retained. Tap Retry to repair.";
@@ -5800,8 +5836,6 @@
         syncTeacherSession({ phase: "running", pendingCheck: null });
       else if (candidateQ)
         syncTeacherSession({ phase: "waiting_answer" });
-      else
-        syncTeacherSession({ phase: "idle" });
       saveNow(); paintPlayer();
       if (note) setStatus(note);
       else if (S.agenda && S.agenda.stoppedAt) setStatus(stoppedCopy(S.agenda));
@@ -5890,10 +5924,9 @@
       partial = text; gotText = true; armIdle();
       var ex = window.SLBoardDSL.extract(text);
       // Transport success is provisional until the host inspects the board.
-      live.t = live.quizPending ? stripQuizAnswers(stripMarkers(ex.prose)) || "Writing your quiz…"
-        : ex.pending || ex.blocks.length ? "Drawing and checking the canvas…" : "Preparing the answer…";
-      stepNote(ex.pending ? "Drawing on the board" : "Answer streaming");
-      setStatus(ex.pending ? "Drawing on the board\u2026" : "AI Assist is answering\u2026");
+      live.t = text;
+      stepNote("Answer streaming");
+      setStatus("AI Assist is answering\u2026");
       paintMsgs();
     };
     var onHeaders = function (headers) {
@@ -5921,17 +5954,11 @@
       var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
       var set = metaSettings(lm);
-      var isGrading = !!(body.checkGrade && !body.smallChat);
-      var sys = body.textOnly
-        ? "You are AI Assist. Reply in short prose only. Never output a [[draw]] block, diagram, Check question or lesson unless the user explicitly asked for a quiz/critique in this turn."
-        : isGrading
-          ? "You are AI Assist, a warm and accurate teacher on an Excalidraw whiteboard. Respond directly to the learner's reply to the pending Check question (" + String(body.checkGrade.question || "").slice(0, 220) + "). Give clear, encouraging feedback first. If the learner is asking a side question, greeting you, or wants a different topic, answer that helpfully instead of forcing a grade. Only add ONE [[draw]] block if a correction or new concept diagram helps (drawing is optional during feedback). At the very end append exactly one marker: [[grade]]{\"outcome\":\"correct|incorrect|partly_correct|uncertain\",\"evidence\":\"short reason\"}[[/grade]]. Use uncertain if the learner asked a side question or said hi instead of answering."
-          : "You are AI Assist, a teacher on an Excalidraw whiteboard. Teach ONE concept at a time, simply, then wait. Reply with short prose plus ONE drawing block when teaching a concept:\n[[draw]]\ntitle: Topic\nstep: :: narration\na[First|service]\nb[Second|server]\na -> b\n[[/draw]]\nNode forms: id[Label|kind] rectangle, id((Label)) ellipse, id{Label?} diamond, id(Label) rounded. Kinds: client service server db cache queue note. Arrows: a -> b, a ->|label| b, a ~> b curved, a -.-> b dashed. Max 8 nodes, clean, no coordinates, no raw JSON. Reuse exact board ids below for existing elements; never redraw what is already there. For a greeting, meta-question, or simple chat, reply in prose only, no draw block." +
-            (body.questionsDeferred ? "\nIMPORTANT: The learner asked you to explain first WITHOUT asking questions yet. Do NOT write any Check: line, quiz question, or follow-up question." : "");
+      var sys = "You are a helpful AI assistant.";
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
-      if (!body.smallChat) {
+      if (false) {
         var obsB = boardObservation(), idx = {}, grid = {};
         (obsB ? obsB.elements || [] : []).forEach(function (e) {
           var b = e.bounds ? e.bounds.map(function (n) { return Math.round(n); }) : null;
@@ -5961,19 +5988,17 @@
           (typeof S.step === "number" && S.step >= 0 ? " | step " + (S.step + 1) : "") + "]";
       }
       var msgs = [{ role: "system", content: sys }]
-        .concat(body.smallChat ? [] : (body.history || []).slice(-8).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
+        .concat((body.history || []).slice(-12).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
         .concat([{ role: "user", content: (String(body.question || "") + boardCtx +
           (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 8000) }]);
       diag("calling " + lm.model, "");
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
-        max_output_tokens: body.smallChat ? 800 : set.max_output_tokens,
+        max_output_tokens: set.max_output_tokens,
         stream: set.stream };
-      var stripGradeStream = function (s) {
-        return String(s || "").replace(/\[\[\s*grade\s*\]\][\s\S]*?(?:\[\[\s*\/grade\s*\]\]|$)/gi, "").trim();
-      };
+      var uk = userMetaKey();
       req = fetch("/api/meta", { method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: Object.assign({ "content-type": "application/json" }, uk ? { "x-user-meta-key": uk } : {}),
         body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
         .then(async function (r) {
           var t = "";
@@ -5987,7 +6012,7 @@
                 line = line.trim(); if (line.indexOf("data:") !== 0) return;
                 var data = line.slice(5).trim(); if (!data || data === "[DONE]") return;
                 try { var ev = JSON.parse(data);
-                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(stripGradeStream(t)); }
+                  if (ev.type === "response.output_text.delta" && ev.delta) { t += ev.delta; onText(t); }
                   else if (ev.type === "response.completed" && ev.response && ev.response.output_text) t = ev.response.output_text;
                   else if (ev.error) t = t || "";
                 } catch (e) {}
@@ -6003,7 +6028,7 @@
               if (j.error === "meta_key_not_configured" || r.status === 501)
                 reason = "Meta API key is not set on Cloudflare yet. Add the META_API_KEY secret in Worker Settings > Variables and Secrets, then Retry.";
               else if (r.status === 404 || r.status === 405 || /text\/html/i.test(r.headers.get("content-type") || ""))
-                reason = "/api/meta is not available on this host (GitHub Pages has no backend). Open the Cloudflare workers.dev link instead, then Retry.";
+                reason = "/api/meta is not available on this host (GitHub Pages has no backend). Open the Cloudflare workers.dev link instead (your key is sent through its Worker), then Retry.";
               else reason = (j.error && (j.error.message || j.error)) ? String(j.error.message || j.error).slice(0, 250)
                 : "Meta API request failed (HTTP " + r.status + ") via /api/meta. Check the Cloudflare META_API_KEY secret and model.";
               diag("model call failed", reason);
@@ -6012,40 +6037,11 @@
           }
           if (r.ok && t) {
             t = String(t);
-            var gradeObj = undefined;
-            if (isGrading) {
-              var gm = /\[\[\s*grade\s*\]\]([\s\S]*?)\[\[\s*\/grade\s*\]\]/i.exec(t);
-              t = t.replace(/\[\[\s*grade\s*\]\][\s\S]*?(?:\[\[\s*\/grade\s*\]\]|$)/gi, "").trim();
-              var gOutcome = null, gEvidence = "";
-              if (gm) {
-                try {
-                  var gp = JSON.parse(gm[1].trim());
-                  if (gp && ["correct", "incorrect", "partly_correct", "uncertain"].indexOf(gp.outcome) >= 0) {
-                    gOutcome = gp.outcome;
-                    gEvidence = String(gp.evidence || "").slice(0, 500);
-                  }
-                } catch (e) {}
-              }
-              if (!gOutcome && agentCore() && agentCore().parseCheckGrade) {
-                var parsedFallback = agentCore().parseCheckGrade(t);
-                gOutcome = parsedFallback && parsedFallback.outcome || "uncertain";
-                gEvidence = parsedFallback && parsedFallback.evidence || "";
-              }
-              gradeObj = {
-                outcome: gOutcome || "uncertain",
-                evidence: gEvidence || t.slice(0, 200),
-                checkId: body.checkGrade.checkId,
-                answerId: body.checkGrade.answerId,
-                turnId: body.turnId,
-                generation: body.teacherSession && body.teacherSession.generation
-              };
-            }
             if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
             if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
               "Hi! What would you like to learn today?";
-            else if (body.questionsDeferred) t = t.replace(/(?:\r?\n)+\s*Check:.*$/gim, "").trim();
             diag("reply received", ""); onText(t);
-            return { _status: 200, text: t, grade: gradeObj, metaDirect: true };
+            return { _status: 200, text: t };
           }
           var emptyReason = "Meta API returned no text (HTTP " + r.status + ", model " + lm.model + ", effort " + effort + ").";
           diag("empty reply", emptyReason);
@@ -6126,15 +6122,9 @@
     var body = stripMarkers(feedback || "").trim();
     var GA = agentCore();
     var gradeInput = ctx.serverGrade;
-    var rejectReason = "";
-    if (failed) rejectReason = "grading turn failed";
-    else if (!verified || !verified.ok) rejectReason = "drawing/feedback not verified";
-    else if (!gradeInput) rejectReason = "missing serverGrade";
-    else if (gradeInput.turnId !== ctx.qid) rejectReason = "turnId mismatch";
-    else if (gradeInput.generation !== S.turnGen) rejectReason = "generation mismatch";
-    else if (gradeInput.answerId !== g.answerId) rejectReason = "answerId mismatch";
-    else if (gradeInput.checkId !== g.checkId) rejectReason = "checkId mismatch";
-    failed = !!rejectReason;
+    failed = failed || !verified || !verified.ok || !gradeInput ||
+      gradeInput.turnId !== ctx.qid || gradeInput.generation !== S.turnGen ||
+      gradeInput.answerId !== g.answerId || gradeInput.checkId !== g.checkId;
     var applied = null;
     if (S.teacherSession && GA && GA.applyCheckGrade)
       applied = GA.applyCheckGrade(S.teacherSession, gradeInput,
@@ -6143,19 +6133,11 @@
     var uncertain = !failed && !!body && outcome === "uncertain" && applied?.ok;
     var gradeFailed = !!failed || !body || !outcome || !applied || !applied.ok;
     if (gradeFailed) {
-      if (!rejectReason) rejectReason = !body ? "empty feedback" : (!outcome ? "missing grade outcome" : "applyCheckGrade rejected");
-      diag("grade rejected", rejectReason);
       // Explicit grade failure: retryable, pending Check + answer intact,
       // concept index untouched, gate restored exactly as it was.
-      if (ctx.metaDirect && body) {
-        ctx.live.retry = false;
-        ctx.live.t = body;
-      } else {
-        body = uncertain ? body + "\n\nMastery is unverified. You can clarify your answer or skip the Check." :
-          "Your answer is saved. Tap Retry to try grading again.";
-        ctx.live.retry = !uncertain;
-        ctx.live.t = "Check feedback: " + body;
-      }
+      body = uncertain ? body + "\n\nMastery is unverified. You can clarify your answer or skip the Check." :
+        "Your answer is saved. Tap Retry to try grading again.";
+      ctx.live.retry = !uncertain;
       if (applied && applied.session) S.teacherSession = applied.session;
       if (a) {
         if (g.concept) { a.conceptWait = g.ch; a.checkChapter = g.ch; a.checkQ = g.question; }
@@ -6166,9 +6148,9 @@
         gateRun(g.concept ? g.ch : g.final ? null : g.next);
       }
       syncTeacherSession({ phase: "waiting_answer" });
+      ctx.live.t = "Check feedback: " + body;
       setPanel(true); paintMsgs(); paintAgenda(); paintPlayer(); if (!S.nativeTxn && !S.committingTeacher) saveNow();
-      setStatus(ctx.metaDirect && body ? "Feedback ready — reply anytime or continue."
-        : uncertain ? "Mastery unverified. The Check remains open." : "Grading did not finish. Your answer is saved.");
+      setStatus(uncertain ? "Mastery unverified. The Check remains open." : "Grading did not finish. Your answer is saved.");
       return true;
     }
     if (uncertain) body += "\n\nMastery is unverified; no mastery progress was awarded.";
@@ -6478,7 +6460,6 @@
       return; // reply for a previous chat never appends to this one
     if (ctx.seq <= (S.stopSeq || 0)) return; // Stop handled immediately: no further draw
     ctx.serverGrade = j && j.grade; // Never reuse a previous repair round.
-    ctx.metaDirect = !!(j && j.metaDirect);
     var text = (j && (j.text || j.partial)) || "";
     var pr = j && j.providerResult;
     var incomplete = pr && (pr.complete === false || pr.truncated || pr.blocked ||
@@ -6558,7 +6539,7 @@
       "Hi! What would you like to learn today?";
     if (ctx.textOnly || ctx.smallChat) { // greeting/critique/quiz: words only, board untouched, no verifier
       if (ctx.checkGrade) { finishCheckGrade(ctx, prose || stripMarkers(text), false); return; }
-      if (ctx.proposeMemory) ctx.proposeMemory(); // accepted text turn
+      /* memory archived */
       S.busy = false; stepEnd(false);
       ctx.live.busy = false; ctx.live.quizPending = false;
       var quiz = ctx.quiz ? parseQuiz(prose || stripMarkers(text)) : null;
@@ -6570,8 +6551,7 @@
                                    : (prose || stripMarkers(text));
       if (ctx.citePs && ctx.citePs.length)
         ctx.live.t += "\nSources: " + ctx.citePs.map(function (p, i) { return "[P" + (i + 1) + "] " + p.title + (p.section ? " \u2014 " + p.section : ""); }).join("; ");
-      setStatus(ctx.quiz ? "Quiz ready -- tap an option for each question."
-                : ctx.critique ? "Critique ready in the sheet." : "Answered in the sheet.");
+      setStatus("Answered.");
       setPanel(true); paintMsgs(); save(); paintPack(); paintAgenda();
       if (ctx.annotate) { annotateBoard(); holdComposerQueue(); paintComposer(); } else if (ctx.quiz) { holdComposerQueue(); paintComposer(); } else releaseComposerQueue();
       return;
@@ -6619,14 +6599,10 @@
       failAsk(ctx.live, { _status: 502, error: "incomplete-drawing" }, "", ctx);
       return;
     }
-    if (ctx.checkGrade && ((!got.lessons.length && !ctx.metaDirect) || !ctx.serverGrade || !["correct", "incorrect", "partly_correct", "uncertain"].includes(ctx.serverGrade.outcome) ||
+    if (ctx.checkGrade && (!got.lessons.length || !ctx.serverGrade || !["correct", "incorrect", "partly_correct"].includes(ctx.serverGrade.outcome) ||
         ctx.serverGrade.turnId !== ctx.qid || ctx.serverGrade.generation !== S.turnGen ||
         ctx.serverGrade.answerId !== ctx.checkGrade.answerId || ctx.serverGrade.checkId !== ctx.checkGrade.checkId)) {
-      finishCheckGrade(ctx, ctx.metaDirect ? prose : "", true);
-      return;
-    }
-    if (ctx.checkGrade && ctx.metaDirect && !got.lessons.length && prose) {
-      finishCheckGrade(ctx, prose, false, { ok: true, metaDirect: true });
+      finishCheckGrade(ctx, "", true);
       return;
     }
     if (got.lessons.length) {
@@ -6658,9 +6634,8 @@
     }
     // No usable drawing. One repair round (same qid, assist_data) when a
     // drawing was expected: teach/deep mode, a [[draw]] that did not parse,
-    // or a teach/draw question. Quiz/small follow-ups and meta-questions may answer in text.
-    var isMetaAsk = /\b(?:grading|retry|saved? my answer|where did you sav|what do(?:es)? (?:it|that|this|grading) mean|meaning\??$|what happened|why (?:did|are) you)\b/i.test(String(ctx.displayQ || ctx.q || ""));
-    var wantDraw = !ctx.smallChat && !ctx.textOnly && !isMetaAsk && !(ctx.metaDirect && ctx.checkGrade) &&
+    // or a teach/draw question. Quiz/small follow-ups may answer in text.
+    var wantDraw = !ctx.smallChat && !ctx.textOnly &&
       (typeof ctx.chapter === "number" || ctx.continuation || ctx.checkGrade ||
       (S.mode !== "quiz" &&
       (got.ex.blocks.length > 0 || S.deep || S.mode === "teach" ||
@@ -6670,8 +6645,7 @@
         ? "draw parse error: " + (got.errors.join("; ") || "no elements parsed") +
           "\n" + got.ex.blocks.join("\n").slice(0, 900)
         : "no [[draw]] block in the reply. The learner asked to be taught on the board; " +
-          "resend with one [[draw]] block (steps + narration)" +
-          (S.questionsDeferred ? " without any Check question." : " and a Check question.");
+          "resend with one [[draw]] block (steps + narration) and a Check question.";
       ctx.live.t = "Drawing and checking the canvas…"; // repair is silent
       paintMsgs(); setStatus("Drawing on the board\u2026");
       repairAsk(ctx, "draw repair", { tool: "draw", scope: "board",
@@ -6768,7 +6742,7 @@
   // Bare greetings/small chat are chat only: never a drawing, Check,
   // grade, repair or verifier turn, whatever mode/model is selected.
   function isSmallChat(q) {
-    return /^(?:hi+|hlo+|helo+|hello+|hey+|yo+|sup|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
+    return /^(?:hi+|hello+|hey+|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
       .test(String(q || "").trim());
   }
   function ask(q, instruction, opts) {
@@ -6780,7 +6754,12 @@
       (opts.checkGrade ? " [checkGrade]" : "") +
       (opts.fromAnswer ? " [fromAnswerBar]" : "") +
       (typeof opts.chapter === "number" ? " [chapter " + (opts.chapter + 1) + "]" : ""));
-    var entryKind = agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
+    // SIMPLE CHAT (2026-12-24): no lesson/memory/mode/check/quiz/deep,
+    // no backend guard purpose. Plain model chat only; log stays.
+    instruction = ""; opts = { noUser: !!opts.noUser, simpleChat: true, textOnly: true, notCheckAnswer: true };
+    S.agenda = null; S.deep = false; S.mode = "chat"; S.slash = ""; S.app = null;
+    if (S.teacherSession) S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle", pendingCheck: null });
+    var entryKind = "message"; if (false) agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
     if (!opts.noUser && entryKind === "stop") { pushMsg("u", q); stopTurn(); return true; }
     if (!opts.noUser && entryKind === "pause") { pushMsg("u", q); if (S.busy) stopTurn(); else pauseAgenda(); return true; }
     if (!opts.noUser && /^(?:why|what happened|diagnos|status\b)/i.test(q) &&
@@ -6848,11 +6827,6 @@
     if (!opts.noUser && !opts.checkGrade && preference) {
       S.questionsDeferred = preference === "defer";
       opts.notCheckAnswer = true;
-      if (preference === "defer") {
-        S.turnState = null;
-        if (S.agenda) { clearCheckGate(S.agenda); clearConceptGate(S.agenda); S.agenda.checkQ = ""; }
-        syncTeacherSession({ pendingCheck: null, phase: "idle" });
-      }
     }
     if (S.questionsDeferred && !opts.fromAnswer) opts.notCheckAnswer = true;
     if (entryKind === "clarification" && /\b(?:text[ -]only|only text|no diagrams?|just (?:write|use) text)\b|सिर्फ टेक्स्ट/iu.test(q)) opts.textOnly = true;
@@ -7057,18 +7031,11 @@
     S.turnGen = (S.turnGen || 0) + 1; // new turn owns the board; old callbacks stale
     var turnKind = agentCore() && agentCore().classifyLearnerTurn
       ? agentCore().classifyLearnerTurn(shownQ, S.teacherSession) : "message";
-    if (!opts.noUser && !opts.checkGrade && typeof opts.chapter !== "number" &&
-        /\b(?:clean|clear|reset|wipe)\b.{0,24}\b(?:the\s+)?(?:board|bord|canvas)\b/i.test(shownQ)) {
-      clearBoard();
-      S.dsl = ""; S.summary = ""; S.boardIndexSent = null; S.turnState = null;
-      syncTeacherSession({ pendingCheck: null });
-    }
     if (turnKind === "new-topic" && typeof opts.chapter !== "number" &&
-        !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda) {
-      S.turnState = null;
-      syncTeacherSession({ topic: shownQ.replace(/^(?:(?:actually|please|just|clean|clear|reset|wipe|mmm+|uh+|um+)\s+(?:the\s+(?:board|bord|canvas)\s+and\s+)?)*(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to)\s+/i, "").slice(0, 90),
+        !opts.notCheckAnswer && !opts.checkGrade && !opts.quiz && !opts.critique && !attachAgenda)
+      syncTeacherSession({ topic: shownQ.replace(/^(?:please\s+)?(?:teach me|teach|explain|show me|walk me through|draw|new topic|switch to)\s+/i, "").slice(0, 90),
         phase: "running", pendingCheck: null, conceptIndex: 0, turnId: qid });
-    } else
+    else
       syncTeacherSession({ phase: "running", turnId: qid });
     if (!opts.noUser) pushMsg("u", shownQ);
     // N5: the panel state is the user's choice. Composer asks already
@@ -7085,8 +7052,9 @@
     var pick = boardPick();
     S.pickModel = pick && pick.model ? pick.model : "";
     var obsA = boardObservation();
-    var history = S.msgs.filter(function (m) { return m !== live && !m.err && !m.busy && m.t; })
-      .slice(-12).map(function (m) { return { role: m.r === "u" ? "user" : "assistant",
+    var history = S.msgs.filter(function (m) { return m !== live && !m.err && !m.busy && m.t; });
+    if (history.length && history[history.length - 1].r === "u") history.pop();
+    history = history.slice(-12).map(function (m) { return { role: m.r === "u" ? "user" : "assistant",
         text: (m.r === "u" ? String(m.t) : stripMarkers(m.t)).slice(0, 2000) }; });
     // Retry responses can follow the answer in saved history. The learner
     // attempt must still be the last user turn, including after a reload.
@@ -7094,22 +7062,21 @@
       while (history.length && history[history.length - 1].role !== "user") history.pop();
     }
     var body = { mode: "assist", surface: "board", route: "#/board", stream: true,
-      qid: qid, pick: pick, textOnly: !!opts.textOnly, smallChat: !!opts.smallChat, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
+      qid: qid, pick: pick, textOnly: true, simpleChat: true, smallChat: false, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
       question: q + (instruction ? "\n[" + instruction + "]" : "") +
-        (q.length < 40 && !opts.quiz && !opts.critique && !opts.smallChat
+        (false
           ? "\n[Short request: infer the goal from the board state, pending question" +
             (S.turnState && S.turnState.goal ? " (" + S.turnState.goal + ")" : "") +
             " and history; select the teaching approach and actions that serve the learner.]" : "") +
         (S.deep && !opts.smallChat && typeof opts.chapter !== "number" ? "\n[Deep mode: explain thoroughly at the learner's preferred pace; questions are optional.]" : ""),
-      history: history, depth: depth, memory: memoryLines(q), prefs: boardPrefs(depth),
+      history: history, depth: "quick", memory: [], prefs: {},
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
-      boardState: obsA || boardStateText(),
+      boardState: "",
       boardRevision: obsA ? obsA.revision : undefined,
       page: { kind: "board", title: (S.lesson && S.lesson.title) || "Excalidraw Assist board",
               route: "#/board", text: boardStateText() || S.summary || "" } };
     attachGrade(body, opts.checkGrade, shownQ);
-    if (!opts.textOnly && !opts.quiz && !opts.critique && agentCore() && agentCore().runBoardTeacher)
-      body.teacherLoop = true;
+    body.teacherLoop = false;
     var pkOv = P0 ? P0.override("board") : null;
     if (pkOv) body.pack = pkOv; // manual override only; Auto sends no pack field
     if (slash) body.slash = slash;
@@ -7135,7 +7102,7 @@
       finishAsk(j, { seq: seq, mine: mine, chatGen: askChatGen, chatId: askChatId,
         qid: qid, q: q, displayQ: shownQ, live: live, entryBody: body,
         history: history, repaired: false, slash: slash, depth: depth,
-        textOnly: !!opts.textOnly, smallChat: !!opts.smallChat, annotate: !!opts.annotate, citePs: opts.citePs || null,
+        textOnly: true, simpleChat: true, smallChat: false, annotate: !!opts.annotate, citePs: opts.citePs || null,
         chapter: typeof opts.chapter === "number" ? opts.chapter : undefined,
         retryAttempt: opts.retryAttempt || 0,
         quiz: !!opts.quiz, critique: !!opts.critique, agendaBody: sentAgenda,
@@ -7290,36 +7257,8 @@
         '<div class="bd-board"><p class="bd-loading" role="status">Loading the board\u2026</p></div>' +
         '<button type="button" class="bd-fab" data-bd="panel" aria-expanded="false" aria-haspopup="true" ' +
           'aria-label="Open AI Assist" title="AI Assist: teach me on this board">' + SPARK + "</button>" +
-        '<div class="bd-player" hidden>' +
-          '<button type="button" class="bd-btn bd-btn--step" data-bd="back" aria-label="Previous step">' + ico("chevron-left") + "</button>" +
-          '<button type="button" class="bd-btn bd-btn--main" data-bd="play" title="Play: draw step by step">' + ico("play") + "<span>Play</span></button>" +
-          '<button type="button" class="bd-btn bd-btn--step" data-bd="next" aria-label="Next step">' + ico("chevron-right") + "</button>" +
-          '<span class="bd-step-count"></span><span class="bd-dots"></span>' +
-          '<button type="button" class="bd-btn bd-overview" data-bd="overview" aria-pressed="false" ' +
-            'title="See the whole diagram (may be small; Focus step returns)">Overview</button>' +
-          '<button type="button" class="bd-btn bd-player-min" data-bd="player-min" aria-expanded="true" ' +
-            'title="Minimise the caption panel (board gets the space)">Minimise</button>' +
-          '<button type="button" class="bd-btn" data-bd="replay-exit" ' +
-            'title="Exit replay, back to the live board">Exit replay</button>' +
-          '<p class="bd-chapter-title" hidden></p>' +
-          '<p class="bd-narration" aria-live="polite"></p>' +
-        "</div>" +
         /* Normal teacher bar (N5): gate actions + compact answer
            affordance. No step counter, Next/Previous or Replay here. */
-        '<div class="bd-teacher" hidden>' +
-          '<button type="button" class="bd-btn bd-teacher-stop" data-bd-stop="1" hidden>' + ico("stop") + '<span>Stop teaching</span></button>' +
-          '<div class="bd-checkbar" hidden></div>' +
-          '<p class="bd-active-question" aria-live="polite" hidden></p>' +
-          '<button type="button" class="bd-btn" data-bd="jump-check" hidden>' + ico("board") + '<span>Jump to Check on board</span></button>' +
-          '<button type="button" class="bd-btn bd-btn--main bd-agenda-next" data-bd="agenda-next" hidden>' + ico("arrow-right") + '<span>Continue</span></button>' +
-          '<form class="bd-answer-form" hidden>' +
-            '<label class="sr-only" for="bdAnswerIn">Your answer</label>' +
-            '<input id="bdAnswerIn" class="bd-answer-in" type="text" autocomplete="off" ' +
-              'placeholder="Your answer\u2026" />' +
-            '<button type="button" class="bd-tool" data-bd="answer-mic" aria-label="Voice answer" title="Voice">' + ico("mic") + "</button>" +
-            '<button type="submit" class="bd-send" aria-label="Send answer" title="Send answer">' + ico("arrow-up") + "</button>" +
-          "</form>" +
-        "</div>" +
         '<p class="bd-status" aria-live="polite"></p>' +
         '<div class="bd-scrim" data-bd="panel-close" aria-hidden="true"></div>' +
         '<div class="bd-chat" role="dialog" aria-label="AI Assist" aria-hidden="true">' +
@@ -7330,25 +7269,18 @@
             '<button type="button" class="bd-navrail__b" data-bd="chats" aria-expanded="false" aria-controls="bdChats" aria-label="Chats" title="Chats">' + ico("message") + "<span>Chats</span></button>" +
             '<button type="button" class="bd-navrail__b" data-bd="newchat" aria-label="New chat" title="New chat">' + ico("pen-square") + "<span>New</span></button>" +
             '<button type="button" class="bd-navrail__b" data-bd="panel-close" aria-label="Board: close Assist, back to the canvas" title="Board">' + ico("board") + "<span>Board</span></button>" +
-            '<a class="bd-navrail__b" href="#/mode/sde" aria-label="Lessons: back to Study Lab" title="Lessons">' + ico("book-open") + "<span>Lessons</span></a>" +
             appBtns("bd-navrail__b") +
-            '<button type="button" class="bd-navrail__b" data-bd="memory" aria-label="Memory: what Assist remembers" title="Memory">' + ico("brain") + "<span>Memory</span></button>" +
             '<span class="bd-navrail__sp"></span>' +
             "</nav>" +
           '<aside class="bd-pane" id="bdChats" aria-hidden="true"><nav aria-label="Board chats">' +
             '<div class="bd-pane__head"><b>Chats</b>' +
             '<button type="button" class="bd-iconbtn bd-pane__close" data-bd="pane-close" aria-label="Close chats">' + ico("x") + "</button></div>" +
             '<button type="button" class="bd-pane__new" data-bd="newchat">' + ico("pen-square") + "<span>New chat</span></button>" +
-            '<p class="bd-pane__sec">Teacher apps</p>' +
-            '<nav class="bd-apps" aria-label="Teacher apps">' + appBtns("bd-apps__b") + "</nav>" +
             '<p class="bd-pane__sec">Chats</p>' +
             '<div class="bd-pane__list" id="bdChatList"></div>' +
             '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
-            '<button type="button" class="bd-pane__replay" data-bd="replay" hidden>' + ico("play") + "<span>Replay lesson</span></button>" +
             '<div class="bd-pane__foot">' +
               '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + ico("board") + "<span>Board</span></button>" +
-              '<a class="bd-pane__nav" href="#/mode/sde">' + ico("book-open") + "<span>Lessons</span></a>" +
-              '<button type="button" class="bd-pane__nav" data-bd="memory">' + ico("brain") + "<span>Memory</span></button>" +
             "</div>" +
           "</nav></aside>" +
           '<div class="bd-pane-scrim" data-bd="pane-close" aria-hidden="true"></div>' +
@@ -7360,8 +7292,6 @@
             '<button type="button" class="bd-iconbtn" data-bd="sheet-mini" aria-expanded="true" aria-label="Minimise Assist panel (board stays visible)" title="Minimise Assist panel (board stays visible)">' + ico("chevron-down") + "</button>" +
             '<button type="button" class="bd-iconbtn" data-bd="panel-close" aria-label="Close AI Assist">' + ico("x") + "</button></div>" +
           '<p class="bd-sheet__note" aria-live="polite" hidden></p>' +
-          '<div class="bd-app" hidden></div>' +
-          '<div class="bd-agenda" hidden aria-label="Lesson outline"></div>' +
           '<div class="bd-msgs" aria-live="polite"></div>' +
           '<div class="bd-slashpop" id="bdSlashPop" hidden role="listbox" aria-label="Slash modes"></div>' +
           /* Composer card only: writing area + bare-icon bottom row
@@ -7376,7 +7306,6 @@
                 '<button type="button" data-bd="attach">' + composerIcon("clip") + 'Attach a text file</button>' +
                 '<button type="button" data-bd="refine">' + ico("wand") + 'Refine prompt</button>' +
                 '<button type="button" data-bd="slash">' + composerIcon("slash") + 'Slash commands</button></div>' +
-              '<button type="button" class="bd-composer-mode" data-bd="controls" aria-expanded="false" aria-controls="bdOpts" title="Teaching controls">' + '<span>' + compactIcon("teach") + '</span>' + '</button>' +
             '</span><span class="bd-form__r">' +
             '<button type="button" class="bd-queue-btn" data-bd="composer-queue" hidden title="Send after this verified turn">Queue</button>' +
               '<button type="button" class="bd-tool" data-bd="mic" aria-label="Voice input" title="Voice">' + composerIcon("mic") + "</button>" +
@@ -7385,27 +7314,17 @@
             "</span></div></div>" +
             '<div id="bdQueued" class="bd-queued" hidden role="status"><span></span><button type="button" data-bd="composer-edit-queue">Edit</button><button type="button" data-bd="composer-cancel-queue" aria-label="Remove queued message">×</button></div>' +
               '<div class="bd-shelf">' +
-                '<div class="bd-pace-chip"><button type="button" class="bd-shelf__chip bd-pace-btn" id="bdPaceBtn" data-bd="pace" title="Pace: Normal" aria-label="Pace: Normal" aria-expanded="false" aria-controls="bdPaceMenu">' + compactIcon("pace") + '</button><div id="bdPaceMenu" class="kc-effort-menu" hidden role="group" aria-label="Lesson pace"><button type="button" data-bd-pace="4400" aria-pressed="false">Slow</button><button type="button" data-bd-pace="2600" aria-pressed="true">Normal</button><button type="button" data-bd-pace="1500" aria-pressed="false">Fast</button></div></div>' +
                 '<span class="bd-shelf__separator" aria-hidden="true"></span><button type="button" class="bd-shelf__chip" data-bd="panel-close" title="Back to board">' + composerIcon("folder") + "<span>Board</span></button>" +
                 '<span class="bd-shelf__sp"></span>' +
                 '<button type="button" class="bd-shelf__chip bd-modelbtn" data-bd="model" aria-haspopup="listbox" aria-expanded="false" aria-label="Model" title="Model"><span class="bd-model-name">Auto</span><span class="bd-model-brand" hidden>' + metaModelMark() + '</span>' + composerIcon("down") + "</button>" +
                 '<div class="bd-packbar" id="bdPackBar" hidden></div>' +
               "</div>" +
               '<div class="bd-extra-shelf"><span class="bd-ctx" id="bdCtx" title="Context used (estimate)"><span class="bd-ctx__bar"><i></i></span><span class="bd-ctx__pct">0%</span></span><span class="bd-shelf__sp"></span>' +
-                '<button type="button" class="bd-shelf__chip" data-bd-app="agent" title="Agent activity" aria-pressed="false">' + ico("bot") + '<span>Agent</span></button>' +
                 '<div class="bd-effort-chip" hidden><button type="button" class="kc-effort-trigger" id="bdEffortBtn" data-bd="effort-open" aria-haspopup="listbox" aria-expanded="false" aria-controls="bdEffortMenu" aria-label="Reasoning effort">' + composerIcon("spark") + '<span class="kc-effort-label">Low</span>' + composerIcon("down") + '</button><div class="kc-effort-menu" id="bdEffortMenu" role="listbox" aria-label="Reasoning effort" hidden></div></div>' +
               "</div>" +
               '<div class="bd-modelpop" id="bdModelPop" hidden role="listbox" aria-label="Model"></div>' +
-          '<aside class="bd-opts" id="bdOpts" hidden role="dialog" aria-hidden="true" aria-label="Assist options">' +
-            '<div class="bd-opts__head"><b>Teaching controls</b>' +
-            '<button type="button" class="bd-iconbtn bd-opts__close" data-bd="opts-close" aria-label="Close options">' + ico("x") + "</button></div>" +
-            '<div class="bd-opts__body">' +
-              sheetExtrasHTML() +
-            "</div>" +
-          "</aside>" +
             "</form>" +
           "</div>" +
-          '<div class="bd-opts-scrim" data-bd="opts-close" aria-hidden="true"></div>' +
 
         "</div>" +
       "</section>";
@@ -7601,6 +7520,8 @@
       paintComposer(); paintCtx();
     });
     elInner.addEventListener("click", function (e) {
+      if (e.target.closest('[data-bd="save-user-key"]')) { var ki = elInner.querySelector("#bdUserKey"); try { localStorage.setItem(USER_KEY, ki ? ki.value.trim() : ""); } catch (err) {} setStatus(ki && ki.value.trim() ? "Your key saved in this browser." : "Key cleared."); blog("state","user key saved (value not logged)"); return; }
+      if (e.target.closest('[data-bd="clear-user-key"]')) { try { localStorage.removeItem(USER_KEY); } catch (err) {} var ki2 = elInner.querySelector("#bdUserKey"); if (ki2) ki2.value = ""; setStatus("Key cleared."); return; }
       var slashPick = e.target.closest("[data-bd-slashpick]");
       if (slashPick) { var inp2 = elInner.querySelector("#bdIn"); if (inp2) { inp2.value = "/" + slashPick.getAttribute("data-bd-slashpick") + " "; inp2.focus(); } S.slashpop = false; paintSlashPop(); paintComposer(); return; }
       var slashChip = e.target.closest("[data-bd-slash]");
@@ -7652,11 +7573,6 @@
       var retryBtn = e.target.closest("[data-bd-retry]");
       if (retryBtn) {
         if (!S.busy) {
-          var lastMsg = S.msgs && S.msgs[S.msgs.length - 1];
-          if (lastMsg && lastMsg.r === "a" && (lastMsg.err || lastMsg.retry) && !lastMsg.quiz) {
-            S.msgs.pop();
-            paintMsgs();
-          }
           // Exact retry (lastAsk persists): never re-derive the question
           // from chat history, which could re-parse as a new outline or
           // repeat a completed chapter. With an active agenda and no
@@ -7949,7 +7865,7 @@
   if (!window.__bdVis) { window.__bdVis = 1;
     document.addEventListener("visibilitychange", function () {
       if (!boardOwnerCurrent()) return;
-      if (document.hidden) { saveNow(); return; }
+      if (document.hidden) { saveNow(); blogFlushSync(); return; }
       S.store.refresh(); paintModel();
       if (S.retry && S.retry.fire && Date.now() >= (S.retry.due || 0)) S.retry.fire();
       else if (S._contFire && S.agendaRun && S.agendaRun.active &&

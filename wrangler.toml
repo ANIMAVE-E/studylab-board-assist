@@ -13,3 +13,8 @@ compatibility_date = "2025-01-01"
 [assets]
 directory = "."
 binding = "ASSETS"
+
+# Live-log sync (optional): bind a KV namespace as LOGS and set the
+# LOG_READ_TOKEN runtime secret in the dashboard — see brain/LOG-SYNC.md.
+# No binding id or token is committed here; without them /api/log
+# answers 501 and the board log stays local-only.

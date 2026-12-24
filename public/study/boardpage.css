@@ -1925,3 +1925,82 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
 .bd-teacher .bd-checkbar__acts .bd-btn { padding-inline: 6px; gap: 5px;
   overflow-wrap: normal; word-break: normal; }
 .bd-teacher .bd-checkbar__acts .bd-btn .ico { width: 15px; height: 15px; }
+
+/* ---- Left pane compact (2026-12-24): seamless with Assist/Excalidraw.
+   Smaller consistent icons (15-17px), tighter rows (40-48px), 8-10px
+   radius, Inter 12.5-13px, token colours. Whole-pane touch scroll and
+   Model settings / Live log reachability unchanged. ---- */
+.bd-pane { width: min(300px, 88vw); background: var(--surface);
+  border-right: 1px solid var(--border-soft); font-family: var(--font-sans); }
+.bd-pane > nav { padding: 10px; gap: 6px; }
+.bd-pane__head { min-height: 36px; margin: 0; padding: 0 2px 0 8px; }
+.bd-pane__head b { font-family: var(--font-sans); font-size: 13px;
+  line-height: 18px; font-weight: 600; letter-spacing: .02em; padding: 0; }
+.bd-pane .bd-pane__close { width: 36px; height: 36px; min-height: 36px;
+  border-radius: 8px; color: var(--ink-muted); }
+.bd-pane .bd-pane__close .ico { width: 16px; height: 16px; }
+.bd-pane__new { min-height: 40px; padding: 0 12px; gap: 6px; border-radius: 10px;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+  transition: background-color .16s ease, transform .12s ease; }
+.bd-pane__new:active { transform: scale(.99); }
+.bd-pane__new .ico { width: 16px; height: 16px; }
+.bd-pane__sec { margin: 10px 8px 2px; font-size: 10px; line-height: 14px;
+  font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--ink-muted); }
+.bd-pane .bd-apps, .bd-chat:has(.bd-agenda__gate) .bd-pane .bd-apps {
+  display: flex; gap: 6px; padding: 0; }
+.bd-pane .bd-apps__b { flex: 1 1 0; min-width: 0; height: 48px; min-height: 48px;
+  padding: 6px 2px; gap: 3px; border: 1px solid var(--border-soft);
+  border-radius: 10px; background: var(--paper); color: var(--ink-muted);
+  font-family: var(--font-sans);
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease; }
+.bd-pane .bd-apps__b .ico { width: 17px; height: 17px; stroke-width: 1.8; }
+.bd-pane .bd-apps__b span { font-size: 10.5px; line-height: 13px; font-weight: 500; }
+.bd-pane .bd-apps__b:hover { background: var(--hover); color: var(--ink); }
+.bd-pane .bd-apps__b.is-on { background: var(--accent-tint);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  color: var(--accent-text); }
+.bd-pane__g { margin: 10px 8px 3px; font-size: 10px; line-height: 14px;
+  letter-spacing: .07em; }
+.bd-pane__i { min-height: 48px; border-radius: 10px; gap: 0;
+  contain-intrinsic-size: auto 48px; transition: background-color .16s ease; }
+.bd-pane__b { padding: 6px 2px 6px 10px; border-radius: 10px; gap: 0; }
+.bd-pane__b b { font-size: 13px; line-height: 18px; font-weight: 550; }
+.bd-pane__b small { font-size: 11px; line-height: 15px; }
+.bd-pane__x { width: 36px; height: 40px; min-height: 40px; border-radius: 8px; }
+.bd-pane__x .ico { width: 14px; height: 14px; }
+.bd-pane__ren { min-height: 40px; margin: 4px 6px; border-radius: 8px;
+  padding: 6px 10px; font-size: 13px; }
+.bd-pane__none { margin: 10px 8px; font-size: 12.5px; line-height: 18px; }
+.bd-pane__storage { margin: 0; padding: 10px; border: 1px solid var(--border-soft);
+  border-radius: 12px; background: var(--paper); }
+.bd-pane__storage p { margin: 0 0 6px; font-size: 12.5px; line-height: 18px;
+  color: var(--ink-2); overflow-wrap: anywhere; }
+.bd-pane__storage p:last-child { margin-bottom: 0; }
+.bd-pane__storage-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bd-pane__storage-acts .bd-chip { min-height: 36px; padding: 0 12px;
+  border-radius: 8px; font-family: var(--font-sans); font-size: 12.5px;
+  font-weight: 600; }
+.bd-pane .bd-meta-settings { gap: 6px; }
+.bd-pane .bd-meta-settings label { font-size: 12.5px; line-height: 18px; gap: 3px; }
+.bd-pane .bd-meta-settings input[type="number"] { min-height: 38px;
+  padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+.bd-pane .bd-meta-settings__row { min-height: 38px; }
+.bd-pane .bd-meta-settings__row input { width: 18px; height: 18px; }
+.bd-pane .bd-log__pre { max-height: 180px; padding: 8px; border-radius: 8px;
+  font-size: 10.5px; line-height: 1.5; }
+.bd-pane__replay { min-height: 40px; border-radius: 10px; gap: 6px;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600; }
+.bd-pane__replay .ico { width: 15px; height: 15px; }
+.bd-pane__foot { gap: 6px; padding-top: 8px; }
+.bd-pane__nav { min-height: 40px; padding: 0 10px; gap: 7px; border-radius: 10px;
+  font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
+  transition: background-color .16s ease, color .16s ease; }
+.bd-pane__nav .ico { width: 16px; height: 16px; }
+@media (min-width: 1200px) {
+  .bd-chat:not(.is-mini) .bd-pane { width: 248px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bd-pane__new, .bd-pane .bd-apps__b, .bd-pane__i, .bd-pane__nav { transition: none; }
+}
+.bd-pane .bd-apps { flex-direction: row; }

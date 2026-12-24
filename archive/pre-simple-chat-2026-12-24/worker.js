@@ -1,0 +1,204 @@
+// Cloudflare Worker entry for Study Lab Board + AI Assist.
+//
+// Serves the static board from Workers Static Assets (env.ASSETS) and
+// proxies POST /api/meta to the Meta Responses API using the
+// META_API_KEY secret (set in the Cloudflare dashboard /
+// `wrangler secret put META_API_KEY` — never commit the key).
+//
+// GitHub Pages keeps working unchanged: it serves index.html directly
+// and never runs this file.
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/meta") {
+      return proxyMeta(request, env);
+    }
+    if (url.pathname === "/api/log") {
+      return receiveLog(request, env);
+    }
+    if (url.pathname === "/api/log/latest") {
+      return latestLog(request, env, url);
+    }
+
+    // Everything else: static assets (index.html, public/study/**, ...).
+    return env.ASSETS.fetch(request);
+  },
+};
+
+async function proxyMeta(request, env) {
+  if (request.method !== "POST") {
+    return json({ error: "method_not_allowed", message: "Use POST." }, 405);
+  }
+
+  if (!env.META_API_KEY) {
+    return json(
+      {
+        error: "meta_key_not_configured",
+        message:
+          "META_API_KEY secret is not set on this Worker. Add it in Cloudflare: Worker > Settings > Variables and Secrets.",
+      },
+      501
+    );
+  }
+
+  let body;
+  try {
+    body = await request.text();
+    JSON.parse(body); // validate before forwarding
+  } catch {
+    return json({ error: "bad_request", message: "Body must be JSON." }, 400);
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch("https://api.meta.ai/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.META_API_KEY}`,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body,
+    });
+  } catch (err) {
+    return json(
+      { error: "upstream_unreachable", message: String(err && err.message || err) },
+      502
+    );
+  }
+
+  // Stream the response straight through (SSE when stream:true).
+  const headers = new Headers();
+  const contentType = upstream.headers.get("content-type");
+  if (contentType) headers.set("content-type", contentType);
+  headers.set("cache-control", "no-store");
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers,
+  });
+}
+
+// ---- Live-log sync -------------------------------------------------
+// Client batches board live-log entries (chats, AI input/reply, taps,
+// timings, errors — never any API key; values are redacted client-side
+// and again here) to POST /api/log. Stored per browser session in the
+// KV namespace bound as LOGS, last 800 entries, deduped by entry id.
+// Reading back requires the LOG_READ_TOKEN runtime secret as a Bearer
+// token. Without the KV binding / token the endpoints answer 501 with
+// a clear reason and the board keeps its local log/export unchanged.
+// Setup: brain/LOG-SYNC.md. No token or key is ever committed here.
+
+const LOG_MAX_BODY = 256 * 1024;
+const LOG_MAX_BATCH = 200;
+const LOG_KEEP = 800;
+
+function logRedact(t) {
+  return String(t == null ? "" : t)
+    .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
+    .slice(0, 4000);
+}
+function logEntry(e) {
+  if (!e || typeof e !== "object") return null;
+  const at = String(e.at || "").slice(0, 40);
+  const k = String(e.k || "").slice(0, 40);
+  const t = logRedact(e.t);
+  if (!at || !k || !t.trim()) return null;
+  return {
+    id: String(e.id || at + "|" + k + "|" + t.slice(0, 80)).slice(0, 160),
+    at, k, t,
+    chat: String(e.chat || "").slice(0, 40),
+    phase: String(e.phase || "").slice(0, 40),
+    pendingCheck: !!e.pendingCheck,
+    awaiting: typeof e.awaiting === "number" ? e.awaiting : null,
+    busy: !!e.busy,
+  };
+}
+async function receiveLog(request, env) {
+  if (request.method !== "POST") {
+    return json({ error: "method_not_allowed", message: "Use POST." }, 405);
+  }
+  if (!env.LOGS) {
+    return json({ error: "log_kv_not_configured", stored: false,
+      message: "LOGS KV binding is not set on this Worker. Board log stays local-only until it is bound (see brain/LOG-SYNC.md)." }, 501);
+  }
+  const text = await request.text();
+  if (text.length > LOG_MAX_BODY) {
+    return json({ error: "too_large", message: "Log batch over 256KB." }, 413);
+  }
+  let body;
+  try { body = JSON.parse(text); } catch {
+    return json({ error: "bad_request", message: "Body must be JSON." }, 400);
+  }
+  const sessionId = String(body.sessionId || "");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) {
+    return json({ error: "bad_request", message: "sessionId required (1-64 chars, A-Za-z0-9_-)." }, 400);
+  }
+  const incoming = (Array.isArray(body.entries) ? body.entries : [])
+    .slice(0, LOG_MAX_BATCH).map(logEntry).filter(Boolean);
+  if (!incoming.length) {
+    return json({ error: "bad_request", message: "entries[] required." }, 400);
+  }
+  const key = "log:" + sessionId;
+  let existing = [];
+  try {
+    const raw = await env.LOGS.get(key);
+    if (raw) existing = (JSON.parse(raw).entries || []).map(logEntry).filter(Boolean);
+  } catch { existing = []; }
+  const seen = new Set(existing.map((e) => e.id));
+  let added = 0;
+  for (const e of incoming) if (!seen.has(e.id)) { existing.push(e); seen.add(e.id); added++; }
+  existing.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const entries = existing.slice(-LOG_KEEP);
+  const updatedAt = new Date().toISOString();
+  await env.LOGS.put(key, JSON.stringify({ sessionId, updatedAt, entries }),
+    { metadata: { updatedAt, count: entries.length } });
+  return json({ ok: true, stored: true, sessionId, added, total: entries.length, updatedAt }, 200);
+}
+function tokenOk(given, expected) {
+  // Constant-time-ish: always compare the full expected length.
+  let diff = given.length ^ expected.length;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= (given.charCodeAt(i % Math.max(given.length, 1)) || 0) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+async function latestLog(request, env, url) {
+  if (request.method !== "GET") {
+    return json({ error: "method_not_allowed", message: "Use GET." }, 405);
+  }
+  if (!env.LOGS || !env.LOG_READ_TOKEN) {
+    return json({ error: "log_read_not_configured",
+      message: "LOGS KV binding and/or LOG_READ_TOKEN secret is not set on this Worker (see brain/LOG-SYNC.md)." }, 501);
+  }
+  const auth = request.headers.get("authorization") || "";
+  const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!given || !tokenOk(given, env.LOG_READ_TOKEN)) {
+    return json({ error: "unauthorized", message: "Bearer LOG_READ_TOKEN required." }, 401);
+  }
+  const want = url.searchParams.get("session") || "";
+  const listed = await env.LOGS.list({ prefix: "log:", limit: 100 });
+  const sessions = (listed.keys || []).map((k) => ({
+    sessionId: k.name.slice(4),
+    updatedAt: (k.metadata && k.metadata.updatedAt) || "",
+    count: (k.metadata && k.metadata.count) || 0,
+  })).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  const pick = want ? sessions.find((s) => s.sessionId === want) : sessions[0];
+  if (!pick) return json({ ok: true, sessions, sessionId: null, entries: [] }, 200);
+  const raw = await env.LOGS.get("log:" + pick.sessionId);
+  const data = raw ? JSON.parse(raw) : { entries: [] };
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "800", 10) || 800, 1), LOG_KEEP);
+  return json({ ok: true, sessions: sessions.slice(0, 20), sessionId: pick.sessionId,
+    updatedAt: data.updatedAt || pick.updatedAt,
+    entries: (data.entries || []).slice(-limit) }, 200);
+}
+
+function json(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
