@@ -262,7 +262,7 @@ check('cursor css small sharp purple outline',
 check('cursor svg black arrow thin purple stroke',
   /fill="#111111" stroke="#8b5cf6" stroke-width="1\.2"/.test(bp))
 check('draw branch uses step-by-step cursor',
-  /aiCursorDraw\(appliedIds\)/.test(bp) && /aiCursorVisit\(dirs\)/.test(bp))
+  /await applyCompiledFlow\(nb,prep.compiled/.test(bp) && /await performNativeTools\(nb,/.test(bp) && /aiCursorVisit\(dirs\)/.test(bp))
 
 // ---- DETERMINISTIC pure commands (no model, anti-hallucination) ----
 const pureCases = [

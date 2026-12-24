@@ -355,7 +355,7 @@
   }
   // Node size from the wrapped label first, then layout; never shrink a
   // box to fit a layer. Diamond/ellipse use inscribed-rectangle sizing.
-  function sizeNode(n) {
+  function sizeNode(n, paperWidth) {
     var label = n.type === "image" && !/^Image:/i.test(n.label) ? "Image: " + n.label : n.label;
     function bestWrap(charsList, maxLines) {
       var best = null;
@@ -371,7 +371,12 @@
       return best;
     }
     if (n.type === "text") {
-      var tw = label.length>160?wrapLabel(label,38,60):bestWrap([26, 32, 38], 6);
+      // Standalone writing is not a compact node label. Use the available
+      // reading width and preserve the model's paragraph breaks, not a
+      // fixed narrow 38-character strip. Short captions remain compact.
+      var width=Number.isFinite(paperWidth)?paperWidth:820;
+      var chars=Math.max(40,Math.min(82,Math.floor(width/10.5)));
+      var tw=label.length>110?wrapLabel(label,chars,80):bestWrap([26,32,38,chars],6);
       return { w: Math.max(72, Math.ceil(Math.max.apply(null, tw.lines.map(function (l) { return measure(l, 20); }))) + 8),
                h: tw.lines.length * 26 + 6, text: tw.text, fontSize: 20, truncated: tw.truncated };
     }
@@ -918,9 +923,14 @@
       }
     });
 
+    // The board uses logical scene coordinates. Desktop writing gets a
+    // broader page; on a phone stay compact enough to read without zooming
+    // down excessively. An explicit host width may override the default.
+    var screenWidth=typeof window!=="undefined"&&Number.isFinite(window.innerWidth)?window.innerWidth:1100;
+    var paperWidth=Math.max(430,Math.min(980,Number.isFinite(opts.paperWidth)?opts.paperWidth:(screenWidth<600?screenWidth*1.25:screenWidth*.82)));
     var sizes = {};
     order.forEach(function (id) {
-      sizes[id] = sizeNode(nodes[id]);
+      sizes[id] = sizeNode(nodes[id],paperWidth);
       if (sizes[id].truncated) warnings.push("label truncated on " + id + " (keep labels 1-4 words)");
     });
     // Distinct ports need room: grow a node's cross size (main size for
@@ -1193,21 +1203,22 @@
       var chapterEdges = edges.filter(function (e) { return e.cls === "chapter"; });
       chapterEdges.forEach(function (e, i) { e.laneV = diagV2 + 36 + i * 20; });
       var belowLaneV = diagV2 + (chapterEdges.length ? 36 + chapterEdges.length * 20 + 64 : 92); // room for edge labels under shafts
-      // sticky/text notes: wrapped grid below the diagram (never one
-      // runaway row), width = diagram width clamped for phone reading
-      var wrapW = Math.max(360, Math.min(diagU2, 760));
-      var bx = 0, bv = belowLaneV + 20, rowH = 0;
-      belowIds.forEach(function (id) {
-        var w = lr ? sizes[id].w : sizes[id].h, h = lr ? sizes[id].h : sizes[id].w;
-        // in abstract space the note's main size runs along u for lr;
-        // for tb notes stack along u instead (right column)
-        if (lr && bx > 0 && bx + w > wrapW) { bx = 0; bv += rowH + 28; rowH = 0; }
-        geom[id] = { u: lr ? bx : diagU2 + 64, v: lr ? bv : bx, mu: w, mv: h, block: -1, layer: -1 };
-        if (lr) { bx += w + 28; rowH = Math.max(rowH, h); }
-        else bx += h + 28;
+      // Flow annotations in real x/y rows, independent of graph orientation.
+      // A paragraph can use the full reading width; narrower notes share a
+      // row when they fit. No prescribed headings or teaching sequence.
+      var graphW=lr?diagU2:diagV2-diagV1;
+      var wrapW=Math.max(paperWidth,Math.min(graphW,1240),...belowIds.map(function(id){return sizes[id].w;}));
+      var bx=0, by=lr?(layeredIds.length?belowLaneV+20:20):(layeredIds.length?diagU2+64:20), rowH=0;
+      var notesU2=diagU2,notesV2=diagV2;
+      belowIds.forEach(function(id){
+        var w=sizes[id].w,h=sizes[id].h;
+        if(bx>0&&bx+w>wrapW){bx=0;by+=rowH+28;rowH=0;}
+        var u=lr?bx:by,v=lr?by:diagV1+bx;
+        geom[id]={u:u,v:v,mu:lr?w:h,mv:lr?h:w,block:-1,layer:-1};
+        notesU2=Math.max(notesU2,u+geom[id].mu);notesV2=Math.max(notesV2,v+geom[id].mv);
+        bx+=w+28;rowH=Math.max(rowH,h);
       });
-      var allV2 = Math.max(diagV2, belowIds.length && lr ? bv + rowH : diagV2);
-      var allU2 = Math.max(diagU2, belowIds.length && !lr ? diagU2 + 64 + Math.max.apply(null, belowIds.map(mu)) : diagU2);
+      var allV2=notesV2,allU2=notesU2;
       return { geom: geom, blockBox: blockBox, diagU2: diagU2, diagV1: diagV1, diagV2: diagV2,
                belowLaneV: belowLaneV, allU2: allU2, allV2: allV2 };
     }

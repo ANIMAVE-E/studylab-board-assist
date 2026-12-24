@@ -892,7 +892,7 @@
   // ---- N3 durable teacher session (additive beside agenda/turnState) ----
   // agentcore owns the shared schema/transitions; this host layer mirrors
   // agenda/topic/camera into it and commits the pending Check ONLY after
-  // the actual canvas is verified (drawLessons), never on a model reply.
+  // the actual canvas is verified, never on a model reply.
   function agentCore() { return window.SL && SL.agent ? SL.agent : null; }
   function cleanTeacherSession(raw) {
     var A = agentCore();
@@ -1701,7 +1701,7 @@
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
     "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
     "AI CURSOR: your little black arrow cursor (thin purple outline) moves step-by-step and draws each element as it reaches it -- shapes first, arrows last --. " +
-    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], or [[observe: library 2]] for additional detail. You may inspect before choosing actions. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
+    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], or [[observe: library 2]] for additional detail. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function resetLesson() { // native Reset canvas / delete-all
     // Owner rule (2026-12-24): reset/remove board = this chat AND its
@@ -3948,24 +3948,7 @@
       '<p class="bd-app__lbl">Plan + status</p><ol class="bd-app__steps">' + steps + "</ol>" +
       (S.busy ? '<button type="button" class="bd-chip" data-bd-appact="appstop">Stop this turn</button>' : "");
   }
-  function paintApp() { return; // archived
-
-    if (!S || !S.el) return;
-    var box = S.el.querySelector(".bd-app");
-    S.el.querySelectorAll("[data-bd-app]").forEach(function (btn) {
-      var on = btn.getAttribute("data-bd-app") === S.app;
-      btn.classList.toggle("is-on", on); btn.setAttribute("aria-pressed", String(on));
-    });
-    if (!box) return;
-    var chat = S.el.querySelector(".bd-chat");
-    if(chat){chat.classList.toggle("is-app",!!S.app&&S.app!=="agent");chat.classList.toggle("is-agent-pop",S.app==="agent");}
-    box.hidden = !S.app;
-    if (!S.app) { box.innerHTML = ""; return; }
-    var a = APPS.filter(function (x) { return x.id === S.app; })[0] || APPS[0];
-    box.innerHTML = a.id === "knowledge" ? knowledgeHTML(a) : a.id === "critique" ? critiqueHTML(a)
-      : a.id === "deep" ? deepHTML(a) : agentHTML(a);
-    if (box.dataset.app !== a.id) { box.dataset.app = a.id; box.scrollTop = 0; }
-  }
+  function paintApp() { /* Retained no-op for legacy saved-board compatibility. */ }
 
   // ---- agenda runtime: outline card + deterministic chapter loop -------
   function agendaDoneCount(a) {
@@ -4285,131 +4268,7 @@
     }
     paintAgenda(); paintPlayer(); saveNow();
   }
-  function paintAgenda() { return; // archived
-
-    if (!S || !S.el) return;
-    var box = S.el.querySelector(".bd-agenda"); if (!box) return;
-    var a = S.agenda;
-    box.hidden = !a;
-    if (!a) { box.innerHTML = ""; return; }
-    var done = agendaDoneCount(a), n = a.items.length;
-    var cur = agendaNextIndex(a.items), allDone = done === n;
-    var disp = displayChapterIdx();
-    var run = S.agendaRun || {};
-    var pct = Math.round(done / n * 100);
-    var awaiting = a.awaitingCheck != null, stopped = !!a.stoppedAt;
-    box.classList.toggle("is-collapsed", S.outlineOpen === false);
-    var acts = "";
-    if (!allDone && (S.busy || run.active || S.playing) && !run.paused)
-      acts += '<button type="button" class="bd-chip" data-bd-agenda="pause" ' +
-        'title="Pause auto-continue and playback. Resume any time; nothing is lost.">Pause chapters</button>' +
-        '<button type="button" class="bd-chip bd-chip--stop" data-bd-agenda="stop" ' +
-        'title="Stop this turn only: cancel the current answer/retry/playback. Chapters stay resumable.">Stop this turn</button>';
-    if (!allDone && cur >= 0 && !S.busy && !awaiting && !stopped &&
-        (run.paused || !run.active || run.pendingNext != null))
-      acts += '<button type="button" class="bd-chip bd-agenda__go" data-bd-agenda="resume" ' +
-        'title="Resume teaching from chapter ' + (cur + 1) + '">' +
-        (run.error ? "Resume chapter " : done ? "Continue chapter " : "Start chapter ") +
-        (cur + 1) + "</button>";
-    // auto-retry is silent: no retry span/toast in the outline
-    acts += '<button type="button" class="bd-chip" data-bd-agenda="quiz"' +
-      (S.busy ? " disabled" : "") + ">Quiz me</button>" +
-      '<button type="button" class="bd-chip" data-bd-agenda="critique"' +
-      (S.busy ? " disabled" : "") + ">Critique</button>";
-    // ONE gate banner: stopped + Check merge instead of stacking two
-    // banners with duplicate buttons and near-duplicate copy.
-    var banner = "";
-    var pendingCheck = !allDone && (awaiting ||
-      (stopped && a.checkChapter != null && a.checkChapter === a.stopAfter - 1));
-    if ((awaiting || stopped) && !allDone) {
-      banner = '<div class="bd-agenda__gate' + (stopped ? " bd-agenda__gate--stop" : "") +
-        '" role="status">';
-      if (stopped)
-        banner += "<p><b>Paused here after chapter " + a.stopAfter + "</b> (" +
-          E(a.items[a.stopAfter - 1].label) + ") \u2014 " + done + " of " + n +
-          " done, nothing lost." +
-          (cur >= 0 ? " Chapter " + (cur + 1) + " (" + E(a.items[cur].label) +
-            ") is next." : "") + "</p>";
-      if (pendingCheck) {
-        var gateIdx = awaiting ? a.awaitingCheck : a.checkChapter;
-        banner += "<p><b>Check (chapter " + (gateIdx + 1) + "):</b> " +
-          E(checkQFor(gateIdx)) + "</p>" +
-          '<p class="bd-agenda__gate-note">' + (stopped
-            ? "Answer in chat and you get feedback right away \u2014 we stay paused here until you Resume beyond."
-            : "Answer in chat below and you get feedback right away, then chapter " +
-              (gateIdx + 2) + " starts. Or:") + "</p>";
-      }
-      banner += '<div class="bd-agenda__acts">';
-      if (pendingCheck)
-        banner += '<button type="button" class="bd-chip" data-bd-agenda="check-answer">Answer in chat</button>';
-      if (awaiting && !stopped)
-        banner += '<button type="button" class="bd-chip bd-agenda__go" data-bd-agenda="check-continue">Continue chapter ' +
-          (a.awaitingCheck + 2) + "</button>";
-      if (pendingCheck)
-        banner += '<button type="button" class="bd-chip" data-bd-agenda="check-skip">Skip check</button>';
-      if (stopped)
-        banner += '<button type="button" class="bd-chip bd-agenda__go" data-bd-agenda="resume-beyond">Resume beyond chapter ' +
-          a.stopAfter + "</button>" +
-          '<button type="button" class="bd-chip" data-bd-agenda="stop-clear">Clear stop</button>';
-      banner += "</div></div>";
-    }
-    var controls = allDone ? "" :
-      '<div class="bd-agenda__controls">' +
-      '<div class="bd-agenda__seg" role="group" aria-label="After each Check question">' +
-      '<button type="button" data-bd-agenda="wait-on" aria-pressed="' +
-        (S.checkWait !== false) + '"' + (S.checkWait !== false ? ' class="is-on"' : "") +
-        ' title="Pause after each chapter Check until you answer, Continue or Skip">Wait for my answer</button>' +
-      '<button type="button" data-bd-agenda="wait-off" aria-pressed="' +
-        (S.checkWait === false) + '"' + (S.checkWait === false ? ' class="is-on"' : "") +
-        ' title="Chapters continue automatically after each Check">Auto-continue</button></div>' +
-      '<label class="bd-agenda__stop"><span>Stop after chapter</span>' +
-      '<select id="bdStopAfter" aria-label="Stop after chapter">' +
-      '<option value="">No stop</option>' +
-      a.items.map(function (it, i) {
-        return '<option value="' + (i + 1) + '"' +
-          (a.stopAfter === i + 1 ? " selected" : "") + ">" + (i + 1) +
-          ". " + E(it.label) + "</option>";
-      }).join("") + "</select></label>" +
-      (a.stopAfter && !stopped ? '<button type="button" class="bd-chip" data-bd-agenda="stop-clear">Clear</button>' : "") +
-      "</div>";
-    box.innerHTML =
-      '<div class="bd-agenda__head"><b>' + E(a.topic) + "</b>" +
-      '<button type="button" class="bd-agenda__toggle" data-bd-agenda="outline-toggle" ' +
-        'aria-expanded="' + (S.outlineOpen !== false) + '" title="' +
-        (S.outlineOpen === false ? "Show outline" : "Collapse outline") +
-        '" aria-label="' + (S.outlineOpen === false ? "Show outline" : "Collapse outline") +
-        '">' + (S.outlineOpen === false ? "Show" : "Hide") + "</button></div>" +
-      '<p class="bd-agenda__now">' + (allDone
-        ? "All " + n + " chapters done"
-        : stopped
-          ? done + " of " + n + " done \u00b7 paused after chapter " + a.stopAfter +
-            (cur >= 0 ? " \u00b7 next: chapter " + (cur + 1) + " \u00b7 " +
-              E(a.items[cur].label) : "")
-          : (S.busy || run.active) && cur >= 0 && cur !== disp
-            ? "Teaching chapter " + (cur + 1) + " / " + n + " \u00b7 " +
-              E(a.items[cur].label) + " \u00b7 " + done + " of " + n + " done"
-            : "Chapter " + (disp + 1) + " / " + n + " \u00b7 " + E(a.items[disp].label) +
-              " \u00b7 " + done + " of " + n + " done") + "</p>" +
-      '<div class="bd-agenda__bar" role="progressbar" aria-valuenow="' + pct +
-      '" aria-valuemin="0" aria-valuemax="100" aria-label="Chapters done"><i style="width:' +
-      pct + '%"></i></div>' +
-      banner + controls +
-      '<ol class="bd-agenda__list">' + a.items.map(function (it, i) {
-        var tag = i === a.awaitingCheck ? "check"
-          : stopped && i === a.stopAfter - 1 ? "paused here"
-          : awaiting && i === a.awaitingCheck + 1 ? "next" : it.status;
-        return '<li class="is-' + it.status + (i === disp ? " is-now" : "") +
-          '"><span aria-hidden="true">' +
-          (it.status === "done" ? "\u2713" : it.status === "current" ? "\u25cf" : "\u25cb") +
-          "</span>" + (i + 1) + ". " + E(it.label) +
-          "<small>" + tag + "</small></li>";
-      }).join("") + "</ol>" +
-      '<div class="bd-agenda__acts">' + acts + "</div>";
-    if (banner) box.scrollTop = 0;
-    var list = box.querySelector(".bd-agenda__list");
-    var curEl = list && list.children[disp];
-    if (list && curEl) list.scrollTop = Math.max(0, curEl.offsetTop - list.offsetTop - 28);
-  }
+  function paintAgenda() { /* Retained no-op for legacy saved-board compatibility. */ }
   function askChapter(i, opts) {
     opts = opts || {};
     if (!S.agenda || S.busy || typeof i !== "number" || !isFinite(i)) return false;
@@ -5328,7 +5187,7 @@
   }
   function loadLesson(compiled, dsl, autoplay, opts) {
     // Explicit replay/demo ONLY (N5): normal teacher turns draw through
-    // the native agent loop in drawLessons and never remount/play.
+    // the native board executor and never remount/play.
     enterReplay(); // N8: snapshot canonical live board before isolation
     opts = opts || {};
     if (opts.preserve) captureEdits(sceneElements());
@@ -5485,29 +5344,8 @@
       ctx && typeof ctx.chapter === "number" ? ctx.chapter : null);
     return (prose ? prose + "\n" : "") + "Check: " + q;
   }
-  function paintSlash() { return; // archived
-
-    if (!S || !S.el) return;
-    var bar = S.el.querySelector("#bdSlashBar"); if (!bar) {paintMemory();return;}
-    bar.innerHTML = SLASH.map(function (x) {
-      return '<button type="button" class="bd-chip bd-slashchip' + (S.slash === x.id ? " is-on" : "") +
-        '" data-bd-slash="' + x.id + '" aria-pressed="' + (S.slash === x.id) + '" title="' + E(x.sub) + '">' + x.label + "</button>";
-    }).join("") + (S.slash ? '<button type="button" class="bd-chip bd-modechip" data-bd-slashclear="1" title="Clear mode">/' + E(S.slash) + " \u00d7</button>" : "");
-    paintMemory();
-  }
-  function paintMemory() { return; // archived
-
-    if (!S || !S.el) return;
-    var box = S.el.querySelector("#bdMemBar"); if (!box) return;
-    var M = memApi(), items = M ? M.list() : [];
-    box.innerHTML = '<span class="bd-mem__lbl">What I remember' + (M && M.off() ? " (paused)" : "") + "</span>" +
-      (items.length ? items.slice(0, 2).map(function (it, i) {
-        return '<span class="bd-mem__row"><span><b>' + E(it.t) + "</b> " + E(it.txt) + '</span>' +
-          '<button type="button" class="bd-chip" data-bd-memforget="' + i + '">Forget</button></span>';
-      }).join("") + (items.length > 2 ? '<span class="bd-mem__none">+' + (items.length - 2) + ' more in AI Assist \u00b7 How I teach you</span>' : "") +
-        '<button type="button" class="bd-chip" data-bd-memclear="1">Forget everything</button>'
-        : '<span class="bd-mem__none">Nothing saved yet.</span>');
-  }
+  function paintSlash() { /* Retained no-op for legacy saved-board compatibility. */ }
+  function paintMemory() { /* Retained no-op for legacy saved-board compatibility. */ }
   function paintSlashPop() {
     var pop = S && S.el && S.el.querySelector("#bdSlashPop"), inp = S && S.el && S.el.querySelector("#bdIn");
     if (!pop || !inp) return;
@@ -5522,29 +5360,7 @@
     for (var i = S.msgs.length - 1; i >= 0; i--) if (S.msgs[i].r === "u" && S.msgs[i].t) return S.msgs[i].t;
     return "";
   }
-  function paintPack() { return; // archived
-
-    var bar = S.el && S.el.querySelector("#bdPackBar"); if (!bar) return;
-    var P = packs();
-    if (!P) { bar.hidden = true; bar.innerHTML = ""; return; }
-    var act = P.active("board", lastBoardQ()), pack = act && P.byId(act.id);
-    if (!pack) { bar.hidden = true; return; }
-    bar.hidden = false;
-    var src = act.src === "manual" ? "Manual" : act.src === "server" ? "Active" : ""; // Auto is the model chip below; no duplicate label
-    var ov = P.override("board");
-    var menu = "";
-    if (S.packpop) {
-      var rows = [{ id: "", label: "Auto", sub: "Router picks for each question" + (!ov ? " \u00b7 now " + pack.label : "") }].concat(P.forSurface("board"));
-      menu = '<div class="bd-packpop" role="dialog" aria-label="Choose pack"><p class="bd-packpop__h">Pack for board</p>' +
-        '<ul class="bd-packpop__l" role="listbox" aria-label="Pack">' + rows.map(function (r) {
-          var on = (ov || "") === r.id;
-          return '<li><button type="button" role="option" aria-selected="' + on + '" class="bd-packopt' + (on ? " is-on" : "") + '" data-bd-pack="' + E(r.id) + '">' + packGlyph(r.id) + '<b>' + E(r.label) + "</b><small>" + E(r.sub) + "</small>" +
-            (on ? '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>' : "") + "</button></li>";
-        }).join("") + "</ul>" +
-        '<p class="bd-packpop__f">A manual pack stays for the board until you pick Auto.</p></div>';
-    }
-    bar.innerHTML = '<button type="button" class="bd-packbtn" id="bdPackBtn" data-bd="pack" aria-haspopup="listbox" aria-expanded="'+!!S.packpop+'" title="Pack: '+E(pack.label)+'" aria-label="Pack: '+E(pack.label)+'">'+packGlyph(pack.id)+'</button>' + menu;
-  }
+  function paintPack() { /* Retained no-op for legacy saved-board compatibility. */ }
   // ---- asking Assist: streaming, salvage, one repair round, retry -------
   // Timeouts: a slow Gemini think can sit silent for a while, and the backend
   // fallback chain can take longer still, so these are generous; the elapsed
@@ -6082,7 +5898,9 @@
     // Compile each block ONCE and reuse the result (errors included),
     // even when it produced no elements.
     var compiledAll = ex.blocks.map(function (b) {
-      var compiled=window.SLBoardDSL.compile(b,{knownIds:knownIds});
+      var width;
+      try{var vv=awarenessViewport(boardAppState(),innerWidth<900);width=vv.usable.w;}catch(e){}
+      var compiled=window.SLBoardDSL.compile(b,{knownIds:knownIds,paperWidth:Number.isFinite(width)?(innerWidth<900?width*1.25:width):undefined});
       if(!compiled.errors.length)knownIds=Array.from(new Set(knownIds.concat(compiled.allIds||[])));
       return {compiled:compiled,dsl:b,rawDsl:b,continuation:continuation};
     });
@@ -6260,13 +6078,9 @@
     });
     return hit;
   }
-  // N5 normal teacher: EVERY lesson (first on an empty board included)
-  // runs the real agent loop against the actual scene:
-  // observe -> choose (plan exact native actions) -> validate ->
-  // execute native -> inspect actual scene -> typed feedback ->
-  // bounded correction (one provider repair) -> explanation + question
-  // written ON the editable canvas -> wait. No loadLesson, no remount,
-  // no player, no timer; prior regions and student work stay put.
+  // Shared native action executor: trace the accepted action, apply it,
+  // inspect its actual effect, and acknowledge. No provider request,
+  // teaching decision, grading, chapter, quiz, or forced question here.
   async function performNativeTools(nb, decision, tx, current, turnStartedAt) {
       var queue = decision.actions.slice(), results = [], revision = decision.expectedRevision;
       var host = S.el.querySelector(".bd-board");
@@ -6276,7 +6090,7 @@
         var p = a.payload || {}, ids = [];
         if (a.op === "group") ids = p.members || [];
         else if (a.op === "connect") ids = [p.from, p.to];
-        else if (a.op === "focus" || a.op === "highlight") ids = [p.id];
+        else if (a.op === "focus" || a.op === "highlight") ids = Array.isArray(p.ids)?p.ids:(p.id?[p.id]:[]);
         else if (p.skeleton && p.skeleton.customData && p.skeleton.customData.slLabelFor)
           ids = [p.skeleton.customData.slLabelFor];
         return ids.every(function (id) { return !!geomOf(id); });
@@ -6370,7 +6184,7 @@
         if (opts.color) writer.style.color=opts.color;
         if (opts.center) writer.style.textAlign="center";
         var clusters=window.SLBoardDSL.graphemes(String(text)), prefix="";
-        var interval=Math.max(4,Math.min(65,4200/Math.max(1,clusters.length)));
+        var interval=Math.max(4,Math.min(50,2500/Math.max(1,clusters.length)));
         var start=Date.now(), boardRect=host.getBoundingClientRect();
         await glide(origin,280);
         // Every grapheme is appended individually; long annotations are
@@ -6463,6 +6277,7 @@
           // Journal identity is scoped to the logical turn; a weak model
           // may legitimately reuse "draw-1" on another learner turn.
           action = Object.assign({}, action, { actionId: String(action.turnId || decision.turnId || "") + "-" + action.actionId });
+          if(current())setStatus("Drawing on the board… "+(results.length+1)+"/"+decision.actions.length);
           if (visualCurrent()) await trace(action);
           else clearNativeVisual(tx);
           if (!current()) break;
@@ -6527,506 +6342,7 @@
         if (!visualCurrent()) clearNativeVisual(tx);
       }
     }
-  function drawLessons(lessons, live, prose, note, mine, ctx) {
-    var chapter = null;
-    if (ctx && typeof ctx.chapter === "number" && S.agenda &&
-        S.agenda.items[ctx.chapter]) {
-      chapter = { index: ctx.chapter, label: chapterLabel(ctx.chapter) };
-      var fixed = lessons[0].continuation ? lessons[0].dsl : retitleDSL(lessons[0].dsl, chapter.label);
-      if (fixed !== lessons[0].dsl) {
-        var obs0 = boardObservation();
-        lessons[0] = Object.assign({}, lessons[0], {
-          compiled: window.SLBoardDSL.compile(fixed, { knownIds: obs0
-            ? obs0.elements.map(function (e) { return e.id; }) : [] }),
-          dsl: fixed });
-      }
-      S.boardChapter = ctx.chapter;
-      S.agenda.chapter = { index: ctx.chapter,
-        id: S.agenda.items[ctx.chapter].id, label: chapter.label };
-    } else if (!ctx || typeof ctx.chapter !== "number") {
-      S.boardChapter = null;
-    }
-    if (ctx && typeof ctx.chapter === "number" && !ctx.checkQ)
-      ctx.checkQ = chapterCheckQ(prose, lessons, ctx.chapter);
-    var candidateText = ensureCheck(composeLessonText(prose, lessons, chapter), lessons, ctx);
-    if (note) candidateText += "\n" + stripMarkers(note);
-    S.busy = true;
-    live.busy = true;
-    live.t = "Drawing and checking the canvas…";
-    // The phone composer covers the whole board. Reveal native actions
-    // and let the compact answer bar take the next turn.
-    if (S.panel && window.innerWidth < 900) setPanel(false);
-    var candidateQ = ctx && ctx.noPendingCommit ? "" : (extractCheck(candidateText) || "");
-    if (!candidateQ && !(ctx && (ctx.noPendingCommit || ctx.full))) {
-      // A teaching turn always ends with a question on the canvas.
-      candidateQ = "Can you explain " +
-        stripMarkers(first0Title(lessons) || "this") +
-        " back in your own words?";
-      candidateText += "\n\nCheck: " + candidateQ;
-    }
-    var candidateChapter = chapter ? chapter.index
-      : ctx && ctx.checkGrade ? ctx.checkGrade.ch : null;
-    S.pendingCommit = candidateQ
-      ? { question: candidateQ, chapter: candidateChapter, generation: S.turnGen } : null;
-    paintMsgs(); save();
-    var gen = S.turnGen, drawGen = captureGen();
-    var turnId = (ctx && ctx.qid) || ("turn-" + gen);
-    var tx = { gen: drawGen, changes: [], actionIds: {}, unsettled: false };
-    S.nativeTxn = tx; S.nativePartial = false; paintPlayer();
-    var turnStartedAt = (ctx && ctx.turnStartedAt) || S.turnStartedAt || Date.now();
-    var correctionTurn = /^\s*(not quite|partly right)\b/i.test(prose || "");
-    var explain = explanationText(prose, lessons);
-    var appliedAll = [], focusIds = [], verifiedVisibleId = null;
-    var repairUsed = false;
-    S.replayMode = false; stopPlay(); S.queue = [];
-    if (!S.teacherSession)
-      syncTeacherSession({ phase: "running",
-        topic: first0Title(lessons) || undefined });
-    function observeState() {
-      var obs = boardObservation();
-      if (!obs) return null;
-      return { observation: obs, revision: obs.revision,
-        ids: obs.elements.map(function (e) { return e.id; })
-          .concat(obs.relations.map(function (r) { return r.id; })) };
-    }
-    function buildDecision(state, lesson, prefix) {
-      var nb = nativeBoard();
-      if (!nb) throw { code: "inspect_failed",
-        message: "native board unavailable" };
-      var plan = nb.planCompiled(lesson.compiled, {
-        turnId: turnId, actionIdPrefix: prefix, clearTeacherOnly: true });
-      if (!plan.ok)
-        throw (plan.error || { code: "inspect_failed",
-          message: "could not plan native actions" });
-      return { kind: "tool", turnId: turnId,
-        expectedRevision: state ? state.revision : plan.revision,
-        actions: plan.actions };
-    }
-    function buildExplainDecision(state, lessonIds, appliedIds) {
-      var obs = state.observation;
-      var actions = [];
-      var explainEl = explain ? findTextElement(obs, explain) : null;
-      var questionText = candidateQ ? "Check: " + candidateQ : "";
-      var newIds = (appliedIds || []).filter(function (id) {
-        return lessonIds.indexOf(id) >= 0 &&
-          obs.elements.some(function (e) { return e.id === id; });
-      });
-      var anchorIds = (newIds.length ? newIds : lessonIds).filter(function (id) {
-        return obs.elements.some(function (e) { return e.id === id; });
-      });
-      var anchor = boundsOfIds(obs, anchorIds) ||
-        boundsOfIds(obs, obs.elements.map(function (e) { return e.id; })) ||
-        { x: 0, y: 0, x2: 540, y2: 0 };
-      var x = anchor.x, y = anchor.y2 + 36;
-      var explainId = explainEl ? explainEl.id : "explain-" + gen;
-      var questionId = "question-" + gen;
-      while (sceneElements().some(function (e) { return e.id === questionId; })) questionId += "-new";
-      var explainSkel = null, questionSkel = null;
-      if (explain && !explainEl) explainSkel = textSkeleton(explainId, explain, x, y, "explain");
-      if (candidateQ)
-        questionSkel = textSkeleton(questionId, questionText, x,
-          y + (explainSkel ? explainSkel.height + 24 : 0), "question");
-      // Shift the new text block below anything it would overlap
-      // (prior regions, student work): never cover existing content.
-      var blockH = (explainSkel ? explainSkel.height + 24 : 0) +
-        (questionSkel ? questionSkel.height : 0);
-      if (blockH) {
-        for (var guard = 0; guard < 40; guard++) {
-          var hit = null;
-          obs.elements.forEach(function (e) {
-            if (hit || !e.bounds || e.type === "frame" || e.pulse) return;
-            if (anchorIds.indexOf(e.id) >= 0) return;
-            var bx2 = e.bounds[0] + e.bounds[2];
-            var by2 = e.bounds[1] + e.bounds[3];
-            if (x < bx2 && x + 540 > e.bounds[0] &&
-                y < by2 && y + blockH > e.bounds[1]) hit = e;
-          });
-          if (!hit) break;
-          y = hit.bounds[1] + hit.bounds[3] + 28;
-        }
-        if (explainSkel) explainSkel.y = y;
-        if (questionSkel)
-          questionSkel.y = y + (explainSkel ? explainSkel.height + 24 : 0);
-      }
-      [explainSkel, questionSkel].forEach(function (sk, i) {
-        if (!sk) return;
-        var existing = obs.elements.filter(function (e) {
-          return e.id === sk.id;
-        })[0];
-        if (existing && existing.owner === "teacher")
-          actions.push({ actionId: "n5-explain-" + gen + "-" + i,
-            op: "update", payload: { id: sk.id, text: sk.text } });
-        else if (!existing)
-          actions.push({ actionId: "n5-explain-" + gen + "-" + i,
-            op: "add", payload: { id: sk.id, skeleton: sk } });
-      });
-      // New concept: frame the region (diagram + explanation + question)
-      // so prior regions stay intact and the camera has a home. A
-      // correction stays inside the current region -- no new frame.
-      var regionId = null;
-      var hasFrame = obs.elements.some(function (e) {
-        return e.type === "frame" && anchorIds.indexOf(e.id) >= 0;
-      });
-      var mixed = (obs.relations || []).some(function (r) {
-        return lessonIds.indexOf(r.id) >= 0 &&
-          (anchorIds.indexOf(r.from) < 0 || anchorIds.indexOf(r.to) < 0);
-      });
-      if (!correctionTurn && !mixed && !hasFrame && anchorIds.length) {
-        regionId = "region-" + gen;
-        var members = anchorIds.filter(function (id) {
-          return obs.elements.some(function (e) { return e.id === id && e.owner === "teacher"; });
-        }).concat(explainSkel ? [explainId] : [], questionSkel ? [questionId] : [])
-          .filter(function (id, i, arr) { return arr.indexOf(id) === i; });
-        var top = Math.min(anchor.y, explainSkel ? explainSkel.y : anchor.y);
-        var bottom = Math.max(anchor.y2,
-          questionSkel ? questionSkel.y + questionSkel.height : anchor.y2,
-          explainSkel ? explainSkel.y + explainSkel.height : anchor.y2);
-        var left = Math.min(anchor.x, x), right = Math.max(anchor.x2, x + 540);
-        var label = stripMarkers((chapter && chapter.label) ||
-          first0Title(lessons) || "Concept");
-        // The compiled title already names the region on canvas; a
-        // frame name with the same text would print twice, overlapping.
-        var titleEl = obs.elements.filter(function (e) {
-          return e.id === "sl-title" && normText(e.text) === normText(label);
-        })[0];
-        if (titleEl && !chapter) label = "";
-        actions.push({ actionId: "n5-region-" + gen, op: "group",
-          payload: { id: regionId, label: label, members: members,
-            skeleton: { id: regionId, type: "frame",
-              x: left - 36, y: top - 52, width: right - left + 72,
-              height: bottom - top + 88, name: label,
-              customData: { slRegion: label, slMembers: members,
-                slOwner: "teacher" } } } });
-      }
-      focusIds = anchorIds.concat(explainSkel || explainEl ? [explainId] : [], questionSkel ? [questionId] : [])
-        .concat(regionId ? [regionId] : []);
-      // Keep both endpoints and the new relation in camera focus, without
-      // reparenting a prior concept or a student node into the new frame.
-      (obs.relations || []).forEach(function (r) {
-        if (lessonIds.indexOf(r.id) < 0) return;
-        [r.id, r.from, r.to].forEach(function (id) {
-          if (focusIds.indexOf(id) < 0) focusIds.push(id);
-        });
-      });
-      verifiedVisibleId = questionSkel ? questionId : null;
-      actions.forEach(function (a) {
-        a.turnId = turnId; a.expectedRevision = state.revision;
-      });
-      if (!actions.length) return null; // already explained+asked on canvas
-      return { kind: "tool", turnId: turnId,
-        expectedRevision: state.revision, actions: actions };
-    }
-    function lessonIdsOf(lesson) {
-      var ids = [];
-      (lesson.compiled.all || []).forEach(function (e) {
-        // Bound label/index/title text is part of its container, not a
-        // standalone scene element to inspect for.
-        if (e.type === "text" && e.customData &&
-            (e.customData.slLabelFor || e.customData.slIndexFor ||
-             e.customData.slTitle)) return;
-        if (e.id && ids.indexOf(e.id) < 0) ids.push(e.id);
-      });
-      (lesson.compiled.highlights || []).forEach(function (id) {
-        if (ids.indexOf(id) < 0) ids.push(id);
-      });
-      return ids;
-    }
-    // Re-read live dependencies after each native tool. Never rebase over a
-    // student edit, or issue the next tool until the previous one landed.
-    async function performTools(nb, decision) {
-      var out = await performNativeTools(nb, decision, tx, function () {
-        return !!S && gen === S.turnGen && !S.stopAsk && genCurrent(drawGen) && (!mine || S === mine);
-      }, turnStartedAt);
-      appliedAll = appliedAll.concat(out.appliedIds || []);
-      return out;
-    }
-    function runLesson(lesson, li, isLast) {
-      var lessonIds = lessonIdsOf(lesson);
-      var agent = window.SL && SL.agent;
-      if (!agent || !agent.teachLoop)
-        return Promise.resolve({ ok: false, waiting: false,
-          code: "inspect_missing", feedback: { code: "inspect_missing",
-            errors: ["agent loop unavailable"] } });
-      return agent.teachLoop({
-        maxCorrections: (ctx && ctx.qid && ctx.seq && ctx.live &&
-          !ctx.repaired) ? 1 : 0,
-        isCurrent: function () {
-          return !!S && gen === S.turnGen && !S.stopAsk && genCurrent(drawGen) && (!mine || S === mine);
-        },
-        observe: observeState,
-        choose: function (state) {
-          return buildDecision(state, lesson,
-            "n5-" + turnId + "-" + li);
-        },
-        validate: function (decision, state) {
-          if (!agent.validateBoardDecision) return { ok: true };
-          return agent.validateBoardDecision(decision, {
-            knownIds: state.ids, revision: state.revision,
-            turnId: turnId, trustedSkeleton: true });
-        },
-        execute: function (decision) {
-          var nb = nativeBoard({ deferAck: true, trustedSkeleton: true });
-          if (!nb) throw { code: "inspect_failed",
-            message: "native board unavailable" };
-          return performTools(nb, decision);
-        },
-        inspect: function (result, state, decision) {
-          // Excalidraw converts appended skeletons asynchronously
-          // (arrows/labels land a beat later): poll the ACTUAL scene
-          // briefly, bounded, instead of trusting execute's return.
-          var wantIds = lessonIds.slice(), erasedIds = [];
-          ((decision && decision.actions) || []).forEach(function (a) {
-            if (a.op === "erase" && a.payload && a.payload.id) { erasedIds.push(a.payload.id); return; }
-            if (a.op === "group") return; // frame/region: observation may not list it; not lesson content
-            var sk = a.payload && a.payload.skeleton;
-            if (sk && sk.type === "text" && sk.customData &&
-                (sk.customData.slLabelFor || sk.customData.slIndexFor ||
-                 sk.customData.slTitle)) return;
-            var id = a.payload && (a.payload.id || (sk && sk.id));
-            if (id && wantIds.indexOf(id) < 0) wantIds.push(id);
-          });
-          wantIds = wantIds.filter(function (id) { return erasedIds.indexOf(id) < 0; });
-          var tries = 0;
-          function attempt() {
-            if (!S || gen !== S.turnGen || S.stopAsk || !genCurrent(drawGen))
-              return { ok: false, code: "stopped", error: { code: "stopped", message: "turn stopped" } };
-            var obs = boardObservation();
-            if (!obs)
-              return { ok: false, code: "inspect_failed",
-                error: { code: "inspect_failed",
-                  message: "board unreadable after execute" } };
-            if (!obs.elements.length && !(obs.relations || []).length && wantIds.length)
-              return { ok: false, code: "canvas_empty", emptyCanvas: true,
-                observation: obs, revision: obs.revision, ids: [],
-                error: { code: "canvas_empty", recoverable: false,
-                  message: "canvas is empty (erased or drawing did not land); nothing to verify" } };
-            var liveIds = {};
-            obs.elements.forEach(function (e) { liveIds[e.id] = true; });
-            // Observation filters some element kinds; the actual scene
-            // is the evidence for "did it land".
-            (sceneElementsAll() || []).forEach(function (e) {
-              if (e && e.id && !e.isDeleted) liveIds[e.id] = true;
-            });
-            (obs.relations || []).forEach(function (r) {
-              liveIds[r.id] = true;
-              if (r.labelId) liveIds[r.labelId] = true;
-            });
-            var missing = wantIds.filter(function (id) {
-              return !liveIds[id];
-            });
-            var badTargets = (lesson.compiled.highlights || [])
-              .filter(function (id) { return !liveIds[id]; });
-            // N6 postflight on the ACTUAL scene (not compiled geometry):
-            // overlap/label-fit involving this turn's elements, after
-            // the native executor's deterministic correction.
-            var geoIssues = [];
-            if (window.SLBoardDSL.verifySceneGeometry) {
-              try {
-                geoIssues = window.SLBoardDSL.verifySceneGeometry(
-                  sceneElementsAll() || [], { focusIds: wantIds }).issues;
-              } catch (e) { geoIssues = []; }
-            }
-            // Geometry (minor overlap/label-fit) is advisory once every
-            // element actually landed: rejecting the whole lesson for it
-            // caused intermittent "drawing incomplete" + repair loops.
-            // Missing elements / bad targets remain hard failures.
-            var ok = !!(result && result.ok) && !missing.length &&
-              !badTargets.length;
-            if (ok && geoIssues.length) S.lastGeoIssues = geoIssues.slice(0, 6);
-            if (!ok && result && result.ok && ++tries <= 10 &&
-                gen === S.turnGen && !S.stopAsk && genCurrent(drawGen))
-              return new Promise(function (res) {
-                setTimeout(function () { res(attempt()); }, 120);
-              });
-            return { ok: ok, observation: obs, revision: obs.revision,
-              ids: wantIds.filter(function (id) { return liveIds[id]; }),
-              error: ok ? null : { code: geoIssues.length && !missing.length
-                  ? "geometry_postflight" : "inspect_failed",
-                message: (geoIssues.length
-                  ? "actual-scene geometry: " + geoIssues.map(function (g) {
-                      return g.message + " (" + g.fix + ")"; }).join("; ") + " "
-                  : "") +
-                  "lesson elements missing after execute: " +
-                  missing.concat(badTargets).join(", ") +
-                  "; execute results: " + JSON.stringify(
-                    (result && result.results || []).filter(function (r) {
-                      return !r.ok; }).map(function (r) {
-                      return r.error; })).slice(0, 400) } };
-          }
-          return attempt();
-        },
-        correct: function (feedback, state) {
-          if (feedback.code === "canvas_empty" || feedback.code === "observe_failed" ||
-              feedback.code === "inspect_missing" || repairUsed ||
-              !(ctx && ctx.qid && ctx.seq && ctx.live) || ctx.repaired)
-            throw { code: feedback.code || "inspect_failed",
-              message: "no bounded correction available" };
-          repairUsed = true; if (ctx) ctx._repairUsed = true;
-          var body = buildRepairBody(ctx, {
-            errors: (feedback.errors || []).slice(0, 6),
-            observation: state ? state.observation : boardObservation(),
-            toolResult: feedback,
-            partialDsl: lessons.map(function (l) { return l.dsl; }).join("\n")
-          });
-          return sendAsk(body, ctx.live, ctx.seq, mine).then(function (j) {
-            if (gen !== S.turnGen || S.stopAsk || !genCurrent(drawGen))
-              throw { code: "stopped", message: "turn stopped" };
-            var text = j && (j.text || j.partial) || "";
-            var got = text ? compileBlocks(text) : null;
-            if (!j || j.error || !got || !got.lessons.length)
-              throw { code: "inspect_failed",
-                message: "repair reply had no usable diagram" };
-            lessons = got.lessons;
-            if (ctx.checkGrade && (!j.grade || j.grade.turnId !== ctx.qid ||
-                j.grade.generation !== gen || j.grade.answerId !== ctx.checkGrade.answerId ||
-                j.grade.checkId !== ctx.checkGrade.checkId))
-              throw { code: "stale_grade", message: "Repair does not match the current Check" };
-            ctx.serverGrade = j.grade;
-            prose = stripMarkers(got.ex.prose) || prose;
-            explain = explanationText(prose, lessons);
-            lesson = lessons[0]; lessonIds = lessonIdsOf(lesson);
-            if (ctx.checkGrade) ctx.checkQ = chapterCheckQ(prose, lessons, ctx.checkGrade.ch);
-            candidateText = ensureCheck(composeLessonText(prose, lessons, chapter),
-              lessons, ctx);
-            candidateQ = ctx.noPendingCommit ? "" :
-              (extractCheck(candidateText) || candidateQ);
-            if (candidateQ && candidateText.indexOf("Check:") < 0)
-              candidateText += "\n\nCheck: " + candidateQ;
-            paintMsgs(); save();
-            return buildDecision(state, lesson, "n5-repair-" + turnId);
-          });
-        },
-        explain: isLast ? function (state) {
-          var dec = buildExplainDecision(state, lessonIds, appliedAll);
-          (lesson.compiled.highlights || []).forEach(function (id) {
-            if (focusIds.indexOf(id) < 0) focusIds.push(id);
-          });
-          return dec;
-        } : null,
-        emit: function (ev) {
-          S.loopEvents = (S.loopEvents || []).concat([ev]).slice(-40);
-        }
-      });
-    }
-    var chain = Promise.resolve({ ok: true, waiting: true });
-    lessons.forEach(function (lesson, li) {
-      chain = chain.then(function (prev) {
-        if (!prev.ok) return prev;
-        return runLesson(lesson, li, li === lessons.length - 1);
-      });
-    });
-    chain.then(function (loop) {
-      if (!S || (mine && S !== mine)) return;
-      if (gen !== S.turnGen || !genCurrent(drawGen)) {
-        // Stale/stopped turn: never leave its status stuck on drawing.
-        if (live.busy) { live.busy = false;
-          if (/Drawing and checking/i.test(live.t || "")) live.t = "Stopped this turn.";
-          paintMsgs(); }
-        return;
-      }
-      if (loop && loop.stopped) { // explicit Stop: no late commit/draw
-        S.pendingCommit = null; S.busy = false; live.busy = false;
-        if (/Drawing and checking/i.test(live.t || "")) live.t = "Stopped this turn.";
-        syncTeacherSession({ phase: "paused" });
-        paintMsgs(); paintPlayer(); saveNow();
-        return;
-      }
-      S.busy = false; live.busy = false;
-      S.lastLoopFeedback = loop && loop.feedback ? loop.feedback : null;
-      var verified = verifyLessonOnCanvas(lessons, candidateQ, verifiedVisibleId);
-      // Commit only the visible id identified from the actual observed question text.
-      if (!loop || !loop.ok || !verified.ok) {
-        finishNativeTxn(tx, false);
-        S.pendingCommit = null;
-        syncTeacherSession({ phase: "error" });
-        if (ctx && ctx.onHostFailed) ctx.onHostFailed(verified);
-        diag("drawing verify failed", (loop && loop.feedback && (loop.feedback.code || "")) || "question/drawing not verified on canvas");
-        live.t = verified.emptyCanvas || (loop && loop.feedback && loop.feedback.code === "canvas_empty")
-          ? "The canvas is empty \u2014 the drawing was erased or did not land, so there was nothing to verify. The previous Check has not advanced. Tap Retry to draw it again."
-          : "I could not verify the complete drawing and question. The previous Check has not advanced; any learner-edited or unconfirmed marks are retained. Tap Retry to repair.";
-        live.retry = true; paintMsgs(); saveNow(); paintPlayer();
-        setStatus(verified.emptyCanvas ? "Canvas empty — tap Retry to draw again."
-          : "Drawing incomplete — tap Retry to repair.");
-        return;
-      }
-      finishNativeTxn(tx, true);
-      diag("drawing verified on canvas", "");
-      // Verified on the actual canvas: publish only now.
-      live.t = candidateText; paintMsgs();
-      // Verified on the actual canvas: metadata + camera + wait.
-      var rawAll = lessons.map(function (l) { return l.dsl; }).join("\n");
-      S.dsl = S.dsl ? S.dsl.trimEnd() + "\n" + rawAll : rawAll;
-      try {
-        S.lesson = window.SLBoardDSL.compile(S.dsl);
-        S.step = S.lesson.steps.length - 1;
-        S.skeletons = S.lesson.all;
-      } catch (e) { /* metadata only; scene already verified */ }
-      S.summary = (lessons[0].compiled.summary) || S.summary;
-      syncCanonicalFromLive();
-      S.nativeFocusIds = focusIds.filter(function (id) {
-        return !!geomOf(id);
-      });
-      paintPlayer();
-      // Pan to the new region unless the student navigated manually
-      // during this turn -- then leave their view exactly where it is.
-      if (S.nativeFocusIds.length &&
-          !(S.manualNavAt > turnStartedAt))
-        fitCamera(candidateQ && verified.visibleId ? [verified.visibleId] : S.nativeFocusIds,
-          { focusIds: candidateQ && verified.visibleId ? [verified.visibleId] : S.nativeFocusIds });
-      var commitCandidate = function (commitOpts) {
-        if (!candidateQ) return null;
-        setTurnState(chapter ? chapter.label : (first0Title(lessons)),
-          candidateQ, candidateChapter);
-        if (!chapter && first0Title(lessons) &&
-            !(ctx && ctx.checkGrade))
-          syncTeacherSession({ topic: first0Title(lessons) });
-        return commitSessionPending(candidateQ, candidateChapter, verified, commitOpts);
-      };
-      if (ctx && ctx.proposeMemory) ctx.proposeMemory(); // canvas-verified
-      var handled = false;
-      if (ctx && ctx.onHostVerified)
-        handled = ctx.onHostVerified(verified, commitCandidate);
-      if (!handled) commitCandidate();
-      if (S.agenda && (S.agenda.conceptWait != null || S.agenda.awaitingCheck != null))
-        syncTeacherSession({ phase: "waiting_answer" });
-      else if (S.agenda && S.agenda.stoppedAt)
-        syncTeacherSession({ phase: "paused" });
-      else if (S.agenda && S.agenda.phase === "done" &&
-               !(S.teacherSession && S.teacherSession.pendingCheck))
-        syncTeacherSession({ phase: "done" });
-      else if (S.agendaRun && S.agendaRun.active && !S.agendaRun.paused)
-        syncTeacherSession({ phase: "running", pendingCheck: null });
-      else if (candidateQ)
-        syncTeacherSession({ phase: "waiting_answer" });
-      saveNow(); paintPlayer();
-      if (note) setStatus(note);
-      else if (S.agenda && S.agenda.stoppedAt) setStatus(stoppedCopy(S.agenda));
-      else if (S.agenda && S.agenda.awaitingCheck != null)
-        setStatus("Answer the Check when ready — the next part waits for you.");
-      else if (S.agenda && S.agenda.conceptWait != null)
-        setStatus("Answer the Check, or say continue for the next concept.");
-      else setStatus(candidateQ
-        ? "On the board — answer the Check when ready."
-        : "Added to the board.");
-      releaseComposerQueue();
-    }).catch(function (err) {
-      if (!S || (mine && S !== mine)) return;
-      if (gen !== S.turnGen || !genCurrent(drawGen)) {
-        if (live.busy) { live.busy = false;
-          if (/Drawing and checking/i.test(live.t || "")) live.t = "Stopped this turn.";
-          paintMsgs(); }
-        return;
-      }
-      finishNativeTxn(tx, false);
-      S.busy = false; live.busy = false;
-      S.pendingCommit = null;
-      syncTeacherSession({ phase: "error" });
-      if (ctx && ctx.onHostFailed) ctx.onHostFailed({ ok: false, error: err });
-      live.t = "I could not verify the complete drawing and question. Your board may contain partial changes; tap Retry to repair.";
-      live.retry = true; paintMsgs(); saveNow(); paintPlayer();
-      setStatus("Drawing incomplete — tap Retry to repair.");
-    });
-  }
+  
   function failAsk(live, j, prose, ctx, kind) {
     // Transient chapter failure: auto-retry with backoff first; manual
     // Resume only after retries are exhausted / non-transient error.
@@ -7368,243 +6684,33 @@
       : "Not quite yet — same concept, smaller step. Answer the Check again, or say skip.");
     return true; // commitCandidate handled (or deliberately not needed)
   }
-  // Provider-neutral, observation-driven teacher. Each turn exposes one
-  // bounded model decision at a time; no precompiled lesson or replay.
-  function runTeacherDecision(initial, ctx) {
-    var A = agentCore(), gen = S.turnGen, started = ctx.turnStartedAt || Date.now();
-    var drawGen = captureGen(), tx = { gen: drawGen, changes: [], actionIds: {}, unsettled: false };
-    var first = initial, terminal = null, evidence = null, textSeq = 0;
-    var turnText = [], focus = [], verifiedChanges = 0;
-    S.nativeTxn = tx; S.nativePartial = false; S.busy = true; ctx.live.busy = true;
-    S.replayMode = false; stopPlay(); S.queue = [];
-    if (S.panel && innerWidth < 900) setPanel(false);
-    ctx.live.t = "Drawing and checking the canvas…"; paintMsgs(); paintPlayer();
-    function current() {
-      return !!S && genCurrent(drawGen) && S === ctx.mine && S.askSeq === ctx.seq &&
-        gen === S.turnGen && !S.stopAsk;
+  async function applyCompiledFlow(nb,compiled,applyOpts,ctx) {
+    if(!nb)return {ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
+    var plan=nb.planCompiled(compiled,applyOpts);
+    if(!plan.ok)return plan;
+    // Editing commands retain the established atomic host behavior; newly
+    // created drawing elements use the visible incremental path.
+    if(plan.actions.some(function(a){return a.op==="erase"||a.op==="update";})){
+      var direct=nativeBoard({trustedSkeleton:true,allowClearAll:applyOpts.allowClearAll===true});
+      return direct?direct.applyCompiled(compiled,applyOpts):{ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
     }
-    function observe() {
-      var obs = boardObservation();
-      return obs && { observation: obs, revision: obs.revision,
-        ids: obs.elements.concat(obs.relations).map(function (e) { return e.id; }) };
+    var gen=captureGen(),tx={gen:gen,changes:[],actionIds:{},unsettled:false},started=performance.now();
+    function current(){return genCurrent(gen)&&S.turnGen===gen.turnGen&&ctx.seq===S.askSeq&&ctx.seq>(S.stopSeq||0);}
+    if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
+    S.nativeTxn=tx;S.nativePartial=false;
+    var result;
+    try {
+      result=await performNativeTools(nb,{actions:plan.actions,expectedRevision:plan.revision,turnId:applyOpts.turnId},tx,current,Date.now());
+      if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
+      finishNativeTxn(tx,!!result.ok);
+      syncCanonicalFromLive();
+      return Object.assign({},result,{actions:plan.actions,timing:{executeMs:Math.round(performance.now()-started)}});
+    } catch(e) {
+      if(current()){finishNativeTxn(tx,false);syncCanonicalFromLive();}
+      return {ok:false,error:{message:String(e&&e.message||e)},actions:plan.actions,results:[],appliedIds:[]};
     }
-    function accepted(j) {
-      var pr = j && j.providerResult;
-      return j && j._status === 200 && !j.error && (!j.toolResult || j.toolResult.ok) &&
-        !(pr && (pr.complete === false || pr.truncated || pr.blocked)) && j.boardDecision;
-    }
-    function terminalGradeValid(j) {
-      if (!ctx.checkGrade) return true;
-      var g = j && j.grade, attempt = ctx.checkGrade;
-      return !!(g && ["correct", "incorrect", "partly_correct", "uncertain"].indexOf(g.outcome) >= 0 &&
-        g.turnId === ctx.qid && g.generation === gen && g.answerId === attempt.answerId &&
-        g.checkId === attempt.checkId);
-    }
-    async function execute(decision, hostSkeletons) {
-      if (decision.tool && !(decision.actions || []).length) {
-        if (decision.tool === "observe" || decision.tool === "board") {
-          var view = boardObservation(); return { ok: !!view, appliedIds: [], observation: view };
-        }
-        return { ok: false, error: { code: "unsupported_lookup", recoverable: true,
-          message: "Only native board observation is available in this host" }, appliedIds: [] };
-      }
-      var out = await performNativeTools(nativeBoard({ deferAck: true, trustedSkeleton: hostSkeletons === true }), decision, tx, current, started);
-      if (out.ok) { focus = focus.concat(out.appliedIds || []); verifiedChanges = tx.changes.length; }
-      return out;
-    }
-    function fail(code, message) { return { ok: false, error: { code: code, message: message, recoverable: true } }; }
-    async function commitTerminal(decision, state) {
-      if (!current()) return fail("stopped", "Turn stopped");
-      var kind = decision.kind, q = kind === "ask" ? String(decision.question || "").trim() : "";
-      if (q && S.questionsDeferred) return fail("questions_deferred", "The learner requested no questions yet");
-      if (kind !== "explain" && !terminalGradeValid(terminal)) return fail("invalid_grade", "Grade is absent or stale");
-      // A validated grade does not require another question. The model can
-      // provide feedback, continue teaching, finish, or explicitly ask/wait.
-      var actions = [], view = state.observation, count = ++textSeq, ids = [];
-      var anchor = boundsOfIds(view, focus) || boundsOfIds(view, view.elements.map(function (e) { return e.id; }));
-      var x = anchor ? anchor.x : 56, y = anchor ? anchor.y2 + 40 : 120;
-      var explanation = String(decision.text || "").trim();
-      function appendText(text, role, id) {
-        var sk = textSkeleton(id, text, x, y, role);
-        // Do not place over unrelated or previous content. Actual native
-        // post-inspect verifies the resulting text before advancing.
-        for (var attempt = 0; attempt < 40; attempt++) {
-          var hit = view.elements.find(function (e) {
-            if (!e.bounds || e.type === "frame") return false;
-            var b = e.bounds;
-            return x < b[0] + b[2] && x + sk.width > b[0] &&
-              sk.y < b[1] + b[3] && sk.y + sk.height > b[1];
-          });
-          if (!hit) break;
-          sk.y = hit.bounds[1] + hit.bounds[3] + 28;
-        }
-        y = sk.y + sk.height + 24; ids.push(id);
-        actions.push({ actionId: "host-" + gen + "-" + count + "-" + role, turnId: ctx.qid,
-          expectedRevision: state.revision, op: "annotate",
-          payload: { id: id, text: sk.text, skeleton: sk } });
-      }
-      if (explanation && (kind === "explain" || kind === "ask"))
-        appendText(explanation, "explain", "explain-" + gen + "-" + count);
-      var qid = q ? "question-" + gen + "-" + count : null;
-      if (q) appendText("Check: " + q, "question", qid);
-      if (actions.length) {
-        var out = await execute({ kind: "tool", turnId: ctx.qid,
-          expectedRevision: state.revision, actions: actions }, true);
-        if (!out.ok) return fail("inspect_failed", "Explanation or Check did not land");
-      }
-      if (!current()) return fail("stopped", "Turn stopped");
-      var obs = boardObservation(), verified = q && verifyLessonOnCanvas([], q, qid);
-      if (!obs || (q && !verified.ok)) return fail("question_not_verified", "Current Check was not verified");
-      if (kind === "wait" && !q) {
-        var pc = S.teacherSession && S.teacherSession.pendingCheck;
-        if (!pc || !verifyLessonOnCanvas([], pc.question, pc.visibleElementId).ok)
-          return fail("question_not_verified", "No live active Check to wait for");
-        // The active Check is already committed, not a new question.
-        obs.question = { id: pc.id, elementId: pc.visibleElementId, text: pc.question };
-      }
-      if (q) {
-        obs.question = { id: "check-" + gen + "-" + count, elementId: qid, text: q };
-        obs.evidence = nativeBoard().observe({evidenceIds:[qid]})?.evidence || null;
-        focus.push(qid);
-      }
-      if (ids.length) obs.evidence = nativeBoard().observe({evidenceIds:ids})?.evidence || null;
-      if (explanation) turnText.push(explanation);
-      evidence = { ok: true, question: q, verified: verified, decision: decision, ids: ids,
-        observation: obs, appliedIds: ids };
-      return evidence;
-    }
-    A.runBoardTeacher({
-      turnId: ctx.qid, isCurrent: current, observe: observe, maxRounds: 16, maxCorrections: 2, reserveTerminal: true, deadline: started + 170000,
-      decide: async function (state, feedback) {
-        var j = first; first = null;
-        if (!j) {
-          if (!current()) throw { code: "stopped" };
-          var body = Object.assign({}, ctx.entryBody || repairBody(ctx, { tool: "board", scope: "board",
-            title: "verified board action", text: "Continue the same turn." }, "Continue from the current board."),
-            { mode: "assist_data", teacherLoop: true, boardResult: feedback && feedback.revision !== state.revision ?
-                Object.assign({}, feedback, { ok: false, code: "stale_revision", revision: state.revision, appliedIds: [] }) : feedback,
-              data: { tool: "board", scope: "board", title: "Verified board result",
-                text: JSON.stringify(feedback || {}).slice(0, 1400) },
-              boardState: state.observation, boardRevision: state.revision, turnId: ctx.qid });
-          // Same original qid/check answer and selected provider; no new entry charge.
-          j = await sendAsk(body, ctx.live, ctx.seq, ctx.mine);
-        }
-        if (!current()) throw { code: "stopped" };
-        if (!accepted(j)) throw { code: "model_failed", message: "No verified typed teacher decision" };
-        terminal = j;
-        var decision = j.boardDecision;
-        // Normalized decisions may omit the redundant top-level revision.
-        if (decision.kind === "tool") decision = Object.assign({}, decision, { expectedRevision: state.revision });
-        return decision;
-      },
-      execute: execute,
-      inspect: function (result, state, decision) {
-        var obs = boardObservation();
-        var acts = (decision && decision.actions) || [];
-        var evidence = { elements: [], relations: [], absentIds: [] };
-        (result && result.results || []).forEach(function (rr) {
-          var ev = rr && rr.observation && rr.observation.evidence;
-          if (!rr?.ok || !ev) return;
-          ["elements","relations","absentIds"].forEach(function(key) {
-            (ev[key] || []).forEach(function(rec) {
-              var at=evidence[key].findIndex(function(old){return key==="absentIds"?old===rec:old.id===rec.id;});
-              if(at>=0)evidence[key][at]=rec;else evidence[key].push(rec);
-            });
-          });
-        });
-        if (obs && (evidence.elements.length || evidence.relations.length || evidence.absentIds.length)) {
-          var exact=nativeBoard().observe({ evidenceIds:evidence.elements.concat(evidence.relations).map(function(e){return e.id;}),
-            absentIds:evidence.absentIds });
-          if(exact)obs.evidence=exact.evidence;
-        }
-        if(acts.length===1 && acts[0].op==="observe" && result?.results?.[0]?.observation) obs=result.results[0].observation;
-        var wantsDraw = acts.some(function (a) { return ["add","connect","annotate","group","update"].indexOf(a.op) >= 0; });
-        if (obs && wantsDraw && !obs.elements.length && !(obs.relations || []).length)
-          return { ok: false, observation: obs, emptyCanvas: true,
-            error: { code: "canvas_empty", recoverable: false,
-              message: "canvas is empty (erased or drawing did not land); nothing to verify" } };
-        return { ok: !!(result && result.ok && obs), observation: obs,
-          error: result && result.results && result.results.find(function (r) { return r && !r.ok; })?.error || result && result.error };
-      },
-      commitTerminal: commitTerminal,
-      emit: function (event, detail) {
-        if (current()) S.loopEvents = (S.loopEvents || []).concat([{ event: event, detail: detail }]).slice(-40);
-      }
-    }).then(function (loop) {
-      if (!current()) {
-        if (ctx.live.busy) { ctx.live.busy = false;
-          if (/Drawing and checking/i.test(ctx.live.t || "")) ctx.live.t = "Stopped this turn.";
-          paintMsgs(); }
-        return;
-      }
-      if (!loop.ok || !evidence) {
-        if (loop.code === "round_limit" && verifiedChanges && !ctx.checkGrade && !tx.unsettled) {
-          var partial = rollbackNativeChanges(tx.changes.slice(verifiedChanges), nativeSnapshot());
-          if (partial.changed && rawApi()) rawApi().updateScene({ elements: partial.elements, captureUpdate: "NEVER" });
-          finishNativeTxn(tx, true);
-          S.busy = ctx.live.busy = false;
-          ctx.live.t = (turnText.length ? turnText.join("\n\n") + "\n\n" : "") +
-            "Verified work is on the board. Say Continue to pick up here.";
-          syncTeacherSession({ phase: "paused" });
-          holdComposerQueue(); stepEnd(false); paintMsgs(); paintPlayer(); saveNow();
-          return;
-        }
-        finishNativeTxn(tx, false);
-        if (ctx.checkGrade) finishCheckGrade(ctx, "", true);
-        else failAsk(ctx.live, { error: loop.code || "teacher-loop-incomplete",
-          reason: loop.feedback && loop.feedback.errors && loop.feedback.errors[0] &&
-            (loop.feedback.errors[0].message || loop.feedback.errors[0].fix) }, "", ctx);
-        return;
-      }
-      var q = evidence.question, bodyText = turnText.join("\n\n") || String(evidence.decision.text || "");
-      if (q) bodyText += "\n\nCheck: " + q;
-      var verified = evidence.verified || { ok: true, ids: evidence.ids, observation: evidence.observation,
-        revision: evidence.observation.revision };
-      function commit(opts) {
-        if (!q) return null;
-        var ch = ctx.checkGrade ? ctx.checkGrade.ch : ctx.chapter;
-        setTurnState(S.teacherSession && S.teacherSession.topic || ctx.q, q, ch);
-        return commitSessionPending(q, ch, verified, opts);
-      }
-      S.busy = false; ctx.live.busy = false; ctx.live.retry = false; ctx.live.t = bodyText; blog("ai-teacher", bodyText);
-      ctx.serverGrade = terminal && terminal.grade; ctx.checkQ = q || ctx.checkQ;
-      // Bound grade is applied only after the native terminal question. A
-      // non-grade terminal does not alter an earlier active Check silently.
-      var savedTeacher = cloneJSON(S.teacherSession), savedTurn = cloneJSON(S.turnState), savedAgenda = cloneJSON(S.agenda), savedFeedback = cloneJSON(S.checkFeedback);
-      S.committingTeacher = true;
-      if (ctx.checkGrade) {
-        ctx.adaptiveTerminal = evidence.decision.kind;
-        finishCheckGrade(ctx, bodyText, false, verified, q ? commit : null);
-      }
-      else if (q) commit();
-      else if (evidence.decision.kind !== "wait")
-        syncTeacherSession({ phase: "idle" });
-      if (q && S.teacherSession?.pendingCheck?.visibleElementId !== verified.visibleId) {
-        S.teacherSession=savedTeacher; S.turnState=savedTurn; S.agenda=savedAgenda; S.checkFeedback=savedFeedback;
-        S.committingTeacher=false; throw {code:"question_not_verified"};
-      }
-      finishNativeTxn(tx, true); S.committingTeacher = false; stepEnd(false); syncCanonicalFromLive();
-      S.nativeFocusIds = focus.filter(function (id) { return !!geomOf(id); });
-      if (!(S.manualNavAt > started) && S.nativeFocusIds.length)
-        fitCamera(q ? [verified.visibleId] : S.nativeFocusIds, { focusIds: q ? [verified.visibleId] : S.nativeFocusIds });
-      paintMsgs(); paintPlayer(); saveNow();
-      setStatus(q ? "On the board — answer the Check when ready." : "Teacher turn complete.");
-      if (ctx.checkGrade || q) { holdComposerQueue(); paintComposer(); } else releaseComposerQueue();
-    }).catch(function (err) {
-      if (current()) S.committingTeacher = false;
-      if (!current()) {
-        if (ctx.live.busy) { ctx.live.busy = false;
-          if (/Drawing and checking/i.test(ctx.live.t || "")) ctx.live.t = "Stopped this turn.";
-          paintMsgs(); }
-        return;
-      }
-      finishNativeTxn(tx, false);
-      if (ctx.checkGrade) finishCheckGrade(ctx, "", true);
-      else failAsk(ctx.live, { error: err && err.code || "teacher-loop-failed",
-        reason: err && err.message }, "", ctx);
-    });
   }
-  function finishAsk(j, ctx) {
+  async function finishAsk(j, ctx) {
     if (!boardOwnerCurrent() || S !== ctx.mine || ctx.seq !== S.askSeq) return;
     if (ctx.chatGen != null && (ctx.chatGen !== S.chatGen || ctx.chatId !== S.chatId))
       return; // reply for a previous chat never appends to this one
@@ -7625,87 +6731,41 @@
       (j && j.grade ? "grade=" + (j.grade.outcome || "?") + " " : "") +
       (j && j.error ? "error=" + j.error + " " : "") +
       (stripMarkers(text) || "(no text)"));
-    if (!failed) captureEcho(j, ctx);
     if (failed) {
-      if (ctx.checkGrade && !(j && j.error === "aborted")) {
-        finishCheckGrade(ctx, "", true); // Partial prose is never an accepted grade.
-        return;
-      }
-      // Rejected output is never an executable diagram. A retry can teach
-      // the concept again from the last verified scene without partial commits.
-      if (!(j && j.error === "aborted") && scheduleChapterRetry(ctx, j, "incomplete")) return;
       if(ctx.boardMode)setBoardFeedback(ctx.live,"failed","provider",
         [String(j&&(j.reason||j.error)||"Incomplete provider response")],["No board action executed."],0);
       failAsk(ctx.live, j || { _status: 502, error: "incomplete-provider-response" }, "", ctx);
       return;
     }
-    if (!ctx.textOnly && !ctx.smallChat && j.boardDecision && agentCore() && agentCore().runBoardTeacher) {
-      runTeacherDecision(j, ctx); return;
-    }
-    if (ctx.entryBody && ctx.entryBody.teacherLoop && !String(text).trim()) {
-      if (ctx.checkGrade) finishCheckGrade(ctx, "", true);
-      else failAsk(ctx.live, { _status: 502, error: "missing-teacher-decision" }, "", ctx);
-      return;
-    }
     if (!String(text).trim()) {
-      if (ctx.checkGrade) { finishCheckGrade(ctx, "", true); return; }
       failAsk(ctx.live, { _status: 502, error: "empty" }, "", ctx, "empty"); return;
     }
-    var memM = memApi(); // R2 memory write path: proposal -> consent chip / auto-save with undo
-    // Quiz/critique/chapter commands are instructions, not confusion:
-    // never propose "confused" for them (WhatsApp fault 7).
-    var commandTurn = !!(ctx.quiz || ctx.critique || ctx.checkGrade || ctx.slash === "quiz" ||
-      typeof ctx.chapter === "number" || isQuizCommand(ctx.displayQ || ctx.q) ||
-      isCritiqueCommand(ctx.displayQ || ctx.q));
-    var sigTopic = j.signals && j.signals.topic ? String(j.signals.topic) : "";
-    var sigProp = (!commandTurn && j.signals && (j.signals.confused || j.signals.failedCheck) &&
-        sigTopic && !/\b(quiz|critique|test me)\b/i.test(sigTopic))
-      ? [{ t: sigTopic.slice(0, 60), k: "confused",
-          txt: "Still confused about " + sigTopic.slice(0, 80) + " \u2014 reteach smaller, analogy first." }] : [];
-    var memItems = commandTurn ? [] : (Array.isArray(j.memory) ? j.memory : []);
-    // N6: memory only from an accepted, verified interaction. Hold the
-    // proposal on ctx; it is offered for consent only after the canvas
-    // verifies (drawLessons) or a text turn is accepted -- never from a
-    // reply that still has to survive compile/geometry/repair, and a
-    // repaired reply replaces (never inherits) the rejected proposal.
-    ctx.memProposal = memItems.concat(sigProp).slice(0, 1);
-    ctx.proposeMemory = function () {
-      if (memM && memM.propose && ctx.memProposal && ctx.memProposal.length)
-        memM.propose(ctx.memProposal);
-      ctx.memProposal = [];
-    };
     text = String(text).replace(/\[\[\s*remember\s*:[^\]]+\]\]/gi, "").trim(); // older server fallback
-    // [[board]]: the model wants the current board summary (backend contract)
-    if (!ctx.repaired && /\[\[\s*board\s*\]\]/i.test(text) && !/\[\[\s*draw\s*\]\]/i.test(text)) {
-      var scene = S.api && S.api.getSceneJSON ? S.api.getSceneJSON() : S.scene;
-      Promise.resolve(scene).then(function (s) {
-        if (!boardOwnerCurrent() || S !== ctx.mine || ctx.seq !== S.askSeq) return;
-        var sum = boardStateText(); // actual scene; empty board = empty, no skeleton
-        repairAsk(ctx, "board summary", { tool: "board", scope: "board", title: "board summary",
-          text: sum || "nothing yet" }, "Here is the current board. Answer and draw as needed.");
-      });
-      return;
-    }
+    // Legacy observation marker requests the same native board API.
+    if (ctx.boardMode && !ctx.repaired) text=text.replace(/\[\[\s*board\s*\]\]/gi,"[[observe:all]]");
     var look=ctx.boardMode&&text.match(/\[\[\s*observe\s*:\s*([^\]\n]{1,240})\]\]/i);
     // A model may inspect either before or after actions. No compulsory
     // observation round, only user-model requested tool feedback.
     function continueObservation(resultText) {
-      if(!look||!ctx.entryBody||(ctx.observationRounds||0)>=2)return false;
+      if(!look||!ctx.entryBody||(ctx.observationRounds||0)>=6||Date.now()-(ctx.turnStartedAt||Date.now())>180000)return false;
       if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return false;
       var scope=look[1].trim(), question=String(ctx.q||ctx.displayQ||ctx.entryBody.question);
       var next=Object.assign({},ctx.entryBody,{boardObservationScope:scope,boardState:"",
         question:question+"\n[Requested native board observation: "+scope+". "+
           (resultText?"Previous actions have already run. Result: "+String(resultText).slice(0,1200)+". Inspect the current board before deciding whether any further action is useful.":"Continue the user's task using this result.")+"]",
-        history:ctx.history});
+        history:(ctx.entryBody.history||ctx.history).concat(resultText?[{role:"assistant",text:String(resultText).slice(0,1200),boardFeedback:ctx.live.boardFeedback||null}]:[]).slice(-12)});
       S.busy=true;ctx.live.busy=true;
       setStatus("Inspecting the board…");paintMsgs();
       sendAsk(next,ctx.live,ctx.seq,ctx.mine).then(function(j2){
-        finishAsk(j2,Object.assign({},ctx,{observationRounds:(ctx.observationRounds||0)+1}));
+        finishAsk(j2,Object.assign({},ctx,{entryBody:next,history:next.history,observationRounds:(ctx.observationRounds||0)+1}));
       });
       return true;
     }
     var includesDraw=/\[\[\s*draw\s*\]\]/i.test(text);
-    if(look&&!includesDraw&&continueObservation(""))return;
+    // Tool-only actions must be applied before a requested observation.
+    var preliminary=look&&!includesDraw?parseToolDirectives(text):null;
+    var hasPreliminary=preliminary&&(preliminary.tools.length||preliminary.actions.length||preliminary.toggles.length);
+    if(look&&!includesDraw&&!hasPreliminary&&continueObservation(""))return;
     if(look) { text=text.replace(/\[\[\s*observe\s*:[^\]\n]+\]\]/gi,"").trim();
       if(!text){failAsk(ctx.live,{_status:502,error:"board observation did not produce an answer"},"",ctx);return;} }
     var toolDirs = ctx.boardMode ? parseToolDirectives(text)
@@ -7716,8 +6776,6 @@
       blogDetail("board-compile",{turn:ctx.qid,elapsedMs:Math.round(performance.now()-compileAt),blocks:got.ex.blocks||[],errors:got.errors||[]});
     }
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
-    if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
-      "Hi! What would you like to learn today?";
     if (ctx.boardMode && !got.lessons.length && /\[\[\s*draw\s*\]\]/i.test(text)) {
       var parseErr = (got.errors || []).map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ") || "draw block produced no elements";
       blog("error", "board-draw parse failed: " + parseErr.slice(0, 500));
@@ -7735,15 +6793,20 @@
       S._lastAwarenessFit=null;
       var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false, observedChanges=0;
       var hasGeometry=got.lessons.some(function(l){return l.compiled.all.length>0;});
-      got.lessons.forEach(function (l) {
+      if(S.panel&&innerWidth<900)setPanel(false);
+      for(var blockIndex=0;blockIndex<got.lessons.length;blockIndex++){
+        var l=got.lessons[blockIndex];
+        if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return;
         try {
           var prep=prepareBoardDraw(l.compiled,ctx.displayQ||ctx.q);
           if(prep.preserved)retainedBoard=true;
-          var nb=nativeBoard({trustedSkeleton:true,allowClearAll:prep.explicit});
+          var nb=nativeBoard({trustedSkeleton:true,allowClearAll:prep.explicit,deferAck:true});
           var before=boardTraceSnapshot(), appliedAt=performance.now();
           blogDetail("tool-call",{surface:"board",turn:ctx.qid,op:"applyCompiled",source:"model DSL",task:ctx.displayQ||ctx.q,visiblePurpose:prose,retainedExisting:prep.preserved});
           var r=(prep.compiled.errors||[]).length?{ok:false,error:{message:prep.compiled.errors.join("; ")}}:
-            nb&&nb.applyCompiled(prep.compiled,{turnId:ctx.qid,clearTeacherOnly:prep.clearTeacherOnly});
+            await applyCompiledFlow(nb,prep.compiled,{turnId:ctx.qid,clearTeacherOnly:prep.clearTeacherOnly,
+              allowClearAll:prep.explicit,actionIdPrefix:ctx.qid+"-r"+(ctx.observationRounds||0)+"-b"+blockIndex},ctx);
+          if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return;
           var elapsed=Math.round(performance.now()-appliedAt);
           blogDetail("tool-result",{surface:"board",turn:ctx.qid,op:"applyCompiled",ok:!!(r&&r.ok),elapsedMs:elapsed,timing:r&&r.timing||null,actions:(r&&r.actions||[]).map(function(a){var p=a.payload||{};return {id:a.actionId,op:a.op,target:p.id||p.ids||p.scope||null,from:p.from||null,to:p.to||null};}),
             results:(r&&r.results||[]).map(function(x){return {id:x.actionId,ok:!!x.ok,appliedIds:x.appliedIds||[],error:x.error||null};})});
@@ -7754,7 +6817,7 @@
           if(r&&r.ok){drawn++;appliedIds=appliedIds.concat(r.appliedIds||[]);}
           else drawErr=(r&&r.error&&(r.error.message||r.error.code))||Array.from(new Set((r&&r.results||[]).filter(function(x){return !x.ok;}).map(function(x){return x.error&&(x.error.message||x.error.code);}).filter(Boolean))).join("; ")||"board apply failed";
         }catch(e){drawErr=String(e&&e.message||e);}
-      });
+      }
       blog(drawn ? "board-draw" : "error", drawn ? "applied " + drawn + " block(s), elements: " + appliedIds.slice(0, 30).join(",") + ((got.errors || []).length ? " | compile warnings: " + got.errors.map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ").slice(0, 300) : "") : "board-draw failed: " + drawErr);
       if((toolDirs.actions||[]).some(function(a){return ["clear-board","clear-all","reset-canvas","reset"].includes(a.name);}))retainedBoard=true;
       toolDirs.actions=(toolDirs.actions||[]).filter(function(a){return !["clear-board","clear-all","reset-canvas","reset"].includes(a.name);});
@@ -7782,9 +6845,6 @@
       setStatus(drawn ? (drawErr||toolRes.failures.length?"Board action incomplete.":hasGeometry?"Drawing on the board…":"Board action applied.") : "Drawing failed — tap Retry.");
       paintMsgs(); save(); paintPack(); paintAgenda();
       if (drawn && appliedIds.length) {
-        // Step-by-step: hide same-tick, close sheet, cursor draws each
-        // element as it reaches it. Queue releases when drawing ends.
-        S.busy=true;paintComposer();
         if(!f&&S.panel&&innerWidth>=900&&!(S.manualNavAt>ctx.live._sentAt)){
           var aa=window.SLBoardAwareness,vp=awarenessViewport(boardAppState());
           var clipped=aa&&aa.targetElements(sceneElements(),appliedIds).some(function(e){
@@ -7793,14 +6853,8 @@
           });
           if(clipped)fitCamera(appliedIds,{instant:true});
         }
-        var drawP = aiCursorDraw(appliedIds);
-        if (innerWidth < 900) setPanel(false); // show the board
-        drawP.then(function () {
-          if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return;
-          S.busy=false;paintComposer();
-          setStatus(drawErr||toolRes.failures.length?"Board action incomplete.":"Drawn on the board."); save();
-          if(!continueObservation(ctx.live.t))releaseComposerQueue();
-        });
+        setStatus(drawErr||toolRes.failures.length?"Board action incomplete.":"Drawn on the board."); save();
+        if(!continueObservation(ctx.live.t))releaseComposerQueue();
       } else {
         if (drawn && innerWidth < 900) setPanel(false);
         if(!continueObservation(ctx.live.t))releaseComposerQueue();
@@ -7827,219 +6881,26 @@
             return /laser/.test(String(t).toLowerCase()); });
           if (res.ok && isLaser2) laserTrailDemo();
           else if (res.ok) aiCursorVisit(dirs);
-          paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+          paintMsgs(); save(); paintPack(); paintAgenda(); if(!continueObservation(ctx.live.t))releaseComposerQueue();
         });
         return;
       }
     }
-    if (ctx.textOnly || ctx.smallChat) { // greeting/critique/quiz: words only, board untouched, no verifier
-      if (ctx.checkGrade) { finishCheckGrade(ctx, prose || stripMarkers(text), false); return; }
-      /* memory archived */
-      S.busy = false; stepEnd(false);
-      ctx.live.busy = false; ctx.live.quizPending = false;
-      var quiz = ctx.quiz ? parseQuiz(prose || stripMarkers(text)) : null;
-      if (quiz) { // answers live only in the structured data, hidden in UI
-        ctx.live.quiz = quiz; ctx.live.quizAns = quiz.questions.map(function () { return null; });
-        ctx.live.t = quiz.intro || ("Quiz on " +
-          (S.agenda ? S.agenda.topic : "this topic") + " -- tap an option for each question.");
-      } else ctx.live.t = ctx.quiz ? stripQuizAnswers(prose || stripMarkers(text))
-                                   : (prose || stripMarkers(text));
-      if (ctx.citePs && ctx.citePs.length)
-        ctx.live.t += "\nSources: " + ctx.citePs.map(function (p, i) { return "[P" + (i + 1) + "] " + p.title + (p.section ? " \u2014 " + p.section : ""); }).join("; ");
-      setStatus("Answered.");
-      setPanel(true); paintMsgs(); save(); paintPack(); paintAgenda();
-      if (ctx.annotate) { annotateBoard(); holdComposerQueue(); paintComposer(); } else if (ctx.quiz) { holdComposerQueue(); paintComposer(); } else releaseComposerQueue();
-      return;
-    }
-    // DSL parse error: ONE repair round (same qid) even when part drew;
-    // after it, whatever arrived is drawn with its narration (fallback).
-    var geomIssues = [];
-    if (got.lessons.length && window.SLBoardDSL.verifyGeometry) {
-      try { geomIssues = window.SLBoardDSL.verifyGeometry(got.lessons[0].compiled).issues || []; }
-      catch (e) { geomIssues = []; }
-    }
-    if ((got.errors.length || geomIssues.length) && got.ex.blocks.length &&
-        !ctx.repaired && S.mode !== "quiz") {
-      ctx.live.t = "Drawing and checking the canvas…";
-      paintMsgs(); setStatus("Drawing on the board\u2026");
-      var inspectErrors = got.errors.map(function (e) {
-        return { code: /unknown id/i.test(e) ? "unknown_id" : "draw_parse", fix: e };
-      }).concat(geomIssues.map(function (e) {
-        return { code: "geometry", fix: e };
-      }));
-      // Compile/geometry failure happened BEFORE any native execute:
-      // report it honestly as typed feedback for one provider repair.
-      // (Native execute/inspect failures correct inside drawLessons'
-      // real teachLoop; nothing here pretends to have drawn.)
-      var obsF = boardObservation();
-      var feedback = { ok: false,
-        code: inspectErrors[0] && inspectErrors[0].code,
-        errors: inspectErrors,
-        known_ids: obsF ? obsF.elements.map(function (e) { return e.id; }) : [],
-        revision: obsF ? obsF.revision : null,
-        fix: "correct once with exact ids, one drawing action, explanation and question on canvas, then wait" };
-      repairAsk(ctx, "draw repair", { tool: "draw", scope: "board", title: "draw repair",
-        text: ("TOOL_RESULT " + JSON.stringify(feedback) + "\n" +
-          got.ex.blocks.join("\n")).slice(0, 1400) },
-        "draw repair: fix only the TOOL_RESULT errors; resend ONE corrected [[draw]] step + open Check, exact ids only, then stop.");
-      return;
-    }
-    if (got.lessons.length && typeof ctx.chapter === "number" &&
-        got.errors.length && ctx.repaired) {
-      // Stream cut / unparsed lines survived the repair round: this is
-      // a PARTIAL chapter. Auto-retry the same chapter; if retries are
-      // exhausted draw what arrived but do NOT mark it done.
-      if (scheduleChapterRetry(ctx, { _status: 502, error: "empty" }, "incomplete"))
-        return;
-      failAsk(ctx.live, { _status: 502, error: "incomplete-drawing" }, "", ctx);
-      return;
-    }
-    if (ctx.checkGrade && (!got.lessons.length || !ctx.serverGrade || !["correct", "incorrect", "partly_correct"].includes(ctx.serverGrade.outcome) ||
-        ctx.serverGrade.turnId !== ctx.qid || ctx.serverGrade.generation !== S.turnGen ||
-        ctx.serverGrade.answerId !== ctx.checkGrade.answerId || ctx.serverGrade.checkId !== ctx.checkGrade.checkId)) {
-      finishCheckGrade(ctx, "", true);
-      return;
-    }
-    if (got.lessons.length) {
-      S.busy = false; stepEnd(false);
-      if (ctx.checkGrade) {
-        ctx.checkQ = chapterCheckQ(prose, got.lessons, ctx.checkGrade.ch);
-        ctx.onHostVerified = function (verified, commitCandidate) {
-          return finishCheckGrade(ctx, prose, false, verified, commitCandidate);
-        };
-        ctx.onHostFailed = function () { finishCheckGrade(ctx, "", true); };
-        drawLessons(got.lessons, ctx.live, prose, "", ctx.mine, ctx);
-        return;
-      }
-      if (typeof ctx.chapter === "number") {
-        ctx.checkQ = chapterCheckQ(prose, got.lessons, ctx.chapter);
-        ctx.lessonSteps = got.lessons[0].compiled.steps.length;
-        if (new RegExp("Chapter\\s+" + (ctx.chapter + 1) + "\\s*/\\s*" +
-            (S.agenda ? S.agenda.items.length : 0) + "\\s*:[^\\n]*\\bdone\\b", "i").test(text))
-          ctx.chapterComplete = true;
-        // Progress/gate commit only after the host verifies the canvas
-        // (drawLessons callback), never on the model response alone.
-        ctx.onHostVerified = function () { chapterSuccess(ctx, true); return false; };
-        ctx.onHostFailed = function () { chapterPause(ctx); };
-      }
-      if (ctx.citePs && ctx.citePs.length)
-        prose += "\nSources: " + ctx.citePs.map(function (p, i) { return "[P" + (i + 1) + "] " + p.title + (p.section ? " \u2014 " + p.section : ""); }).join("; ");
-      drawLessons(got.lessons, ctx.live, prose, "", ctx.mine, ctx);
-      return;
-    }
-    // No usable drawing. One repair round (same qid, assist_data) when a
-    // drawing was expected: teach/deep mode, a [[draw]] that did not parse,
-    // or a teach/draw question. Quiz/small follow-ups may answer in text.
-    var wantDraw = !ctx.smallChat && !ctx.textOnly &&
-      (typeof ctx.chapter === "number" || ctx.continuation || ctx.checkGrade ||
-      (S.mode !== "quiz" &&
-      (got.ex.blocks.length > 0 || S.deep || S.mode === "teach" ||
-       /\b(teach|draw|diagram|explain|show me|walk me through)\b/i.test(ctx.q))));
-    if (wantDraw && !ctx.repaired) {
-      var why = got.ex.blocks.length
-        ? "draw parse error: " + (got.errors.join("; ") || "no elements parsed") +
-          "\n" + got.ex.blocks.join("\n").slice(0, 900)
-        : "no [[draw]] block in the reply. The learner asked to be taught on the board; " +
-          "resend with one [[draw]] block (steps + narration) and a Check question.";
-      ctx.live.t = "Drawing and checking the canvas…"; // repair is silent
-      paintMsgs(); setStatus("Drawing on the board\u2026");
-      repairAsk(ctx, "draw repair", { tool: "draw", scope: "board",
-        title: "draw parse error", text: why.slice(0, 1400) },
-        "draw repair: resend the whole corrected [[draw]] block + Check only.");
-      return;
-    }
-    if (typeof ctx.chapter === "number" && (ctx.repaired || wantDraw) &&
-        scheduleChapterRetry(ctx, { _status: 502, error: "empty" }, "incomplete"))
-      return; // incomplete chapter re-teaches itself; Resume only if exhausted
-    // Text-only answer: show it in the open sheet, say plainly there is no
-    // drawing, and offer Retry \u2014 never a silent empty board.
+    // No board tool requested: deliver the model's ordinary chat response.
     S.busy = false; stepEnd(false);
-    ctx.live.busy = false;
-    if (!ctx.quiz && ctx.proposeMemory) ctx.proposeMemory();
-    // never fall back to the raw reply: that is how [[web:...]] leaked
-    // when stripping left the prose empty (live test 7)
-    var quiz2 = ctx.quiz ? parseQuiz(prose || stripMarkers(text)) : null;
-    if (quiz2) {
-      ctx.live.quiz = quiz2; ctx.live.quizAns = quiz2.questions.map(function () { return null; });
-      ctx.live.t = quiz2.intro || "Quiz -- tap an option for each question.";
-    } else {
-      ctx.live.t = ensureCheck(ctx.quiz ? stripQuizAnswers(prose || "I could not write that quiz this time.")
-                                         : (prose || "I could not draw that this time."), [], ctx);
-      if (ctx.repaired || wantDraw) ctx.live.t += "\n(No drawing arrived \u2014 tap Retry and I will draw it.)";
-    }
-    ctx.live.quizPending = false;
-    ctx.live.retry = !!(ctx.repaired || wantDraw || promisesRetry(ctx.live.t));
-    setPanel(true);
-    if (typeof ctx.chapter === "number" && !ctx.repaired && !wantDraw) {
-      ctx.checkQ = extractCheck(ctx.live.t) || genericCheckQ(ctx.chapter);
-      chapterSuccess(ctx, false); // progress paints before the message
-    }
-    setStatus(S.agenda && S.agenda.stoppedAt ? stoppedCopy(S.agenda)
-      : S.agenda && S.agenda.awaitingCheck != null
-        ? "Paused at the Check \u2014 answer in chat, Continue, or Skip check."
-        : wantDraw || ctx.repaired
-          ? "Answered in text \u2014 no drawing this time. Retry to draw it."
-          : "Answered in the sheet.");
-    paintMsgs(); save(); paintPack();
-    if (typeof ctx.chapter === "number" && (ctx.repaired || wantDraw))
-      chapterPause(ctx); // no drawing: Resume, not done
-    if (ctx.live.retry || ctx.quiz) { holdComposerQueue(); paintComposer(); } else releaseComposerQueue();
+    ctx.live.busy = false; ctx.live.quizPending = false;
+    ctx.live.t = prose || stripMarkers(text);
+    setStatus("Answered.");
+    setPanel(true); paintMsgs(); save(); releaseComposerQueue();
   }
-  function buildRepairBody(ctx, repair) {
-    // Shared by compile-error repair and the native loop's bounded
-    // correction: same qid, typed observation + TOOL_RESULT feedback.
-    var data = repair && repair.tool ? repair : {
-      tool: "draw", scope: "board", title: "draw repair",
-      text: ("TOOL_RESULT " + JSON.stringify(repair.toolResult || {}) +
-        "\n" + (repair.partialDsl || "")).slice(0, 1400) };
-    return repairBody(ctx, data,
-      "draw repair: fix only the TOOL_RESULT errors; resend ONE corrected [[draw]] step + open Check, exact ids only, then stop.");
-  }
+  
   function attachGrade(body, grade, answer) {
     if (!grade || !body.teacherSession) return;
     body.checkGrade = { checkId: grade.checkId, answerId: grade.answerId,
       answer: answer, turnId: body.turnId, generation: body.teacherSession.generation };
   }
-  function repairBody(ctx, data, question) {
-    var depth = ctx.depth || (S.deep ? "deep" : "quick");
-    var obsR = boardObservation();
-    var body = { mode: "assist_data", surface: "board", route: "#/board", stream: true,
-      qid: ctx.qid, pick: boardPick(), modelChoice: (boardPick() && (boardPick().provider || boardPick().model)) || "auto", question: question, data: data,
-      depth: depth, memory: memoryLines(ctx.q), prefs: boardPrefs(depth),
-      history: ctx.history,
-      teacherSession: cleanTeacherSession(S.teacherSession),
-      turnId: ctx.qid,
-      boardState: obsR || boardStateText(),
-      boardRevision: obsR ? obsR.revision : undefined,
-      page: { kind: "board", title: (S.lesson && S.lesson.title) || "Excalidraw Assist board",
-              route: "#/board", text: (opts.boardMode ? boardFullStateText() : boardStateText()) || S.summary || "" } };
-    attachGrade(body, ctx.checkGrade, ctx.displayQ);
-    var pkOv = packs() ? packs().override("board") : null;
-    if (pkOv) body.pack = pkOv;
-    if (ctx.slash) body.slash = ctx.slash;
-    if (ctx.agendaBody) body.agenda = ctx.agendaBody;
-    else if (S.agenda && typeof ctx.chapter === "number")
-      body.agenda = agendaBody(S.agenda, ctx.chapter, "teaching");
-    return body;
-  }
-  function repairAsk(ctx, label, data, question) {
-    if (ctx._repairUsed || ctx.repaired) { // max ONE repair per turn
-      failAsk(ctx.live, { _status: 502, error: "incomplete-drawing" }, "", ctx);
-      return;
-    }
-    ctx._repairUsed = true;
-    sendAsk(repairBody(ctx, data, question), ctx.live, ctx.seq, ctx.mine)
-      .then(function (j) {
-        finishAsk(j, Object.assign({}, ctx, { repaired: true }));
-      });
-    void label;
-  }
-  // Bare greetings/small chat are chat only: never a drawing, Check,
-  // grade, repair or verifier turn, whatever mode/model is selected.
-  function isSmallChat(q) {
-    return /^(?:hi+|hello+|hey+|hola|namaste|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you|what'?s\s+up|thanks?|thank\s+you|ok(?:ay)?\s+thanks?|bye+|goodbye|see\s+you)[\s!.?]*$/i
-      .test(String(q || "").trim());
-  }
+  
+  
   function ask(q, instruction, opts) {
     opts = opts || {};
     if (!boardOwnerCurrent() || !String(q || "").trim()) return false;
@@ -9051,7 +7912,7 @@
                             nativeBoard: nativeBoard,
                             boardStateText: boardStateText,
                             compileBlocks: compileBlocks,
-                            drawLessons: drawLessons, eraseIds: eraseIds,
+                            eraseIds: eraseIds,
                             invalidateTurnWork: invalidateTurnWork,
                             cleanAgenda: cleanAgenda, agendaBody: agendaBody,
                             parseQuiz: parseQuiz, stripQuizAnswers: stripQuizAnswers,
@@ -9067,7 +7928,7 @@
                             retitleDSL: retitleDSL, extractCheck: extractCheck,
                             displayChapterIdx: displayChapterIdx, refitCurrent: refitCurrent,
                             paintApp: paintApp, critiqueBoard: critiqueBoard,
-                            drawLessons: drawLessons, paintPlayer: paintPlayer,
+                            paintPlayer: paintPlayer,
                             waitingForAnswer: waitingForAnswer, nativeDelta: nativeDelta, rollbackNativeChanges: rollbackNativeChanges, performNativeTools: performNativeTools, clearNativeVisual: clearNativeVisual, finishNativeTxn: finishNativeTxn } };
   // Direct load/reload on #/board with an older cached index.html: app.js
   // may have routed before this script existed and left "Loading…" behind.
