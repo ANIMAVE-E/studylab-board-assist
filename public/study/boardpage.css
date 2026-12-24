@@ -1819,3 +1819,109 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   padding: 8px; border: 1px solid var(--border-soft); border-radius: var(--r-ctl);
   background: var(--surface, transparent); color: var(--ink);
   font: 11px/1.5 var(--font-mono, monospace); white-space: pre-wrap; word-break: break-word; }
+
+/* ---- Teaching card: one consistent button system (2026-12-24) ----
+   Every action in the card (Stop teaching / Jump to Check / Continue /
+   Answer / Skip check / Resume / Clear stop, plus the replay player)
+   shares height, radius, padding, font, icon size and gap. Primary =
+   accent fill, secondary = surface, Stop = subtle rose. Direct buttons
+   grow equally so rows always align edge-to-edge; the check bar and
+   answer row span the full card. Fixes primary buttons rendering
+   white-on-paper (specificity) and the check bar sinking to the bottom
+   (player order rules leaking into the teacher card). */
+.bd-teacher { align-items: stretch; gap: 8px; padding: 12px;
+  border-radius: 16px; border-color: var(--border-soft);
+  background: var(--surface); color: var(--ink);
+  font-family: var(--font-sans); }
+@media (prefers-reduced-motion: no-preference) {
+  .bd-teacher:not([hidden]) { animation: bd-teacher-in .22s ease-out; }
+  @keyframes bd-teacher-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+}
+.bd-teacher > .bd-teacher-stop { order: 1; }
+.bd-teacher > .bd-checkbar { order: 2; }
+.bd-teacher > .bd-active-question { order: 3; }
+.bd-teacher > [data-bd="jump-check"] { order: 4; }
+.bd-teacher > .bd-agenda-next { order: 5; }
+.bd-teacher > .bd-answer-form { order: 6; }
+.bd-teacher .bd-btn, .bd-player .bd-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 7px; min-height: 44px; padding: 10px 14px; margin: 0;
+  border: 1px solid var(--border-soft); border-radius: 10px;
+  background: var(--surface); color: var(--ink);
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+  line-height: 1.25; text-align: center; white-space: normal;
+  overflow-wrap: anywhere; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background-color .16s ease, border-color .16s ease,
+    color .16s ease, transform .12s ease; }
+.bd-teacher .bd-btn .ico, .bd-player .bd-btn .ico {
+  width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-teacher .bd-btn:hover, .bd-player .bd-btn:hover {
+  background: var(--hover); border-color: var(--border); }
+.bd-teacher .bd-btn:active, .bd-player .bd-btn:active { transform: scale(.98); }
+.bd-teacher .bd-btn:focus-visible, .bd-player .bd-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+.bd-teacher .bd-btn:disabled, .bd-player .bd-btn:disabled {
+  opacity: .45; cursor: default; transform: none; }
+.bd-teacher .bd-btn--main, .bd-player .bd-btn--main {
+  background: var(--accent-fill); border-color: var(--accent-fill);
+  color: var(--on-accent); }
+.bd-teacher .bd-btn--main:hover, .bd-player .bd-btn--main:hover {
+  background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
+.bd-teacher .bd-teacher-stop {
+  background: color-mix(in srgb, var(--rose) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--rose) 35%, var(--border-soft));
+  color: var(--rose); }
+.bd-teacher .bd-teacher-stop:hover {
+  background: color-mix(in srgb, var(--rose) 15%, var(--surface));
+  border-color: color-mix(in srgb, var(--rose) 50%, var(--border-soft)); }
+/* equal-width rows: no ragged button widths */
+.bd-teacher > .bd-btn { flex: 1 1 140px; min-width: 0; }
+.bd-teacher > .bd-agenda-next { flex-basis: 200px; }
+.bd-teacher .bd-checkbar { flex: 1 1 100%; min-width: 0; gap: 10px;
+  padding: 12px; border-radius: 12px; border-color: var(--border-soft);
+  background: var(--accent-tint); }
+.bd-teacher .bd-checkbar p { margin: 0; font-size: 14px; line-height: 20px;
+  color: var(--ink); overflow-wrap: anywhere; }
+.bd-teacher .bd-checkbar__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.bd-teacher .bd-checkbar__acts .bd-btn { flex: 1 1 0; min-width: 0; }
+.bd-teacher .bd-active-question { flex: 1 1 100%; margin: 0; padding: 2px 2px 0;
+  font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink);
+  overflow-wrap: anywhere; }
+.bd-teacher .bd-answer-form { flex: 1 1 100%; gap: 8px; }
+.bd-teacher .bd-answer-in { min-height: 44px; padding: 10px 14px;
+  border: 1px solid var(--border-soft); border-radius: 10px;
+  background: var(--surface); color: var(--ink);
+  font-family: var(--font-sans); font-size: 14px; line-height: 20px; }
+@media (max-width: 899.98px) { .bd-teacher .bd-answer-in { font-size: 16px; } }
+.bd-teacher .bd-answer-form .bd-tool {
+  flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-soft); border-radius: 10px;
+  background: var(--surface); color: var(--ink-muted); cursor: pointer;
+  transition: background-color .16s ease, color .16s ease, transform .12s ease; }
+.bd-teacher .bd-answer-form .bd-tool:hover { background: var(--hover); color: var(--ink); }
+.bd-teacher .bd-answer-form .bd-tool:active { transform: scale(.96); }
+.bd-teacher .bd-answer-form .bd-tool .ico { width: 18px; height: 18px; }
+.bd-teacher .bd-answer-form .bd-send {
+  flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--accent-fill); border-radius: 50%;
+  background: var(--accent-fill); color: var(--on-accent); cursor: pointer;
+  transition: background-color .16s ease, transform .12s ease; }
+.bd-teacher .bd-answer-form .bd-send:hover { background: var(--accent-fill-hover); }
+.bd-teacher .bd-answer-form .bd-send:active { transform: scale(.96); }
+.bd-teacher .bd-answer-form .bd-send .ico { width: 18px; height: 18px; }
+.bd-player { gap: 8px; padding: 12px; border-radius: 16px;
+  border-color: var(--border-soft); font-family: var(--font-sans); }
+.bd-player .bd-btn--step { flex: none; width: 44px; padding-inline: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .bd-teacher .bd-btn, .bd-player .bd-btn,
+  .bd-teacher .bd-answer-form .bd-tool,
+  .bd-teacher .bd-answer-form .bd-send { transition: none; }
+}
+.bd-teacher .bd-checkbar__acts .bd-btn { padding-inline: 6px; gap: 5px;
+  overflow-wrap: normal; word-break: normal; }
+.bd-teacher .bd-checkbar__acts .bd-btn .ico { width: 15px; height: 15px; }

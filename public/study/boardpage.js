@@ -3893,13 +3893,13 @@
           (pend != null ? "<b>Check:</b> " + E(checkQFor(pend)) : "") + "</p>" +
           '<div class="bd-checkbar__acts">' +
           (pend != null
-            ? '<button type="button" class="bd-btn" data-bd-agenda="check-answer">Answer</button>' +
-              '<button type="button" class="bd-btn" data-bd-agenda="check-skip">Skip check</button>' : "") +
+            ? '<button type="button" class="bd-btn" data-bd-agenda="check-answer">' + ico("pen-square") + '<span>Answer</span></button>' +
+              '<button type="button" class="bd-btn" data-bd-agenda="check-skip">' + ico("step-over") + '<span>Skip check</span></button>' : "") +
           (ga.awaitingCheck != null && !ga.stoppedAt
-            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="check-continue">Continue</button>' : "") +
+            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="check-continue">' + ico("arrow-right") + '<span>Continue</span></button>' : "") +
           (ga.stoppedAt
-            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="resume-beyond">Resume</button>' +
-              '<button type="button" class="bd-btn" data-bd-agenda="stop-clear">Clear stop</button>' : "") +
+            ? '<button type="button" class="bd-btn bd-btn--main" data-bd-agenda="resume-beyond">' + ico("play") + '<span>Resume</span></button>' +
+              '<button type="button" class="bd-btn" data-bd-agenda="stop-clear">' + ico("x") + '<span>Clear stop</span></button>' : "") +
           "</div>";
       }
       gate.innerHTML = gateHTML;
@@ -3913,8 +3913,9 @@
         !S.busy && S.agendaRun && S.agendaRun.paused && !gateOn);
       nextBtn.hidden = !showNext;
       if (showNext) {
-        nextBtn.textContent = (S.agendaRun.error ? "Resume: " : "Continue: ") +
-          S.agenda.items[agendaIndexOf(S.agenda.items)].label;
+        nextBtn.innerHTML = ico("arrow-right") + "<span>" +
+          E((S.agendaRun.error ? "Resume: " : "Continue: ") +
+          S.agenda.items[agendaIndexOf(S.agenda.items)].label) + "</span>";
         nextBtn.title = "Resume teaching (auto-continue is paused)";
       }
     }
@@ -7219,11 +7220,11 @@
         /* Normal teacher bar (N5): gate actions + compact answer
            affordance. No step counter, Next/Previous or Replay here. */
         '<div class="bd-teacher" hidden>' +
-          '<button type="button" class="bd-btn bd-teacher-stop" data-bd-stop="1" hidden>Stop teaching</button>' +
+          '<button type="button" class="bd-btn bd-teacher-stop" data-bd-stop="1" hidden>' + ico("stop") + '<span>Stop teaching</span></button>' +
           '<div class="bd-checkbar" hidden></div>' +
           '<p class="bd-active-question" aria-live="polite" hidden></p>' +
-          '<button type="button" class="bd-btn" data-bd="jump-check" hidden>Jump to Check on board</button>' +
-          '<button type="button" class="bd-btn bd-btn--main bd-agenda-next" data-bd="agenda-next" hidden>Continue</button>' +
+          '<button type="button" class="bd-btn" data-bd="jump-check" hidden>' + ico("board") + '<span>Jump to Check on board</span></button>' +
+          '<button type="button" class="bd-btn bd-btn--main bd-agenda-next" data-bd="agenda-next" hidden>' + ico("arrow-right") + '<span>Continue</span></button>' +
           '<form class="bd-answer-form" hidden>' +
             '<label class="sr-only" for="bdAnswerIn">Your answer</label>' +
             '<input id="bdAnswerIn" class="bd-answer-in" type="text" autocomplete="off" ' +
