@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Log in · Study Lab</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=board2" />
+  <script src="theme.js?v=3588e69cb3"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css?v=3588e69cb3" />
+  <link rel="stylesheet" href="toast.css?v=3588e69cb3" />
+  <link rel="stylesheet" href="login.css?v=3588e69cb3" />
+  <link rel="stylesheet" href="cards.css?v=3588e69cb3" />
+</head>
+<body class="auth">
+  <main class="auth__card">
+    <div class="auth__brand">
+      <svg class="auth__logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="6" width="30" height="25" rx="4" fill="none" stroke="currentColor" stroke-width="2.6"/><path class="logo-star" d="M20 11c1 4.6 2.1 5.7 6.8 6.7-4.7 1-5.8 2.1-6.8 6.7-1-4.6-2.1-5.7-6.8-6.7 4.7-1 5.8-2.1 6.8-6.7Z"/></svg>
+      <h1 class="auth__name">Study Lab</h1>
+      <p class="auth__sub">Log in with the account your admin gave you</p>
+    </div>
+    <form class="auth__form" id="loginForm" method="post" action="#" novalidate>
+      <label class="auth__f">
+        <span>Email, username or mobile number</span>
+        <input id="loginId" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label class="auth__f">
+        <span>Password</span>
+        <span class="auth__pw">
+          <input id="loginPw" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="auth__eye" id="eyeBtn" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="auth__eye-off" d="M4 4l16 16"/></svg>
+          </button>
+        </span>
+      </label>
+      <div class="auth__row">
+        <label class="auth__check"><input type="checkbox" id="remember"> Remember me</label>
+      </div>
+      <button type="submit" class="auth__btn" id="loginBtn">Log in</button>
+    </form>
+  </main>
+  <script src="toast.js?v=3588e69cb3"></script>
+  <script src="route-map.js?v=3588e69cb3"></script>
+  <script src="routes.js?v=3588e69cb3"></script>
+  <script src="sync.js?v=3588e69cb3"></script>
+  <script src="login.js?v=3588e69cb3"></script>
+</body>
+</html>

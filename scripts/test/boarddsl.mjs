@@ -1,7 +1,7 @@
 // Board DSL compiler tests (Rewire R3): golden fixtures per Excalidraw
 // tool (KIRO-HARNESS.md S5.1 census) + geometric assertions A1-A10 from
 // research/board.md. Run: node scripts/test/boarddsl.mjs
-// Wired into scripts/test/prepush.mjs and scripts/test/check.mjs.
+// prepush archived 2026-12-24.
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { join, dirname } from 'node:path'
@@ -428,7 +428,7 @@ for (const [name, dsl] of Object.entries(AUDIT)) {
 }
 
 // census doc: 32 rows written out (nothing omitted silently)
-const harness = readFileSync(join(root, 'brain/KIRO-HARNESS.md'), 'utf8')
+const harness = readFileSync(join(root, 'archive/previous-website-2026-12-24/brain/KIRO-HARNESS.md'), 'utf8')
 const census = harness.slice(harness.indexOf('### 5.1'), harness.indexOf('## 6.'))
 const rows = [...census.matchAll(/^\| (\d+) \|/gm)].map((m) => +m[1])
 check('census S5.1: all 32 tools written out in order',
