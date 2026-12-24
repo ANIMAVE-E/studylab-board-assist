@@ -160,8 +160,11 @@
       var own=ownAcknowledged.get(id);
       if(!force&&own&&own.board&&(!base||(own.revision||0)>(base.revision||0)))base=own;
       if(!force&&same((prior||base)?.board??null,board))return;
-      var row={key:key,id:id,board:board,base:prior?prior.base:remoteRev(base),before:prior?prior.before:
-        (force&&dirty(base)?base.remoteBefore||null:base?.board||null),op:crypto.randomUUID()};
+      // The queued snapshot and comparison baseline must not alias mutable
+      // live scene objects while IndexedDB commits asynchronously.
+      function detach(v){return v==null?null:(typeof structuredClone==="function"?structuredClone(v):JSON.parse(JSON.stringify(v)));}
+      var row={key:key,id:id,board:detach(board),base:prior?prior.base:remoteRev(base),before:detach(prior?prior.before:
+        (force&&dirty(base)?base.remoteBefore||null:base?.board||null)),op:crypto.randomUUID()};
       outbox.set(key,row);
       pending=pending.catch(function(){}).then(function(){return put(row);});
       pending.catch(function(){status("Local board save failed. Keep this tab open or export your work.");});

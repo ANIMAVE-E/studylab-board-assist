@@ -51,7 +51,11 @@
           e.boundElements.filter(function (b) { return b && liveIds[b.id]; }) });
       return e;
     });
-    var files = scene.files && typeof scene.files === "object" ? scene.files : {};
+    // Excalidraw may mutate native element objects during a gesture;
+    // a durable scene must never share those mutable references.
+    elements = cloneJSON(elements);
+    var files = {};
+    if(scene.files&&typeof scene.files==="object")Object.keys(scene.files).forEach(function(id){files[id]=Object.assign({},scene.files[id]);});
     var cam = cleanCamera(camera) || cleanCamera(scene.appState) ||
       cleanCamera(scene.camera);
     var out = { elements: elements, files: files };
@@ -934,6 +938,7 @@
     // retry, playback); timers cleared, appending released, call aborted.
     opts = opts || {};
     if (!S) return;
+    if (S.chatDeleteApproval) S.chatDeleteApproval(false);
     if (S.nativeTxn) finishNativeTxn(S.nativeTxn, false);
     if(S._awarenessRevealRestore){S._awarenessRevealRestore();S._awarenessRevealRestore=null;}S._revealOpacity=null;
     if (S.composerQueued) holdComposerQueue();
@@ -1096,6 +1101,24 @@
       scene: canonicalScene(active.scene, device.active === active.id ? device.camera : null),
       chatMeta: { t: active.t, u: active.u, rn: active.rn }, chats: chats.filter(function (chat) { return chat.id !== active.id; }) });
   }
+  function nativeGestureActive(st) {
+    st=st||S?.api?.getAppState?.()||{};
+    return !!(S?._canvasPointerIds?.size || st.selectedElementsAreBeingDragged ||
+      st.isResizing || st.isRotating || st.draggingElement || st.resizingElement || st.editingTextElement);
+  }
+  function finishCanvasGesture(e) {
+    if(!S||!S._canvasPointerIds?.has(e.pointerId))return;
+    S._canvasPointerIds.delete(e.pointerId);
+    if(S._canvasPointerIds.size)return;
+    S.lastCanvasInput=Date.now();
+    var g=captureGen();
+    setTimeout(function(){
+      if(!genCurrent(g)||nativeGestureActive()||S.replayMode||S.appending||S.rebuilding)return;
+      var els=sceneElementsAll();
+      if(els){followLabels(els);captureEdits(sceneElementsAll()||els);}
+      syncCanonicalFromLive();saveNow();
+    },100);
+  }
   function boardStoreUpdated(scope, store) {
     if (!SLSync.current(scope) || !S || S.store !== store) return;
     var node = S.el.querySelector("[data-bd-sync]");
@@ -1111,7 +1134,7 @@
     // running UI. Updating its baseline even while busy prevents false forks.
     var signature=active?JSON.stringify(Object.assign({},active,{u:0})):null;
     if(active&&S.savedSignature===signature&&!store.hasPending(active.id))S.displayedBase=store.baseline(active.id);
-    if (S.busy || S.replayMode || S.appending || S.rebuilding || !S.api || S.saveT ||
+    if (S.busy || S.replayMode || S.appending || S.rebuilding || !S.api || S.saveT || nativeGestureActive() ||
         Date.now() - (S.lastCanvasInput || 0) < 1000 ||
         S.api.getAppState?.()?.editingTextElement || S.el.querySelector("#bdIn")?.value ||
         store.hasPending(S.chatId)) return;
@@ -1174,7 +1197,7 @@
     if (!S.chats.length && !chatHasContent(active))
       h += '<p class="bd-pane__none">No board chats yet. Ask for a topic and it is saved here.</p>';
     h += '<div class="bd-pane__storage"><p data-bd-sync role="status">' + E(S.store ? S.store.status() : "") + '</p>' +
-      (S.store?.cloudEnabled?.()?'<p>Cloud backup is on for this browser. Not cross-device sync.</p><button type="button" class="bd-chip" data-bd="cloud-pause">Pause cloud backup</button>':'<p>Local only. Optional cloud backup sends chats and board scenes to the server under this browser’s private device token.</p><button type="button" class="bd-chip" data-bd="cloud-enable">Enable cloud backup</button>')+
+      (S.store?.cloudEnabled?.()?'<p>Cloud backup is on for this browser. Not cross-device sync.</p><button type="button" class="bd-chip" data-bd="cloud-pause" aria-label="Pause cloud backup" title="Pause cloud backup">Pause backup</button>':'<p>Local only. Optional backup stores chats and boards under this browser’s private device token; not device sync.</p><button type="button" class="bd-chip" data-bd="cloud-enable" aria-label="Enable cloud backup" title="Enable cloud backup">Enable backup</button>')+
       '<div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="export-chats">Export chats</button>' +
       '<button type="button" class="bd-chip" data-bd="import-chats">Import chats</button>' +
       '<input id="bdImport" type="file" accept="application/json,.json" hidden>' +
@@ -1205,6 +1228,7 @@
     S.mountGen = (S.mountGen || 0) + (incoming ? 0 : 1); // incl. a mount still in flight
     invalidateTurnWork("chat-switch"); // no ghost timers/reveal from the old chat
     S.busy = false; S.stopAsk = false; S.replaySnapshot = null;
+    S._canvasPointerIds=new Set(); S.lastCanvasInput=0;
     S.chatId = c.id; S.chatMeta = { t: c.t || "New chat", u: c.u || Date.now(), rn: c.rn || undefined };
     S.displayedBase = S.store.baseline(c.id);
     S.savedSignature = chatHasContent(c) ? JSON.stringify(Object.assign({}, durableChat(c), { u: 0 })) : null;
@@ -1295,6 +1319,116 @@
     applyChat(target); saveNow();
     if (innerWidth < 1200) setPane(false);
   }
+  // Chat management is separate from the board canvas. A provider may
+  // request deletion, but only this host dialog can authorize the exact IDs.
+  function chatManagementAction(name) {
+    return /^(?:delete-chat|delete-all-chats|clear-chat|clear-chats|clear-all-chats|list-chats)$/.test(String(name || "").trim().toLowerCase());
+  }
+  function pureChatCommand(q) {
+    var line = String(q || "").trim().toLowerCase().replace(/[.!]$/, "").trim().replace(/^please\s+/, "");
+    if (/^(?:delete|clear|remove|erase) (?:all (?:the |my )?(?:chats?|conversations?|chat history)|(?:my )?entire chat history)$/.test(line))
+      return { name:"delete-all-chats", arg:"" };
+    if (/^(?:delete|clear|remove|erase) (?:(?:this|current|the current|the) )?chat$/.test(line))
+      return { name:"delete-chat", arg:"current" };
+    if (/^(?:list|show) (?:my |all )?chats$/.test(line)) return {name:"list-chats",arg:""};
+    return null;
+  }
+  function chatDeletionInventory() {
+    var inv = new Map();
+    (S.store.boards() || []).forEach(function(c) { if(c && c.id) inv.set(c.id, {id:c.id,title:String(c.t || "Untitled chat")}); });
+    if (S.chatId && chatHasContent(snapshotActive())) inv.set(S.chatId, {id:S.chatId,title:S.chatMeta.t || "Current chat"});
+    return Array.from(inv.values()).sort(function(a,b) { return a.id.localeCompare(b.id); });
+  }
+  function requestChatApproval(targets, all) {
+    // No native confirm fallback: failure to mount the real dialog denies the deletion.
+    if (!boardOwnerCurrent() || S.chatDeleteApproval || typeof document.createElement !== "function") return Promise.resolve(false);
+    var mine = S, dialog = document.createElement("dialog");
+    if (typeof dialog.showModal !== "function") return Promise.resolve(false);
+    dialog.className = "bd-chat-delete-dialog";
+    dialog.setAttribute("aria-labelledby","bdDeleteTitle");
+    dialog.setAttribute("aria-describedby","bdDeleteDesc");
+    dialog.innerHTML = '<div class="bd-delete-card"><div class="bd-delete-mark" aria-hidden="true">!</div>' +
+      '<h2 id="bdDeleteTitle">Delete ' + targets.length + (targets.length===1?' chat':' chats') + '?</h2>' +
+      '<p id="bdDeleteDesc">The selected conversations and their drawings will be removed. This cannot be undone.' +
+      (mine.store.cloudEnabled?.() ? ' Cloud backup follows its existing sync settings.' : '') + '</p>' +
+      '<ul class="bd-delete-list">' + targets.map(function(t) {return "<li>"+E(t.title)+"</li>";}).join("") + '</ul>' +
+      '<div class="bd-delete-actions"><button type="button" data-chat-delete-cancel>Cancel</button>' +
+      '<button type="button" data-chat-delete-confirm>Delete ' + (targets.length===1?'chat':targets.length+' chats') + '</button></div></div>';
+    return new Promise(function(resolve) {
+      var done = false;
+      function finish(approved) {
+        if(done) return; done=true;
+        if(mine.chatDeleteApproval===finish) mine.chatDeleteApproval=null;
+        try { if(dialog.open)dialog.close(); } catch(e) {}
+        dialog.remove(); resolve(approved===true);
+      }
+      mine.chatDeleteApproval = finish;
+      dialog.addEventListener("cancel",function(e){e.preventDefault();finish(false);});
+      dialog.addEventListener("close",function(){finish(false);});
+      dialog.querySelector("[data-chat-delete-cancel]").addEventListener("click",function(){finish(false);});
+      dialog.querySelector("[data-chat-delete-confirm]").addEventListener("click",function(){finish(true);});
+      document.body.appendChild(dialog);
+      try { dialog.showModal(); dialog.querySelector("[data-chat-delete-cancel]").focus(); }
+      catch(e) { finish(false); }
+    });
+  }
+  async function requestChatManagement(name, arg) {
+    if(!boardOwnerCurrent() || !S.store) return {ok:false,error:"Chat storage is not available"};
+    name=String(name||"").trim().toLowerCase();
+    var mine=S, store=mine.store, g=captureGen(), seq=mine.askSeq;
+    function current(){return genCurrent(g)&&S.turnGen===g.turnGen&&S.askSeq===seq;}
+    if(name==="list-chats"){
+      var list=chatDeletionInventory();
+      return {ok:true,line:list.length?list.map(function(c){return c.title+" ("+c.id+")";}).join("\n"):"No saved chats."};
+    }
+    saveNow(); // include the active conversation and pending draft, never delete it silently
+    try { await store.flush(); } catch(e) { return {ok:false,error:"Could not save pending chat changes. Nothing was deleted."}; }
+    if(!current()) return {ok:false,error:"Chat changed. Nothing was deleted."};
+    var all=/^(?:delete-all-chats|clear-chats|clear-all-chats)$/.test(name);
+    var inventory=chatDeletionInventory();
+    var key=String(arg||"current").trim();
+    var targets=all?inventory:inventory.filter(function(c){return (key==="current"&&c.id===mine.chatId)||c.id===key||c.title.toLowerCase()===key.toLowerCase();});
+    if(!targets.length) return {ok:true,line:"No matching chats to delete."};
+    if(!all&&targets.length!==1) return {ok:false,error:"Multiple chats match. Use an exact chat ID."};
+    var snapshot=JSON.stringify(targets);
+    blogDetail("chat-delete-request",{surface:"chat",count:targets.length,scope:all?"all":"one"});
+    setStatus("Waiting for your deletion approval…");
+    var approved=await requestChatApproval(targets,all);
+    if(!approved || !current()){
+      blogDetail("chat-delete-result",{surface:"chat",status:"cancelled",count:0});
+      return {ok:true,cancelled:true,line:"Deletion cancelled. No chats deleted."};
+    }
+    // Approval is scoped to the exact visible list. If another chat appeared
+    // or a title was changed while waiting, require a fresh, accurate dialog.
+    var now=chatDeletionInventory();
+    var liveTargets=all?now:now.filter(function(c){return targets.some(function(t){return t.id===c.id;});});
+    if(JSON.stringify(liveTargets)!==snapshot) return {ok:false,error:"Chat list changed. Review a new approval before deleting."};
+    var ids=new Set(targets.map(function(c){return c.id;})), removingActive=ids.has(mine.chatId);
+    clearTimeout(mine.saveT); mine.saveT=0;
+    ids.forEach(function(id){store.stage(id,null);});
+    mine.chats=mine.chats.filter(function(c){return !ids.has(c.id);});
+    if(removingActive){
+      mine.openFirstRemote=false; // never reopen a deleted remote board
+      var rest=mine.chats.slice().sort(function(a,b){return b.u-a.u;});
+      if(rest.length){mine.chats=mine.chats.filter(function(c){return c.id!==rest[0].id;});applyChat(rest[0]);}
+      else applyChat({id:newChatId(),t:"New chat",u:Date.now(),msgs:[],dsl:"",summary:"",skeletons:[],scene:null});
+    }
+    saveNow();paintChats();
+    try {await store.flush();await store.refresh();} catch(e) {
+      if(S===mine&&boardOwnerCurrent())setStatus("Deletion saved or pending; check chat storage status.");
+      return {ok:false,error:"Could not verify storage deletion. Check Chats before retrying."};
+    }
+    if(S!==mine||!boardOwnerCurrent())return {ok:false,error:"Account changed; check the original chat storage."};
+    var remaining=store.boards().filter(function(c){return ids.has(c.id);});
+    if(remaining.length){setStatus("Some chats changed elsewhere and were not deleted.");return {ok:false,error:remaining.length+" chats were retained; review them before another deletion."};}
+    var cloud=store.cloudEnabled?.()&&Array.from(ids).some(function(id){return store.hasPending?.(id);});
+    var line=targets.length+" "+(targets.length===1?"chat":"chats")+" deleted from this device."+(cloud?" Cloud backup sync is pending.":"");
+    blogDetail("chat-delete-result",{surface:"chat",status:"applied",count:targets.length,cloudPending:!!cloud});
+    setStatus(line);
+    // A deleted active chat cannot receive a new assistant message (that
+    // would recreate the conversation). Receipt lives on the fresh board.
+    return {ok:true,line:line,activeRemoved:removingActive};
+  }
   function deleteBoardChat(id) {
     if (busyGuard()) return;
     if (!confirm("Delete this chat?")) return;
@@ -1380,6 +1514,7 @@
   // is for. It is tool knowledge only, NOT teacher/lesson rules. Keep
   // in sync with brain/BOARD-TOOLS.md; new provider paths must send it.
   var BOARD_TOOL_KNOWLEDGE =
+    "Chat management: action: list-chats | action: delete-chat current or exact chat ID/title | action: delete-all-chats. The host requests explicit approval for chat deletion; canvas clear is separate. " +
     "Board capabilities: Excalidraw tools accept [[draw]]...[[/draw]] DSL statements. Tool, action and toggle directives control native UI. " +
     "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
     "MORE TOOLS: Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
@@ -1467,7 +1602,8 @@
           if (!nativeEqual(previousScene && previousScene.elements, S.scene.elements) ||
               !nativeEqual(previousScene && previousScene.files, S.scene.files)) {
             S.lastCanvasInput = Date.now();
-            if (S.api && !S.rebuilding) saveNow();
+            if(nativeGestureActive(appState)) S.learnerEditAt=Date.now();
+            else if (S.api && !S.rebuilding) saveNow();
           }
           if (cam && S.teacherSession)
             S.teacherSession = cleanTeacherSession(Object.assign({},
@@ -1478,11 +1614,11 @@
         // undo, select-all/delete, and native clear must preserve conversation.
         if (live === 0) S.expectInternalEmpty = false;
         if (seenLive && !S.expectInternalEmpty) reconcilePendingCheck();
-        if (live > 0 && !S.rebuilding && !S.appending && !S.expectInternalEmpty) {
+        if (live > 0 && !S.rebuilding && !S.appending && !S.expectInternalEmpty && !nativeGestureActive(appState)) {
           followLabels(elements); // standalone edge/index labels track drags
           captureEdits(elements); // student work survives back/jump/replay
         }
-        save();
+        if(!nativeGestureActive(appState))save();
         if (wasBlank && chatHasContent(snapshotActive())) paintChats(); // drawing materialises the chat
       }
     };
@@ -4183,6 +4319,16 @@
     try { localStorage.setItem(META_SEL_KEY, JSON.stringify(v)); } catch (e) {}
     return v;
   }
+  function standaloneEffort(lm) {
+    var value=(lm||metaSel()).effort;
+    return ["low","medium","high","max"].includes(value)?value:"low";
+  }
+  function chooseStandaloneEffort(value) {
+    if(S.busy||!["low","medium","high","max"].includes(value))return false;
+    saveMetaSel({effort:value});
+    if(standaloneEffort()!==value){setStatus("Could not save reasoning effort.");return false;}
+    return true;
+  }
   function metaSettings(lm) { return window.SLMetaPlayground.settings(lm&&lm.settings&&lm.settings[lm.model]); }
   function saveMetaSettings(patch) {
     var lm = metaSel();
@@ -4251,7 +4397,7 @@
     var lm = metaSel();
     S.lastDiag = { stage: stage, error: error ? String(error).slice(0, 300) : "",
       model: lm ? lm.model : (boardPick() && boardPick().model) || "auto",
-      effort: (boardPick() && boardPick().effort) || (lm && lm.effort) || "low",
+      effort: standaloneEffort(lm),
       verifier: S.lastGeoIssues && S.lastGeoIssues.length
         ? S.lastGeoIssues.map(function (g) { return g.message; }).join("; ") : "",
       at: new Date().toLocaleTimeString() };
@@ -4540,15 +4686,10 @@
     var provider = pick && pick.provider && info && (info.providers || []).find(function(p){return p.id===pick.provider;});
     var meta = actualMetaModel(selected,provider), brand = btn.querySelector(".bd-model-brand");
     btn.classList.toggle("is-meta-model", meta); if(brand)brand.hidden=!meta;
-    var choice = effortChoices(selected,pick && pick.effort,info && info.choices && info.choices.efforts || []);
-    // Meta via /api/meta (no backend model list): still show the full
-    // Low/Medium/High/Max picker, default Low, saved with the selection.
-    if (!choice.values.length) {
-      var lv = ["low","medium","high","max"];
-      var curEffort = (pick && pick.effort) || metaSel().effort || "low";
-      choice = { values: lv, value: lv.indexOf(curEffort) >= 0 ? curEffort : "low" };
-      meta = true; btn.classList.add("is-meta-model"); if (brand) brand.hidden = false;
-    }
+    // The standalone provider request always uses the Meta selection.
+    // Never let a stale shared site preference mask the selected value.
+    var choice = {values:["low","medium","high","max"],value:standaloneEffort()};
+    meta=true;btn.classList.add("is-meta-model");if(brand)brand.hidden=false;
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
     if (effortChip && effortBtn && effortMenu) {
       effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy;
@@ -5147,15 +5288,15 @@
     };
     live._sentAt = started; live._firstTextAt = 0;
     blog("ai-input", "model=" + metaSel().model +
-      " effort=" + ((body.pick && body.pick.effort) || metaSel().effort || "low") +
+      " effort=" + standaloneEffort() +
       " history=" + ((body.history || []).length) +
       " input: " + String(body.question || "").slice(0, 1500));
     var req, lm = metaSel();
     if (lm) {
-      var effort = body.smallChat ? "low" : (body.pick && body.pick.effort) || lm.effort || "low";
+      var effort = standaloneEffort(lm);
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
       var set = metaSettings(lm);
-      var sys = "You are a helpful AI assistant.";
+      var sys = "You are a helpful AI assistant. Chat management tools: action: list-chats; action: delete-chat current or an exact chat ID/title; action: delete-all-chats. Emit a chat management action alone on a line. The host shows the exact chat scope in an approval dialog; deletion happens only if the user taps Delete. Do not claim deletion until the host confirms. Canvas clear is separate.";
       if (body.boardMode) sys += " When Board is On, the Excalidraw canvas is the shared classroom: the chat window is for normal conversation, requests, and learner input. Write the actual explanations, notes, worked examples, questions, labels, and diagrams directly on the board using its tools, so the learner can study there even with chat closed. Read the existing board and continue naturally; choose the approach and tools yourself. When Board is Off, chat is a normal conversation.";
       if (body.boardMode) sys += " You are connected to the user's Excalidraw board. You can use its tools; NO user-only options for ordinary board actions. To execute an action emit the documented DSL, not a prose claim; never claim a tool is selected without its tool directive. " +
         BOARD_TOOL_KNOWLEDGE + " Normal conversation can be answered in chat. Board teaching uses board text, shapes and other native tools. Use exact IDs for existing elements. " +
@@ -5312,6 +5453,18 @@
       failAsk(ctx.live, { _status: 502, error: "empty" }, "", ctx, "empty"); return;
     }
     text = String(text).replace(/\[\[\s*remember\s*:[^\]]+\]\]/gi, "").trim(); // older server fallback
+    var managedDirs = parseToolDirectives(text);
+    var managed = managedDirs.actions.filter(function(a){return chatManagementAction(a.name);});
+    if (managed.length) {
+      var managementResult;
+      if(managed.length!==1||managedDirs.actions.length!==1||managedDirs.tools.length||managedDirs.toggles.length||/\[\[\s*(?:draw|observe)\b/i.test(managedDirs.text))
+        managementResult={ok:false,error:"Request one chat management action separately. No chats deleted."};
+      else managementResult=await requestChatManagement(managed[0].name,managed[0].arg);
+      if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return;
+      S.busy=false;stepEnd(!managementResult.ok);ctx.live.busy=false;ctx.live.retry=false;
+      ctx.live.t=managementResult.ok?managementResult.line:managementResult.error;
+      setStatus(ctx.live.t);paintMsgs();save();releaseComposerQueue();return;
+    }
     // Legacy observation marker requests the same native board API.
     if (ctx.boardMode && !ctx.repaired) text=text.replace(/\[\[\s*board\s*\]\]/gi,"[[observe:all]]");
     var look=ctx.boardMode&&text.match(/\[\[\s*observe\s*:\s*([^\]\n]{1,240})\]\]/i);
@@ -5491,6 +5644,20 @@
     S.agenda = null; S.deep = false; S.mode = "chat"; S.slash = ""; S.app = null;
     if (S.teacherSession) S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle", pendingCheck: null });
     if (S.busy) return false;
+    var chatCommand = !opts.noUser && pureChatCommand(q);
+    if (chatCommand) {
+      var chatMine=S, chatId=S.chatId, chatGen=S.chatGen, chatSeq=S.askSeq, turnGen=S.turnGen;
+      pushMsg("u",q);S.busy=true;paintComposer();
+      requestChatManagement(chatCommand.name,chatCommand.arg).then(function(r){
+        if(S!==chatMine||S.chatId!==chatId||S.chatGen!==chatGen||S.askSeq!==chatSeq||S.turnGen!==turnGen)return;
+        S.busy=false;paintComposer();pushMsg("a",r.ok?r.line:r.error);
+        setStatus(r.ok?r.line:r.error);paintMsgs();save();releaseComposerQueue();
+      }).catch(function(e){
+        if(S!==chatMine||S.chatId!==chatId||S.chatGen!==chatGen||S.askSeq!==chatSeq||S.turnGen!==turnGen)return;
+        S.busy=false;paintComposer();setStatus("Chat action could not finish. Review Chats before retrying.");
+      });
+      return true;
+    }
     // DETERMINISTIC BOARD COMMAND (owner fix 2026-12-24): a pure tool/
     // action/toggle command executes NOW, locally -- no model call, so
     // no prose hallucination, no waiting, no credits. Verified async
@@ -5919,21 +6086,27 @@
       if (e.key === "Escape" && S && S.panel) setPanel(false);
     });
     elInner.addEventListener("focusout", function (e) {
-      if(S&&S.effortpop&&e.target.closest&&e.target.closest(".bd-effort-chip")&&(e.relatedTarget&&(!e.relatedTarget.closest||!e.relatedTarget.closest(".bd-effort-chip"))))setBoardEffortOpen(false,false);
+      if(S&&S.effortpop&&Date.now()-(S._effortPointerInside||0)>800&&e.target.closest&&e.target.closest(".bd-effort-chip")&&(e.relatedTarget&&(!e.relatedTarget.closest||!e.relatedTarget.closest(".bd-effort-chip"))))setBoardEffortOpen(false,false);
       var ren = e.target.closest && e.target.closest("[data-bd-rename-input]");
       if (ren && S && S.renaming === ren.getAttribute("data-bd-rename-input"))
         commitRename(S.renaming, ren.value);
     });
     elInner.addEventListener("pointerdown", function (e) {
-      // Phone fix: with library/find sidebar open the stars FAB sits
-      // left-middle; pointerdown closes the sidebar and the FAB jumps
-      // back right before click fires, so the click landed on canvas
-      // and Assist looked dead. Act on pointerdown, suppress the click.
-      if (S && e.target.closest && e.target.closest(".bd-fab")) {
-        S._fabPointerAt = Date.now(); setPanel(true); return; }
+      // Keep the Assist trigger mounted and stationary until its native
+      // click/tap commits. Hiding it on pointerdown retargeted the phone's
+      // release to the newly opened sheet/scrim and could immediately close it.
+      if (S && e.target.closest && e.target.closest(".bd-fab")) return;
+      if(S&&e.target.closest&&e.target.closest(".bd-board canvas")&&e.pointerId!=null){
+        if(!S._canvasPointerIds)S._canvasPointerIds=new Set();
+        S._canvasPointerIds.add(e.pointerId);S.lastCanvasInput=Date.now();
+        clearTimeout(S.saveT);S.saveT=0;
+      }
       if (S && !e.target.closest('#bdComposerMenu, [data-bd="composer-plus"]')) closeComposerMenu();
       if(S&&S.pacepop&&!e.target.closest('.bd-pace-chip, [data-bd="pace"]'))setPacePop(false,false);
-      if (S && S.effortpop && !e.target.closest(".bd-effort-chip")) setBoardEffortOpen(false,false);
+      if (S && S.effortpop) {
+        if(e.target.closest(".bd-effort-chip")) S._effortPointerInside=Date.now();
+        else {S._effortPointerInside=0;setBoardEffortOpen(false,false);}
+      }
       if (S && S.controls && !e.target.closest('#bdOpts, [data-bd="controls"], [data-bd="memory"], [data-bd="pace"]')) { S.controls=false; paintPanel(); }
       if (S && S.modelpop && !e.target.closest("#bdModelPop, .bd-modelbtn")) { S.modelpop = false; paintModel(); }
       if (S && S.packpop && !e.target.closest("#bdPackBar")) { S.packpop = false; paintPack(); }
@@ -6094,10 +6267,7 @@
       }
       var eo = e.target.closest("[data-bd-effort-value]");
       if (eo) { var value=eo.getAttribute("data-bd-effort-value");
-        if(!S.busy&&S.effortChoices&&S.effortChoices.indexOf(value)>=0){
-          if(window.SL&&SL.assist&&SL.assist.setEffort)SL.assist.setEffort(value);
-          if(["low","medium","high","max"].indexOf(value)>=0) saveMetaSel({effort:value});
-        }
+        if(S.effortChoices&&S.effortChoices.indexOf(value)>=0)chooseStandaloneEffort(value);
         setBoardEffortOpen(false,true); paintModel(); return; }
       var mo = e.target.closest("[data-bd-model]");
       if (mo) { if (window.SL && SL.assist && SL.assist.setModel) SL.assist.setModel(mo.getAttribute("data-bd-model")); S.modelpop = false; paintModel(); return; }
@@ -6124,7 +6294,7 @@
         else setStatus("This Check is no longer on the board. Ask to restore it before answering.");
         return;
       }
-      if (act === "panel") { if (Date.now() - (S._fabPointerAt || 0) > 700) setPanel(!S.panel); }
+      if (act === "panel") { setPanel(true); }
       else if (act === "chats") { if (!S.chatsOpen && innerWidth < 1200 && S.controls) { S.controls = false; paintPanel(); } setPane(!S.chatsOpen, S.chatsOpen ? "toggle" : "pane"); }
       else if (act === "opts-close") { S.controls = false; paintPanel(); var teach=elInner.querySelector(".bd-composer-mode"); if(teach)teach.focus(); }
       else if (act === "pane-close") setPane(false, "toggle");
@@ -6307,6 +6477,12 @@
     }
     if (S && !/^#\/board(\/|$)/.test(location.hash || "")) teardown();
   });
+  window.addEventListener("pointerup",finishCanvasGesture,true);
+  window.addEventListener("pointercancel",finishCanvasGesture,true);
+  window.addEventListener("blur",function(){
+    if(!S||!S._canvasPointerIds)return;
+    for(var id of Array.from(S._canvasPointerIds))finishCanvasGesture({pointerId:id});
+  });
   window.addEventListener("pagehide", function () {
     if (boardOwnerCurrent()) { holdComposerQueue(); saveNow(); }
   });
@@ -6339,7 +6515,7 @@
                             fitCamera: fitCamera, pulse: pulse,
                             appendSkeletons: appendSkeletons, clearBoard: clearBoard, showStep: showStep,
                             saveNow: saveNow, paintChats: paintChats, newBoardChat: newBoardChat,
-                            openBoardChat: openBoardChat, deleteBoardChat: deleteBoardChat,
+                            openBoardChat: openBoardChat, deleteBoardChat: deleteBoardChat, pureChatCommand: pureChatCommand, requestChatManagement: requestChatManagement, standaloneEffort: standaloneEffort, chooseStandaloneEffort: chooseStandaloneEffort, nativeGestureActive: nativeGestureActive, finishCanvasGesture: finishCanvasGesture,
                             commitRename: commitRename, cleanChat: cleanChat, chatTitleOf: chatTitleOf,
                             parseAddLibrary: parseAddLibrary,
                             canonicalScene: canonicalScene, cleanCamera: cleanCamera,

@@ -2181,3 +2181,112 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   display:table; margin-top:7px; padding:3px 7px; border:1px solid var(--accent-tint,#34314d);
   border-radius:6px; color:var(--muted,#9aa4bc); font-size:10px; line-height:14px;
 }
+
+/* Mobile chat drawer only. Keep a scrim strip to dismiss the drawer and
+   size to its parent, including the short/mini Assist sheet. One outer
+   scroller reaches storage, model settings and log at any screen height. */
+@media (max-width:899.98px) {
+  .bd-chat .bd-pane {
+    --pane-row:44px;
+    width:min(318px,calc(100% - 24px)); max-width:calc(100% - 24px);
+    min-width:0; min-height:0; inset:8px auto auto max(8px,env(safe-area-inset-left,0px));
+    max-height:min(calc(100% - 16px),75dvh); height:auto; overflow:hidden;
+    border:1px solid var(--border-soft); border-radius:13px;
+    box-shadow:6px 0 24px rgba(2,7,18,.32);
+  }
+  .bd-pane > nav {
+    min-width:0; padding:6px 9px max(8px,env(safe-area-inset-bottom,0px));
+    gap:5px; overflow-x:hidden; overflow-y:auto; scrollbar-gutter:auto;
+  }
+  .bd-pane__head {
+    position:sticky; top:-6px; z-index:1; align-items:center;
+    min-height:44px; padding:0 1px 0 4px; background:var(--surface);
+    border-bottom:1px solid var(--border-soft);
+  }
+  .bd-pane__head b { font-size:13px; line-height:18px; }
+  .bd-chat.is-pane .bd-pane-scrim { background:#030712; opacity:.30; }
+  .bd-pane .bd-pane__close { width:44px; height:44px; border-radius:7px; }
+  .bd-pane__new { width:auto; align-self:flex-start; min-width:104px; min-height:44px; margin:0; padding:5px 12px; font-size:12px; border-radius:8px; }
+  .bd-pane__sec,.bd-pane__g { margin:4px 2px 3px; line-height:13px; }
+  .bd-pane__list { gap:4px; min-width:0; }
+  .bd-pane__i { min-height:46px; gap:0; }
+  .bd-pane__b { padding:4px 2px 4px 8px; min-height:44px; }
+  .bd-pane__b b { font-size:12px; line-height:17px; }
+  .bd-pane__x { flex:0 0 44px; min-width:44px; height:44px; }
+  .bd-pane__storage { padding:7px; border-radius:9px; }
+  .bd-pane__storage > p { margin:0 0 5px; font-size:11px; line-height:1.4; }
+  .bd-pane__storage > p:last-child { margin-bottom:0; }
+  .bd-pane [data-bd-sync] { padding:4px 6px; }
+  /* Export and import no longer stretch across half of the full drawer.
+     Their visible text remains, plus a meaningful icon and 44px target. */
+  .bd-pane__list .bd-pane__storage-acts {
+    display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center;
+    gap:4px 6px; margin-top:3px;
+  }
+  .bd-pane__list .bd-pane__storage-acts .bd-chip,
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-enable"],
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-pause"] {
+    display:inline-flex; align-items:center; justify-content:center; width:auto; min-width:44px;
+    height:auto; min-height:44px; max-width:100%; gap:5px; margin:0;
+    padding:4px 9px; border:1px solid var(--pane-control-line); border-radius:7px;
+    background:var(--pane-control); color:var(--ink); font:600 11px/1.25 var(--font-sans,system-ui,sans-serif);
+    text-align:left; white-space:normal; overflow-wrap:anywhere;
+  }
+  .bd-pane__list .bd-pane__storage-acts .bd-chip:hover,
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-enable"]:hover,
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-pause"]:hover {
+    background:var(--accent-tint); color:var(--accent-text); border-color:var(--accent);
+  }
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-enable"],
+  .bd-pane__list .bd-pane__storage > [data-bd="cloud-pause"] {
+    /* Prominent but not a giant call-to-action: backup remains optional. */
+    color:var(--accent-text); border-color:color-mix(in srgb,var(--accent) 28%,var(--border-soft));
+    background:var(--accent-tint);
+  }
+  .bd-pane__list [data-bd="export-chats"]::before,.bd-pane__list [data-bd="import-chats"]::before,
+  .bd-pane__list [data-bd="cloud-enable"]::before,.bd-pane__list [data-bd="cloud-pause"]::before {
+    content:""; display:block; flex:none; width:14px; height:14px; background:currentColor;
+    mask:var(--mobile-store-icon) center/contain no-repeat; -webkit-mask:var(--mobile-store-icon) center/contain no-repeat;
+  }
+  .bd-pane__list [data-bd="export-chats"] { --mobile-store-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'/%3E%3C/svg%3E"); }
+  .bd-pane__list [data-bd="import-chats"] { --mobile-store-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3M7 8l5-5 5 5M4 16v4h16v-4'/%3E%3C/svg%3E"); }
+  .bd-pane__list [data-bd="cloud-enable"] { --mobile-store-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 18H6a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 1 1 0 7h-2M12 13v8m-3-3 3 3 3-3'/%3E%3C/svg%3E"); }
+  .bd-pane__list [data-bd="cloud-pause"] { --mobile-store-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 18H6a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 1 1 0 7h-2m-6-5v8m4-8v8'/%3E%3C/svg%3E"); }
+  .bd-pane .bd-meta-settings { gap:6px; min-width:0; }
+  .bd-pane .bd-meta-settings label { overflow-wrap:normal; }
+  .bd-pane .bd-meta-settings__row { min-height:44px; padding:4px; }
+  .bd-pane .bd-meta-settings__row input { width:16px; height:16px; }
+  .bd-pane .bd-meta-adv { max-width:100%; }
+  .bd-pane .bd-log__pre { margin:5px 0; max-height:clamp(96px,22dvh,170px); min-height:80px; padding:7px; overscroll-behavior-y:auto; }
+  .bd-pane .bd-log .bd-pane__storage-acts { gap:5px; }
+  .bd-pane .bd-log .bd-pane__storage-acts .bd-chip { min-width:44px; min-height:44px; padding:4px; }
+  .bd-pane__foot { padding-top:2px; }
+  .bd-pane__nav { min-height:44px; }
+}
+@media (max-width:340px) {
+  .bd-chat .bd-pane { width:calc(100% - 20px - env(safe-area-inset-left,0px)); max-width:calc(100% - 20px - env(safe-area-inset-left,0px)); }
+  .bd-pane > nav { padding-inline:7px; }
+  .bd-pane .bd-meta-settings__row { grid-column:1/-1; }
+}
+
+/* Host-owned, mobile-first deletion approval. Never obscures the scope. */
+.bd-chat-delete-dialog {
+  width:min(360px,calc(100vw - 32px)); max-width:calc(100vw - 24px);
+  padding:0; border:1px solid var(--border,#d8dae2); border-radius:18px;
+  background:var(--surface,#fff); color:var(--ink,#1f2638);
+  box-shadow:0 24px 80px #06091760; max-height:calc(100dvh - 32px);
+}
+.bd-chat-delete-dialog::backdrop { background:#03071188; backdrop-filter:blur(3px); }
+.bd-delete-card { box-sizing:border-box; padding:16px; display:flex; flex-direction:column; gap:9px; min-width:0; }
+.bd-delete-mark { display:grid; place-items:center; width:32px;height:32px;border-radius:50%;font:800 17px/1 system-ui; background:#ee687125;color:#cf414b; }
+.bd-delete-card h2 { font:700 17px/1.3 system-ui;margin:0; }
+.bd-delete-card p { margin:0;font:400 13px/1.45 system-ui;color:var(--muted,#596479); }
+.bd-delete-list { padding:5px 6px 5px 22px; margin:0; border:1px solid var(--border-soft,#d9dce4); border-radius:9px; font:500 12px/1.4 system-ui; max-height:min(160px,26dvh);overflow:auto;overflow-wrap:anywhere; }
+.bd-delete-list li { padding:3px 1px; }
+.bd-delete-actions { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:2px; }
+.bd-delete-actions button { min-height:44px;padding:8px;border-radius:10px;border:1px solid var(--border,#d9dce4);font:650 13px/1.2 system-ui;cursor:pointer;color:var(--ink,#1f2638);background:var(--surface,#fff); }
+.bd-delete-actions button:focus-visible {outline:2px solid var(--accent,#9274ed);outline-offset:2px;}
+.bd-delete-actions [data-chat-delete-confirm] { background:#b82f42;border-color:#b82f42;color:white; }
+@media(max-width:380px) { .bd-delete-card{padding:13px;gap:7px;} .bd-delete-actions button{font-size:12px;} }
+/* A tap activates the stable button on click, not on touch-down. */
+.bd-fab,.bd-form .kc-effort-trigger,.bd-form .kc-effort-option {touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
