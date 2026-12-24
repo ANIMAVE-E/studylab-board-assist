@@ -4443,12 +4443,18 @@
   // is entered or stored in this browser. Only the chosen model, effort
   // and model settings persist locally (studylab:meta-server-v1).
   var META_MODELS = ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"];
+  // Qwen runs on a Kaggle session behind a tunnel, reached only via the
+  // Worker route /api/qwen (QWEN_API_KEY secret + QWEN_BASE_URL runtime
+  // variable in Cloudflare). Same chat/board/tool flow as Meta models.
+  var QWEN_MODEL = (window.SLQwen && SLQwen.MODEL) || "qwen3.8-27b";
+  var ALL_MODELS = META_MODELS.concat([QWEN_MODEL]);
+  function isQwenModel(m) { return (m || metaSel().model) === QWEN_MODEL; }
   var META_SEL_KEY = "studylab:meta-server-v1";
   var META_OLD_KEY = "studylab:meta-local-v1"; // pre-Cloudflare local-key record
   function metaSel() {
     try {
       var v = JSON.parse(localStorage.getItem(META_SEL_KEY) || "null");
-      if (!v || META_MODELS.indexOf(v.model) < 0) {
+      if (!v || ALL_MODELS.indexOf(v.model) < 0) {
         // Migrate the old local-key record: keep model/effort/settings,
         // drop the key itself, then delete the old record below.
         var old = JSON.parse(localStorage.getItem(META_OLD_KEY) || "null");
@@ -4493,6 +4499,20 @@
     if (!force && box.contains(document.activeElement)) return; // keep typing
     var lm = metaSel();
     var set = metaSettings(lm);
+    if (isQwenModel(lm.model)) {
+      box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
+        '<div class="bd-pane__storage bd-meta-settings">' +
+        '<p><b>Qwen3.8-27B</b></p>' +
+        '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
+        '<label>Max tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="8000" step="1" value="' + Math.min(set.max_output_tokens, 8000) + '"></label>' +
+        '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
+        '<label class="bd-meta-settings__row"><input data-meta-set="stream" type="checkbox"' +
+          (set.stream ? " checked" : "") + '>Streaming</label>' +
+        '<p>Qwen via Cloudflare /api/qwen. It runs on a Kaggle session (about 12 tokens/sec, one request at a time), so replies are slow and it is offline when that session stops. Its &lt;think&gt; reasoning goes to the Live log, not the answer. Reasoning effort (composer picker) maps to reasoning_effort + thinking on/off + token budget: low 1200 (thinking off) / medium 2500 / high 5000 / max 8000. No web search for this model.</p>' +
+        "</div>";
+      if(mobileComposer()&&box.querySelectorAll)box.querySelectorAll("input,select,textarea,button").forEach(function(field){field.setAttribute("form","bdDetachedSettings");});
+      return;
+    }
     var effort = ["low", "medium", "high", "max"].indexOf(lm.effort) >= 0 ? lm.effort : "low";
     var adv=!!(S&&S.metaAdvanced), boardOn=S&&S.boardAI!==false;
     var exHtml = set.examples.map(function (e, i) {
@@ -4841,8 +4861,9 @@
     btn.classList.toggle("is-meta-model", meta); if(brand)brand.hidden=!meta;
     // The standalone provider request always uses the Meta selection.
     // Never let a stale shared site preference mask the selected value.
+    var qwenSel = isQwenModel();
     var choice = {values:["low","medium","high","max"],value:standaloneEffort()};
-    meta=true;btn.classList.add("is-meta-model");if(brand)brand.hidden=false;
+    meta=!qwenSel;btn.classList.toggle("is-meta-model",meta);if(brand)brand.hidden=!meta;
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
     if (effortChip && effortBtn && effortMenu) {
       effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy;
@@ -4865,7 +4886,11 @@
         return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
           ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-meta-model="' + E(m) + '"><b>' + E(m) +
           '</b><small>Meta via Cloudflare /api/meta</small></button>'; }).join("") +
-      '<div class="bd-mobile-only bd-mobile-effort"><b>Reasoning effort</b><div role="group" aria-label="Reasoning effort">'+["low","medium","high","max"].map(function(v){return '<button type="button" data-bd-effort-value="'+v+'" aria-pressed="'+(standaloneEffort()===v)+'"'+(S.busy?' disabled':'')+'>'+effortName(v)+'</button>';}).join("")+'</div></div>';
+      (function () { var on = isQwenModel();
+        return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
+          ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-meta-model="' + E(QWEN_MODEL) + '"><b>Qwen3.8-27B</b>' +
+          '<small>Qwen via Cloudflare /api/qwen (Kaggle session)</small></button>'; })() +
+      '<div class="bd-mobile-only bd-mobile-effort"><b>Reasoning effort</b><div role="group" aria-label="Reasoning effort">' + ["low","medium","high","max"].map(function(v){return '<button type="button" data-bd-effort-value="'+v+'" aria-pressed="'+(standaloneEffort()===v)+'"'+(S.busy?' disabled':'')+'>'+effortName(v)+'</button>';}).join("") + '</div></div>';
   }
   function errorText(j) { // plain words for every failure shape; never a raw code
     if (!j) return "AI Assist could not answer just now. Check your connection, then Retry.";
@@ -5388,6 +5413,92 @@
   }
   // One POST (entry or repair). Resolves to the agentcore result shape in all
   // cases; partial text rides along on error/timeout/abort for salvage.
+
+  // Qwen via Worker /api/qwen (OpenAI-compatible). Same msgs/board-tool
+  // context as Meta; <think> reasoning is stripped from the visible
+  // answer and kept in the Live log. Streaming shows text as it arrives
+  // after the think block closes; before that it shows "thinking".
+  function qwenAsk(msgs, set, body, ctrl, onText, onProgress, started, effort) {
+    var eff = SLQwen.effort(effort);
+    var payload = { model: QWEN_MODEL, messages: msgs, effort: effort || "low",
+      temperature: set.temperature, top_p: set.top_p,
+      // Model-settings Max tokens is the ceiling; the Worker applies the
+      // effort budget (low 1200 / medium 2500 / high 5000 / max 8000).
+      max_tokens: Math.max(Math.min(set.max_output_tokens, 8000), eff.maxTokens),
+      stream: !!set.stream };
+    return fetch("/api/qwen", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload), signal: ctrl ? ctrl.signal : undefined })
+      .then(async function (r) {
+        var contentType = r.headers && r.headers.get ? r.headers.get("content-type") || "" : "";
+        var streamed = set.stream && r.ok && r.body && r.body.getReader &&
+          !/\bapplication\/(?:[\w.+-]*\+)?json\b/i.test(contentType);
+        var raw = "", finish = "";
+        if (streamed) {
+          var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", dataLines = [];
+          var dispatch = function () {
+            var dat = dataLines.join("\n").trim(); dataLines = [];
+            if (!dat || dat === "[DONE]") return;
+            try {
+              var ev = JSON.parse(dat);
+              raw += SLQwen.deltaText(ev);
+              finish = SLQwen.finishReason(ev) || finish;
+              var parts = SLQwen.splitThink(raw);
+              if (parts.pending && !parts.text) onProgress({ stage: "thinking" });
+              else if (parts.text) onText(parts.text);
+            } catch (e) { /* malformed SSE event: keep what we have */ }
+          };
+          var lineIn = function (line) {
+            line = line.replace(/\r$/, "");
+            if (!line) { dispatch(); return; }
+            if (line.indexOf("data:") === 0) dataLines.push(line.slice(5).replace(/^ /, ""));
+          };
+          for (;;) {
+            var chunk = await reader.read(); if (chunk.done) break;
+            buf += dec.decode(chunk.value, { stream: true });
+            var lines = buf.split("\n"); buf = lines.pop(); lines.forEach(lineIn);
+          }
+          buf += dec.decode(); if (buf) buf.split("\n").forEach(lineIn); dispatch();
+        } else {
+          var j = await r.json().catch(function () { return {}; });
+          if (!r.ok) {
+            var reason = SLQwen.errorReason(r.status, j);
+            diag("model call failed", reason);
+            return { _status: r.status || 502, error: "model_failed", reason: reason };
+          }
+          raw = String(j.text || "");
+          finish = j.finish_reason || "";
+          if (j.thinking) blogDetail("thinking", { surface: "qwen", chars: String(j.thinking).length,
+            text: String(j.thinking).slice(0, 3000), elapsedMs: Date.now() - started });
+          // Worker already stripped <think> for non-streaming replies.
+          if (raw && !/<think>/.test(raw)) {
+            var t0 = raw;
+            if (body.textOnly && !body.boardMode) t0 = t0.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
+            if (body.smallChat) t0 = t0.replace(/^\s*Check:.*$/gim, "").trim() || "Hi! What would you like to learn today?";
+            diag("reply received", ""); onText(t0);
+            return { _status: 200, text: t0 };
+          }
+        }
+        var parts = SLQwen.splitThink(raw);
+        if (parts.thinking) blogDetail("thinking", { surface: "qwen", chars: parts.thinking.length,
+          text: parts.thinking.slice(0, 3000), elapsedMs: Date.now() - started });
+        var t = parts.text;
+        if (body.boardMode && window.SLBoardDSL.extract(t).pending)
+          return { _status: 502, error: "incomplete-provider-response",
+            reason: "Qwen response did not finish; no board action executed. Tap Retry." };
+        if (t) {
+          if (body.textOnly && !body.boardMode) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
+          if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() || "Hi! What would you like to learn today?";
+          diag("reply received", ""); onText(t);
+          return { _status: 200, text: t };
+        }
+        var emptyReason = finish === "length"
+          ? "Qwen used its output limit while thinking and returned no answer. Raise Max tokens in Model settings or tap Retry."
+          : "Qwen returned no answer text. Tap Retry.";
+        diag("empty reply", emptyReason);
+        return { _status: 502, error: "model_failed", reason: emptyReason };
+      });
+  }
   function sendAsk(body, live, seq, mine) {
     if(body.boardMode){
       body=Object.assign({},body,{boardTools:BOARD_TOOL_KNOWLEDGE,
@@ -5470,6 +5581,9 @@
           (body.data&&body.data.text?"\n"+String(body.data.text).slice(0,1400):"")}]);
       diag("calling " + lm.model, "");
       blogDetail("model-request",{surface:"provider",turn:body.qid,model:lm.model,effort:effort,purpose:body.question,boardMode:!!body.boardMode,sceneChars:boardState.length,historyMessages:(body.history||[]).length,previousHostResult:body.history?.[body.history.length-1]?.boardFeedback||null,maxOutputTokens:set.max_output_tokens,stream:set.stream});
+      if (isQwenModel(lm.model)) {
+        req = qwenAsk(msgs, set, body, ctrl, onText, onProgress, started, effort);
+      } else {
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
         temperature: set.temperature, top_p: set.top_p,
         max_output_tokens: set.max_output_tokens,
@@ -5533,6 +5647,7 @@
           diag("empty reply", emptyReason);
           return { _status: r.status || 502, error: "model_failed", reason: emptyReason };
         });
+      }
     } else if (window.SL && SL.agent && SL.agent.json) {
       req = SL.agent.json(body, ctrl ? ctrl.signal : undefined, onHeaders, onText, onProgress);
     } else {
@@ -6441,7 +6556,7 @@
       if (metaModel && !metaModel.disabled) {
         saveMetaSel({ model: metaModel.getAttribute("data-bd-meta-model") });
         S.modelpop = false; paintModel(); paintMetaSettings(); paintMobileComposer();
-        setStatus("Assist will use " + metaSel().model + " via Cloudflare /api/meta.");
+        setStatus(isQwenModel() ? "Assist will use Qwen3.8-27B via Cloudflare /api/qwen." : "Assist will use " + metaSel().model + " via Cloudflare /api/meta.");
         return;
       }
       var eo = e.target.closest("[data-bd-effort-value]");
