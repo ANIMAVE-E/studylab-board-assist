@@ -2465,6 +2465,188 @@
     }
     try { api.updateScene({ appState: { selectedElementIds: sel } }); } catch (err) {}
   }
+  // ---- AI tool/toggle activation (owner fix 2026-12-24) -----------------
+  // Selecting a tool must REALLY activate it in Excalidraw and verify
+  // appState.activeTool -- never prose-only "selected". Model directive:
+  //   tool: sticky            (inside or outside [[draw]])
+  //   toggle: grid on | theme dark | box-selection overlap | input mouse
+  // User intent ("select sticky note") is also executed deterministically
+  // by the client when the model only claims it in prose.
+  // __BOARD_TOOL_BLOCK_START__
+  var BOARD_TOOL_TYPES = {
+    "hand": "hand", "pan": "hand",
+    "selection": "selection", "select": "selection", "lasso": "lasso",
+    "freedraw": "freedraw", "pencil": "freedraw", "pen": "freedraw",
+    "autoshape": "autoshape", "draw to shape": "autoshape",
+    "eraser": "eraser",
+    "rectangle": "rectangle", "box": "rectangle",
+    "diamond": "diamond", "ellipse": "ellipse", "circle": "ellipse",
+    "arrow": "arrow", "line": "line", "text": "text",
+    "image": "image", "insert image": "image",
+    "sticky": "stickynote", "sticky note": "stickynote",
+    "stickynote": "stickynote", "note": "stickynote",
+    "frame": "frame", "embeddable": "embeddable", "web embed": "embeddable",
+    "laser": "laser", "laser pointer": "laser",
+    "bucketfill": "bucketfill", "bucket fill": "bucketfill",
+    "magicframe": "magicframe", "text to diagram": "magicframe"
+  };
+  var BOARD_TOOL_LABELS = {
+    hand: "Hand", selection: "Selection", lasso: "Lasso",
+    freedraw: "Pencil (freedraw)", autoshape: "Draw to shape",
+    eraser: "Eraser", rectangle: "Rectangle", diamond: "Diamond",
+    ellipse: "Ellipse", arrow: "Arrow", line: "Line", text: "Text",
+    image: "Insert image", stickynote: "Sticky note", frame: "Frame",
+    embeddable: "Web Embed", laser: "Laser pointer",
+    bucketfill: "Bucket fill", magicframe: "Text to diagram (AI frame)"
+  };
+  function boardAppState() {
+    try { return S.api && S.api.getAppState ? S.api.getAppState() : null; }
+    catch (e) { return null; }
+  }
+  function activateBoardTool(name) {
+    var key = String(name || "").toLowerCase().trim().replace(/\s+tool$/, "");
+    var type = BOARD_TOOL_TYPES[key];
+    if (!type) { blog("error", "board-tool unknown: " + key);
+      return { ok: false, name: key, error: "unknown tool \"" + key + "\"" }; }
+    var api = rawApi();
+    if (!api) { blog("error", "board-tool " + type + " failed: board not mounted");
+      return { ok: false, type: type, error: "board not mounted" }; }
+    try {
+      if (typeof api.setActiveTool === "function") api.setActiveTool({ type: type });
+      else api.updateScene({ appState: { activeTool: { type: type } } });
+    } catch (e) {
+      blog("error", "board-tool " + type + " failed: " + (e && e.message || e));
+      return { ok: false, type: type, error: String(e && e.message || e) };
+    }
+    var st = boardAppState();
+    var active = st && st.activeTool && st.activeTool.type;
+    var ok = active === type;
+    blog(ok ? "board-tool" : "error",
+      "tool " + (ok ? "selected" : "NOT selected") + ": " + type +
+      " (activeTool=" + (active || "unknown") + ")");
+    return { ok: ok, type: type, label: BOARD_TOOL_LABELS[type] || type,
+      active: active || null,
+      error: ok ? "" : "activeTool is " + (active || "unknown") + ", not " + type };
+  }
+  var BOARD_TOGGLES = {
+    "grid": ["gridModeEnabled", "bool"], "zen": ["zenModeEnabled", "bool"],
+    "zen mode": ["zenModeEnabled", "bool"],
+    "view": ["viewModeEnabled", "bool"], "view mode": ["viewModeEnabled", "bool"],
+    "snap to objects": ["objectsSnapModeEnabled", "bool"],
+    "snap objects": ["objectsSnapModeEnabled", "bool"],
+    "arrow binding": ["isBindingEnabled", "bool"],
+    "snap to midpoints": ["isMidpointSnappingEnabled", "bool"],
+    "snap midpoints": ["isMidpointSnappingEnabled", "bool"],
+    "toolbar hints": ["showHints", "bool"], "hints": ["showHints", "bool"],
+    "box-selection": ["boxSelectionMode", ["contain", "overlap"]],
+    "box selection": ["boxSelectionMode", ["contain", "overlap"]],
+    "select on": ["boxSelectionMode", ["contain", "overlap"]],
+    "input": ["inputDevice", ["trackpad", "mouse"]],
+    "theme": ["theme", ["light", "dark"]],
+    "canvas background": ["viewBackgroundColor", "color"],
+    "background": ["viewBackgroundColor", "color"]
+  };
+  function setBoardToggle(name, value) {
+    var key = String(name || "").toLowerCase().trim();
+    var raw = String(value == null ? "" : value).toLowerCase().trim();
+    var api = rawApi();
+    if (!api) return { ok: false, name: key, error: "board not mounted" };
+    if (key === "tool lock" || key === "lock tool") {
+      var on = !/^(off|false|no|unlock)$/.test(raw);
+      var cur = boardAppState();
+      var curType = cur && cur.activeTool && cur.activeTool.type || "selection";
+      try { api.updateScene({ appState: { activeTool:
+        Object.assign({}, cur && cur.activeTool, { type: curType, locked: on }) } }); }
+      catch (e) { return { ok: false, name: key, error: String(e && e.message || e) }; }
+      var st1 = boardAppState();
+      var ok1 = !!(st1 && st1.activeTool && !!st1.activeTool.locked === on);
+      blog(ok1 ? "board-tool" : "error", "toggle tool-lock=" + on +
+        " verified=" + ok1);
+      return { ok: ok1, name: key, value: on ? "on" : "off",
+        error: ok1 ? "" : "tool lock did not change" };
+    }
+    var spec = BOARD_TOGGLES[key];
+    if (!spec) { blog("error", "board-toggle unknown: " + key);
+      return { ok: false, name: key, error: "unknown toggle \"" + key + "\"" }; }
+    var val;
+    if (spec[1] === "bool") {
+      if (/^(on|true|yes|show|enable|enabled)$/.test(raw)) val = true;
+      else if (/^(off|false|no|hide|disable|disabled)$/.test(raw)) val = false;
+      else return { ok: false, name: key, error: "toggle needs on/off" };
+    } else if (spec[1] === "color") {
+      val = raw; if (!/^(#[0-9a-f]{3,8}|[a-z]+)$/.test(val))
+        return { ok: false, name: key, error: "bad colour \"" + raw + "\"" };
+    } else {
+      val = raw === "wrap" ? "contain" : raw;
+      if (spec[1].indexOf(val) < 0)
+        return { ok: false, name: key, error: "value must be " + spec[1].join("/") };
+    }
+    var patch = {}; patch[spec[0]] = val;
+    try { api.updateScene({ appState: patch }); }
+    catch (e) { blog("error", "board-toggle " + key + " failed: " + (e && e.message || e));
+      return { ok: false, name: key, error: String(e && e.message || e) }; }
+    var st = boardAppState();
+    var ok = !!st && st[spec[0]] === val;
+    blog(ok ? "board-tool" : "error", "toggle " + key + "=" + val +
+      " (" + spec[0] + "=" + (st ? st[spec[0]] : "unknown") + ") verified=" + ok);
+    return { ok: ok, name: key, value: String(val),
+      error: ok ? "" : spec[0] + " is " + (st ? st[spec[0]] : "unknown") };
+  }
+  function parseToolDirectives(text) {
+    var tools = [], toggles = [];
+    var clean = String(text || "").split("\n").filter(function (line) {
+      var m = line.match(/^\s*(tool|toggle)\s*:\s*(.+?)\s*$/i);
+      if (!m) return true;
+      if (/^tool$/i.test(m[1])) tools.push(m[2]);
+      else {
+        var parts = m[2].match(/^(.+?)\s+(\S+)$/);
+        if (parts) toggles.push({ name: parts[1], value: parts[2] });
+        else toggles.push({ name: m[2], value: "on" });
+      }
+      return false;
+    }).join("\n");
+    return { text: clean, tools: tools, toggles: toggles };
+  }
+  function toolIntentFromQuestion(q) {
+    var s = " " + String(q || "").toLowerCase().replace(/[^a-z ]+/g, " ") + " ";
+    if (!/\b(select|choose|activate|switch|pick|use|open|turn on|enable)\b/.test(s))
+      return null;
+    var names = Object.keys(BOARD_TOOL_TYPES).sort(function (a, b) {
+      return b.length - a.length; });
+    for (var i = 0; i < names.length; i++)
+      if (s.indexOf(" " + names[i] + " ") >= 0) return names[i];
+    return null;
+  }
+  function toggleIntentFromQuestion(q) {
+    var s = String(q || "").toLowerCase();
+    var m = s.match(/\b(turn|switch|set)\s+(on|off)\s+(?:the\s+)?(grid|zen mode|view mode|snap to objects|arrow binding|snap to midpoints|toolbar hints|tool lock)\b/) ||
+      s.match(/\b(grid|zen mode|view mode|snap to objects|arrow binding|snap to midpoints|toolbar hints|tool lock)\s+(on|off)\b/);
+    if (m) return m[3] ? { name: m[3], value: m[2] }
+      : { name: m[1], value: m[2] };
+    var t = s.match(/\b(light|dark)\s+mode\b/);
+    if (t && /\b(switch|turn|set|use|select|change)\b/.test(s))
+      return { name: "theme", value: t[1] };
+    return null;
+  }
+  function executeToolDirectives(dirs) {
+    var lines = [], failures = [];
+    (dirs.tools || []).forEach(function (t) {
+      var r = activateBoardTool(t);
+      if (r.ok) lines.push(r.label + " tool selected on the board" +
+        (r.type === "stickynote" ? " — tap the board to place the sticky note." :
+         r.type === "text" ? " — tap the board to add text." :
+         " — it is the active tool now."));
+      else failures.push("Could not select " + t + " tool: " + r.error);
+    });
+    (dirs.toggles || []).forEach(function (t) {
+      var r = setBoardToggle(t.name, t.value);
+      if (r.ok) lines.push("Toggle set: " + r.name + " = " + r.value + " (verified).");
+      else failures.push("Could not set " + t.name + ": " + r.error);
+    });
+    return { ok: !failures.length && lines.length > 0, lines: lines,
+      failures: failures };
+  }
+  // __BOARD_TOOL_BLOCK_END__
   function runActions(step) {
     var laserIds = {};
     (step.actions || []).forEach(function (a) {
@@ -5965,6 +6147,7 @@
         "note: text sticky | sticky id[Text] | text id[Caption] | sketch id[Curve] freedraw | image id[Label] | frame id[Name] {a, b} | " +
         "a -> b arrow | a ->|label| b | a ~> b curved | a -.-> b dashed | a ==> b thick | a <-> b | a -- b line | group: a, b | front: a | back: a | " +
         "highlight: a | laser: a | zoom: a|all | erase: a | lasso: a, b | clear: . Kinds: client service server db cache queue note. " +
+        "To SELECT/ACTIVATE a board tool (sticky note, rectangle, eraser, laser, any tool) you MUST emit a line \"tool: sticky\" (tool name) -- prose alone does not select anything, never claim a tool is selected without that line. To flip a toggle emit \"toggle: grid on\" / \"toggle: theme dark\" / \"toggle: box-selection overlap\" / \"toggle: input mouse\". The client executes and verifies these and reports the real result. " +
         "Reuse existing element ids from the board state to edit/connect/erase them; new ids are short words. No coordinates, no raw JSON. " +
         BOARD_TOOL_KNOWLEDGE + " " +
         "Plain questions can be answered in prose only, no draw block needed.";
@@ -6547,6 +6730,9 @@
       });
       return;
     }
+    var toolDirs = ctx.boardMode ? parseToolDirectives(text)
+      : { tools: [], toggles: [] };
+    if (ctx.boardMode) text = toolDirs.text;
     var got = compileBlocks(text, ctx);
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
     if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
@@ -6571,14 +6757,40 @@
         } catch (e) { drawErr = String(e && e.message || e); }
       });
       blog(drawn ? "board-draw" : "error", drawn ? "applied " + drawn + " block(s), elements: " + appliedIds.slice(0, 30).join(",") + ((got.errors || []).length ? " | compile warnings: " + got.errors.map(function (e) { return (e && (e.message || e.code)) || String(e); }).join("; ").slice(0, 300) : "") : "board-draw failed: " + drawErr);
+      var toolRes = executeToolDirectives(toolDirs);
       S.busy = false; stepEnd(!drawn);
       ctx.live.busy = false; ctx.live.quizPending = false;
-      ctx.live.t = prose || (drawn ? "Drawn on the board." : "I could not draw that: " + drawErr);
+      ctx.live.t = (prose || (drawn ? "Drawn on the board." : "I could not draw that: " + drawErr)) +
+        (toolRes.lines.length ? "\n" + toolRes.lines.join("\n") : "") +
+        (toolRes.failures.length ? "\n" + toolRes.failures.join("\n") : "");
       if (!drawn) ctx.live.retry = true;
       setStatus(drawn ? "Drawn on the board." : "Drawing failed — tap Retry.");
       if (drawn && innerWidth < 900) setPanel(false); // show the board
       paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
       return;
+    }
+    if (ctx.boardMode && !got.lessons.length) {
+      // Tool/toggle request: execute for real (model directive, or the
+      // user's own words when the model only claimed it in prose).
+      var dirs = toolDirs;
+      if (!dirs.tools.length && !dirs.toggles.length) {
+        var ti = toolIntentFromQuestion(ctx.q || ctx.displayQ);
+        var gi = ti ? null : toggleIntentFromQuestion(ctx.q || ctx.displayQ);
+        if (ti) dirs = { tools: [ti], toggles: [] };
+        else if (gi) dirs = { tools: [], toggles: [gi] };
+      }
+      if (dirs.tools.length || dirs.toggles.length) {
+        var res = executeToolDirectives(dirs);
+        S.busy = false; stepEnd(!res.ok);
+        ctx.live.busy = false; ctx.live.quizPending = false;
+        ctx.live.t = res.lines.concat(res.failures).join("\n") ||
+          "I could not do that on the board.";
+        if (!res.ok) ctx.live.retry = true;
+        setStatus(res.ok ? res.lines[0] : "Tool selection failed — tap Retry.");
+        if (res.ok && innerWidth < 900) setPanel(false); // show the board/tool
+        paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+        return;
+      }
     }
     if (ctx.textOnly || ctx.smallChat) { // greeting/critique/quiz: words only, board untouched, no verifier
       if (ctx.checkGrade) { finishCheckGrade(ctx, prose || stripMarkers(text), false); return; }

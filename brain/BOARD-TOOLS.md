@@ -125,3 +125,28 @@ Element kinds: `client service server db cache queue note`.
 - AI `erase:`/`clear:` only changes elements; it never deletes a chat.
 - Element ids in `[Current board]` belong to the current chat only:
   reuse an id to edit/connect/erase it, new short id = new element.
+
+## Tool selection + toggles (2026-12-24 fix)
+Selecting a tool must really activate it: model emits `tool: sticky`
+(any tool name) or the client executes the user's own "select X"
+intent deterministically. Client calls Excalidraw `setActiveTool`,
+verifies `appState.activeTool.type`, logs `board-tool: tool selected: …`,
+closes the chat sheet on phone and shows a status pill. If verification
+fails it says so + Retry — never claims selected in prose only.
+Toggles: `toggle: grid on`, `theme dark`, `box-selection overlap`,
+`input mouse`, `snap to objects on`, `arrow binding off`,
+`snap to midpoints off`, `toolbar hints off`, `zen mode on`,
+`view mode on`, `tool lock on`, `canvas background #112233` — each
+verified against appState after updateScene.
+
+## AI access audit (mocked, scripts/test/board-tools.mjs, 53 pass)
+| Feature | AI access | Result |
+|---|---|---|
+| Tools: hand/selection/lasso/pencil/draw-to-shape/eraser/rectangle/diamond/ellipse/arrow/line/text/image/sticky/frame/web-embed/laser/bucket-fill/text-to-diagram | `tool: X` activate+verify | PASS (19/19 types) |
+| Draw: rectangle/rounded/ellipse/diamond/sticky/text/sketch/image/frame, arrows (label/curved/dashed/thick/two-way), line, group, front/back | `[[draw]]` DSL compile | PASS (19 elements, 0 errors) |
+| Actions: highlight/laser/zoom/lasso/erase/clear | DSL actions | PASS |
+| Toggles: grid/zen/view/snap-objects/arrow-binding/snap-midpoints/hints/box-selection/input/theme/canvas-bg/tool-lock | `toggle: …` + verify | PASS |
+| Sidebar Find/Library, Browse libraries | knows location/use; cannot open panel or insert library items | USER-ONLY |
+| Hamburger Open/Save/Export/Command palette/Help | knows location/use; file dialogs are user actions | USER-ONLY |
+| Insert image file, Web Embed URL entry | tool activates; picker/URL entry is user's | PARTIAL |
+| Reset canvas | user-only by design (deletes chat+drawing); AI `clear:` only removes elements | USER-ONLY |
