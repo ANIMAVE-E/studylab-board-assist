@@ -6,7 +6,7 @@
 # and passes everything else to the assets. .assetsignore keeps
 # server/docs code out of the public asset upload.
 # GitHub Pages is unaffected: it serves index.html directly.
-name = "studylab-board-assist"
+name = "studylab-board-assist1"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
