@@ -3807,6 +3807,10 @@
       held.hidden = !S.composerQueued;
       if (S.composerQueued) { held.querySelector("span").textContent = (S.composerQueued.auto ? "Queued: " : "Held: ") + S.composerQueued.text; }
     }
+    var bai = S.el.querySelector('[data-bd="board-ai"]');
+    if (bai) { var on = S.boardAI !== false; bai.setAttribute("aria-pressed", String(on));
+      bai.classList.toggle("is-on", on);
+      var bs = bai.querySelector("span"); if (bs) bs.textContent = on ? "Board On" : "Board Off"; }
     var mode = card.querySelector(".bd-composer-mode span");
     if(mode)mode.innerHTML=compactIcon(S.mode||"teach"); var mb=card.querySelector(".bd-composer-mode");if(mb){mb.title="Mode: "+(MODES.find(function(m){return m.id===S.mode;})||MODES[0]).label;mb.setAttribute("aria-label",mb.title);}
   }
@@ -5955,6 +5959,15 @@
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
       var set = metaSettings(lm);
       var sys = "You are a helpful AI assistant.";
+      if (body.boardMode) sys += " You are connected to the user's Excalidraw board with all its tools. " +
+        "When drawing helps or the user asks to draw/show/diagram, reply with short prose plus ONE [[draw]]...[[/draw]] block using this DSL (one statement per line): " +
+        "title: X | layout: lr|tb|array|list|tree | id[Label|service] rectangle | id(Label) rounded | id((Label)) ellipse | id{Label?} diamond | " +
+        "note: text sticky | sticky id[Text] | text id[Caption] | sketch id[Curve] freedraw | image id[Label] | frame id[Name] {a, b} | " +
+        "a -> b arrow | a ->|label| b | a ~> b curved | a -.-> b dashed | a ==> b thick | a <-> b | a -- b line | group: a, b | front: a | back: a | " +
+        "highlight: a | laser: a | zoom: a|all | erase: a | lasso: a, b | clear: . Kinds: client service server db cache queue note. " +
+        "Reuse existing element ids from the board state to edit/connect/erase them; new ids are short words. No coordinates, no raw JSON. " +
+        "Plain questions can be answered in prose only, no draw block needed.";
+      var boardState = body.boardMode ? boardStateText() : "";
       // Super-fast board index: id->label/type/bounds/connections,
       // spatial grid (256px cells), diff only since last turn sent.
       var boardCtx = "";
@@ -5989,7 +6002,7 @@
       }
       var msgs = [{ role: "system", content: sys }]
         .concat((body.history || []).slice(-12).map(function (h) { return { role: h.role === "assistant" ? "assistant" : "user", content: String(h.text || "").slice(0, 1500) }; }))
-        .concat([{ role: "user", content: (String(body.question || "") + boardCtx +
+        .concat([{ role: "user", content: (String(body.question || "") + (boardState ? "\n[Current board: " + boardState + "]" : "") + boardCtx +
           (body.data && body.data.text ? "\n" + String(body.data.text).slice(0, 1400) : "")).slice(0, 8000) }]);
       diag("calling " + lm.model, "");
       var payload = { model: lm.model, input: msgs, reasoning: { effort: effort },
@@ -6037,7 +6050,7 @@
           }
           if (r.ok && t) {
             t = String(t);
-            if (body.textOnly) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
+            if (body.textOnly && !body.boardMode) t = t.replace(/\[\[\s*draw\s*\]\][\s\S]*?(?:\[\[\s*\/draw\s*\]\]|$)/gi, "").trim();
             if (body.smallChat) t = t.replace(/^\s*Check:.*$/gim, "").trim() ||
               "Hi! What would you like to learn today?";
             diag("reply received", ""); onText(t);
@@ -6537,6 +6550,23 @@
     var prose = guardCitations(stripMarkers(got.ex.prose), ctx.citePs ? { passages: ctx.citePs } : j);
     if (ctx.smallChat) prose = prose.replace(/^\s*Check:.*$/gim, "").trim() ||
       "Hi! What would you like to learn today?";
+    if (ctx.boardMode && got.lessons.length) { // Board On: draw directly, no lesson/check/player
+      var nb = nativeBoard({ trustedSkeleton: true }), drawn = 0, drawErr = "", appliedIds = [];
+      got.lessons.forEach(function (l) {
+        try { var r = nb && nb.applyCompiled(l.compiled, { turnId: ctx.qid });
+          if (r && r.ok) { drawn++; appliedIds = appliedIds.concat(r.appliedIds || []); } else drawErr = (r && r.error && (r.error.message || r.error.code)) || "board apply failed";
+        } catch (e) { drawErr = String(e && e.message || e); }
+      });
+      blog("board-draw", drawn ? "applied " + drawn + " block(s)" : "failed: " + drawErr);
+      S.busy = false; stepEnd(!drawn);
+      ctx.live.busy = false; ctx.live.quizPending = false;
+      ctx.live.t = prose || (drawn ? "Drawn on the board." : "I could not draw that: " + drawErr);
+      if (!drawn) ctx.live.retry = true;
+      setStatus(drawn ? "Drawn on the board." : "Drawing failed — tap Retry.");
+      if (drawn && innerWidth < 900) setPanel(false); // show the board
+      paintMsgs(); save(); paintPack(); paintAgenda(); releaseComposerQueue();
+      return;
+    }
     if (ctx.textOnly || ctx.smallChat) { // greeting/critique/quiz: words only, board untouched, no verifier
       if (ctx.checkGrade) { finishCheckGrade(ctx, prose || stripMarkers(text), false); return; }
       /* memory archived */
@@ -6756,7 +6786,7 @@
       (typeof opts.chapter === "number" ? " [chapter " + (opts.chapter + 1) + "]" : ""));
     // SIMPLE CHAT (2026-12-24): no lesson/memory/mode/check/quiz/deep,
     // no backend guard purpose. Plain model chat only; log stays.
-    instruction = ""; opts = { noUser: !!opts.noUser, simpleChat: true, textOnly: true, notCheckAnswer: true };
+    instruction = ""; opts = { noUser: !!opts.noUser, simpleChat: true, textOnly: true, notCheckAnswer: true, boardMode: S.boardAI !== false };
     S.agenda = null; S.deep = false; S.mode = "chat"; S.slash = ""; S.app = null;
     if (S.teacherSession) S.teacherSession = Object.assign({}, S.teacherSession, { phase: "idle", pendingCheck: null });
     var entryKind = "message"; if (false) agentCore() && agentCore().classifyLearnerTurn ? agentCore().classifyLearnerTurn(q, S.teacherSession) : "message";
@@ -7062,7 +7092,7 @@
       while (history.length && history[history.length - 1].role !== "user") history.pop();
     }
     var body = { mode: "assist", surface: "board", route: "#/board", stream: true,
-      qid: qid, pick: pick, textOnly: true, simpleChat: true, smallChat: false, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
+      qid: qid, pick: pick, textOnly: true, simpleChat: true, boardMode: !!opts.boardMode, smallChat: false, modelChoice: (pick && (pick.provider || pick.model)) || "auto",
       question: q + (instruction ? "\n[" + instruction + "]" : "") +
         (false
           ? "\n[Short request: infer the goal from the board state, pending question" +
@@ -7102,7 +7132,7 @@
       finishAsk(j, { seq: seq, mine: mine, chatGen: askChatGen, chatId: askChatId,
         qid: qid, q: q, displayQ: shownQ, live: live, entryBody: body,
         history: history, repaired: false, slash: slash, depth: depth,
-        textOnly: true, simpleChat: true, smallChat: false, annotate: !!opts.annotate, citePs: opts.citePs || null,
+        textOnly: true, simpleChat: true, boardMode: !!opts.boardMode, smallChat: false, annotate: !!opts.annotate, citePs: opts.citePs || null,
         chapter: typeof opts.chapter === "number" ? opts.chapter : undefined,
         retryAttempt: opts.retryAttempt || 0,
         quiz: !!opts.quiz, critique: !!opts.critique, agendaBody: sentAgenda,
@@ -7316,6 +7346,7 @@
               '<div class="bd-shelf">' +
                 '<span class="bd-shelf__separator" aria-hidden="true"></span><button type="button" class="bd-shelf__chip" data-bd="panel-close" title="Back to board">' + composerIcon("folder") + "<span>Board</span></button>" +
                 '<span class="bd-shelf__sp"></span>' +
+                '<button type="button" class="bd-shelf__chip bd-boardai" data-bd="board-ai" aria-pressed="true" title="Board: AI can draw on the Excalidraw board with all tools">' + composerIcon("folder") + '<span>Board On</span></button>' +
                 '<button type="button" class="bd-shelf__chip bd-modelbtn" data-bd="model" aria-haspopup="listbox" aria-expanded="false" aria-label="Model" title="Model"><span class="bd-model-name">Auto</span><span class="bd-model-brand" hidden>' + metaModelMark() + '</span>' + composerIcon("down") + "</button>" +
                 '<div class="bd-packbar" id="bdPackBar" hidden></div>' +
               "</div>" +
@@ -7366,6 +7397,7 @@
                                 u: typeof cm.u === "number" ? cm.u : (saved.at || Date.now()), rn: cm.rn ? 1 : undefined };
                  S.panePref = saved.pane !== false;
     } else { S.chatId = newChatId(); S.chatMeta = { t: "New chat", u: Date.now() }; }
+    try { S.boardAI = localStorage.getItem("studylab:board-ai-v1") !== "0"; } catch (e) { S.boardAI = true; }
     S.chatsOpen = innerWidth >= 1200 && S.panePref;
     paintMsgs(); paintPanel(); paintPack(); paintChats(); paintApp(); paintAgenda();
     setPanel(false); // exact Excalidraw first: Assist sheet closed by default, phone + desktop
@@ -7718,6 +7750,10 @@
         paintPlayer();
       }
       else if (act === "pack") {setPacePop(false,false);S.controls=false;S.modelpop=false;setBoardEffortOpen(false,false);closeComposerMenu();paintPanel();paintModel();S.packpop=!S.packpop;paintPack();if(S.packpop){var p=elInner.querySelector(".bd-packopt.is-on");if(p)p.focus();}}
+      else if (act === "board-ai") { S.boardAI = S.boardAI === false;
+        try { localStorage.setItem("studylab:board-ai-v1", S.boardAI ? "1" : "0"); } catch (e) {}
+        blog("board-ai", S.boardAI ? "on" : "off"); paintComposer();
+        setStatus(S.boardAI ? "Board On — AI can draw with all board tools." : "Board Off — plain chat only."); }
       else if (act === "panel-close") setPanel(false);
       else if (act === "controls") { S.packpop=false;paintPack();S.memoryOnly=false;setPacePop(false,false); S.controls = !S.controls; setBoardEffortOpen(false,false); S.modelpop=false; paintModel(); closeComposerMenu(); if (S.controls && innerWidth < 1200 && S.chatsOpen) setPane(false); paintPanel(); if(S.controls) { var first=elInner.querySelector("#bdOpts button:not([disabled])"); if(first)first.focus(); } }
       else if (act === "composer-queue") {

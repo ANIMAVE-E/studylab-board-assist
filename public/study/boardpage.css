@@ -2004,3 +2004,5 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   .bd-pane__new, .bd-pane .bd-apps__b, .bd-pane__i, .bd-pane__nav { transition: none; }
 }
 .bd-pane .bd-apps { flex-direction: row; }
+
+.bd-form .bd-boardai.is-on { color: var(--accent, #e8590c); font-weight: 600; }
