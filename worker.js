@@ -189,9 +189,12 @@ async function proxyQwen(request, env) {
       "Content-Type": "application/json",
       Accept: p.stream ? "text/event-stream" : "application/json" },
     body: JSON.stringify(p),
-    // One request at a time upstream and slow generation: allow a
-    // long reply, but do not hang the board forever on a dead tunnel.
-    signal: AbortSignal.timeout(240000),
+    // One request at a time upstream, ~12 tok/s: a full effort budget
+    // alone takes maxTokens/12 seconds (max 8000 -> ~667s), plus queue
+    // wait. Allow that plus headroom, but do not hang forever on a
+    // dead tunnel. Qwen route only; other routes keep their timeouts.
+    signal: AbortSignal.timeout(
+      Math.round(payload.max_tokens / 12) * 1000 + 180000),
   });
   let upstream;
   try {
@@ -204,18 +207,43 @@ async function proxyQwen(request, env) {
       upstream = await callUpstream(plain);
     }
   } catch (err) {
-    return json({ error: "qwen_upstream_unreachable",
+    // Distinguish a slow/queued model (timeout) from a dead tunnel
+    // (network failure): they need different fixes and different words.
+    const timedOut = err && (err.name === "TimeoutError" ||
+      err.name === "AbortError" || /timed? ?out/i.test(String(err.message || "")));
+    if (timedOut) {
+      return json({ error: "qwen_upstream_timeout", kind: "timeout",
+        message: "Qwen timed out — it runs at about 12 tokens/sec, one request at a time, so a long reply or a queued request can take minutes. Tap Retry, or lower the reasoning effort for a shorter reply." }, 504);
+    }
+    return json({ error: "qwen_upstream_unreachable", kind: "network",
+      detail: String((err && err.name) || "fetch_failed").slice(0, 60),
       message: "Qwen server is unreachable — the Kaggle session may have stopped, so its tunnel URL/key changed. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry." }, 502);
   }
   if (!upstream.ok) {
-    let detail = "";
+    let detail = "", raw = "";
     try {
-      const j = await upstream.clone().json();
-      detail = String((j.error && (j.error.message || j.error)) || j.message || "")
-        .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]").slice(0, 200);
-    } catch { /* non-JSON upstream error */ }
-    const auth = upstream.status === 401 || upstream.status === 403;
+      raw = await upstream.clone().text();
+      try {
+        const j = JSON.parse(raw);
+        detail = String((j.error && (j.error.message || j.error)) || j.message || "");
+      } catch { detail = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(); }
+      detail = detail.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]").slice(0, 200);
+    } catch { /* unreadable upstream error body */ }
+    // 401 = the model rejected the key. 403 from a trycloudflare
+    // tunnel is usually Cloudflare blocking the request before it
+    // reaches the model ("Your request was blocked") — not a key
+    // problem, and saying so sends the owner to the wrong fix.
+    const blocked = upstream.status === 403 &&
+      !/api[_ ]?key|unauthor|invalid.*key|authentication/i.test(detail);
+    const auth = upstream.status === 401 ||
+      (upstream.status === 403 && !blocked);
+    if (blocked) {
+      return json({ error: "qwen_tunnel_blocked", kind: "blocked",
+        upstream_status: 403,
+        message: "Qwen tunnel blocked the request (HTTP 403 from Cloudflare, not the model) — the Kaggle session/tunnel needs restarting or a stable tunnel. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry." }, 502);
+    }
     return json({ error: auth ? "qwen_key_rejected" : "qwen_upstream_error",
+      kind: auth ? "auth" : "upstream", upstream_status: upstream.status,
       message: auth
         ? "Qwen rejected the API key — update QWEN_API_KEY in Cloudflare (the key changes when the Kaggle session restarts), then Retry."
         : "Qwen server error (HTTP " + upstream.status + ")" +

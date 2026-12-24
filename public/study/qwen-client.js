@@ -51,10 +51,16 @@
     var e = String((j && (j.error && (j.error.message || j.error))) || "");
     if (e === "qwen_key_not_configured" || status === 501)
       return "Qwen is not connected yet: add QWEN_API_KEY (secret) and QWEN_BASE_URL in Cloudflare Worker studylab-board-assist1, Production runtime variables, then retry.";
-    if (e === "qwen_upstream_unreachable" || e === "qwen_upstream_error" || status === 502 || status === 503 || status === 504)
+    if (e === "qwen_upstream_timeout" || status === 504)
+      return "Qwen timed out — it runs at about 12 tokens/sec, one request at a time, so a long reply or a queued request can take minutes. Tap Retry, or lower the reasoning effort for a shorter reply.";
+    if (e === "qwen_tunnel_blocked")
+      return "Qwen tunnel blocked the request (HTTP 403 from Cloudflare, not the model) — the Kaggle session/tunnel needs restarting or a stable tunnel. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry.";
+    if (e === "qwen_upstream_unreachable" || e === "qwen_upstream_error" || status === 502 || status === 503)
       return "Qwen server is unreachable — the Kaggle session may have stopped, so its tunnel URL/key changed. Restart it and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry.";
-    if (status === 401 || status === 403)
+    if (e === "qwen_key_rejected" || status === 401)
       return "Qwen rejected the API key — update QWEN_API_KEY in Cloudflare (the key changes when the Kaggle session restarts), then Retry.";
+    if (status === 403)
+      return "Qwen tunnel blocked the request (HTTP 403) — restart the Kaggle session/tunnel and update QWEN_BASE_URL and QWEN_API_KEY in Cloudflare, then Retry.";
     if (j && typeof j.message === "string" && /\s/.test(j.message))
       return j.message.replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]").slice(0, 300);
     return "Qwen request failed (HTTP " + (status || 0) + "). Tap Retry.";
@@ -77,8 +83,19 @@
   };
   function effort(name) { return EFFORTS[name] || EFFORTS.low; }
 
-  var api = { MODEL: MODEL, LABEL: LABEL, EFFORTS: EFFORTS, effort: effort, splitThink: splitThink,
-    deltaText: deltaText, finishReason: finishReason, errorReason: errorReason };
+  // Qwen-only client timeouts (other models keep the board defaults).
+  // ~12 tok/s, one request at a time upstream: the first token can wait
+  // in queue, and a full effort budget takes maxTokens/12 seconds.
+  // Idle (no chunk at all) 180s; overall = budget time + 180s queue/
+  // startup headroom, so low 280s / medium 389s / high 597s / max 847s.
+  function timeouts(name) {
+    return { idle: 180000,
+      overall: Math.round(effort(name).maxTokens / 12) * 1000 + 180000 };
+  }
+
+  var api = { MODEL: MODEL, LABEL: LABEL, EFFORTS: EFFORTS, effort: effort, timeouts: timeouts,
+    splitThink: splitThink, deltaText: deltaText, finishReason: finishReason,
+    errorReason: errorReason };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SLQwen = api;
 })(typeof window !== "undefined" ? window : globalThis);
