@@ -3732,6 +3732,19 @@
     };
     return '<svg class="bd-mobile-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.model)+'</svg>';
   }
+  function thinkingTraceHTML() {
+    // Overlapping short strokes travel on the same rounded border path.
+    // The width and opacity follow a gradual droplet envelope; no hard
+    // transition between a separate thick head and thin rectangular tail.
+    var count=16, step=.85, length=1.13, parts=[];
+    for(var i=0;i<count;i++){
+      var t=i/(count-1),shoulder=Math.pow(t,.85),tip=t>.84?1-.25*(t-.84)/.16:1;
+      var width=(.14+.63*shoulder)*tip,opacity=(.12+.68*shoulder)*tip;
+      var offset=-i*step;
+      parts.push('<rect class="bd-trace-segment" x=".5" y=".5" width="100%" height="100%" rx="15.5" pathLength="100" style="--bd-drop-width:'+width.toFixed(3)+';--bd-drop-alpha:'+opacity.toFixed(3)+';--bd-drop-start:'+offset.toFixed(3)+';--bd-drop-end:'+(offset-100).toFixed(3)+';--bd-drop-dash:'+length+' '+(100-length)+'"/>');
+    }
+    return '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true">'+parts.join("")+'</svg>';
+  }
   function mobileSettingsHTML() {
     var items=[["board-ai","board","Board On"],["mobile-chats","chats","Chats"],["newchat","newchat","New chat"],["mobile-modelsettings","model","Model settings"],["mobile-advanced","model","Advanced"],["mobile-log","log","Live log"],["mobile-storage","storage","Storage"]];
     return '<div class="bd-mobile-grid">'+items.map(function(a){return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'">'+mobileGlyph(a[1])+'<span>'+a[2]+'</span></button>';}).join("")+'</div>';
@@ -6096,7 +6109,7 @@
             "</span></div>"+
             '<button type="button" class="bd-mobile-only bd-mobile-orb" data-bd="mobile-history" aria-label="Show chat history" aria-expanded="false"></button>'+
             '<div class="bd-mobile-only bd-mobile-settings" id="bdMobileSettings" hidden><div class="bd-mobile-settings-head"><b id="bdMobileTitle">Settings</b><button type="button" id="bdMobileStop" data-bd-stop="1" hidden aria-label="Stop now">Stop</button><button type="button" data-bd="mobile-back" aria-label="Back or close settings">×</button></div><div id="bdMobileGrid">'+mobileSettingsHTML()+'</div><div id="bdMobileBody" hidden></div></div>'+
-            '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true"><rect class="bd-trace-tail" x="1" y="1" width="100%" height="100%" rx="15" pathLength="100"/><rect class="bd-trace-head" x="1" y="1" width="100%" height="100%" rx="15" pathLength="100"/></svg>'+
+            thinkingTraceHTML()+
             "</div>" +
             '<div id="bdQueued" class="bd-queued" hidden role="status"><span></span><button type="button" data-bd="composer-edit-queue">Edit</button><button type="button" data-bd="composer-cancel-queue" aria-label="Remove queued message">×</button></div>' +
               '<div class="bd-shelf">' +

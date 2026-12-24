@@ -167,6 +167,11 @@ S.panel=false;w.elInner.emit('pointerdown',{target:fab,pointerId:13});assert(!S.
 w.elInner.emit('click',{target:fab});assert(S.panel,'single tap click opens Assist');
 function mobileClick(act){const b=new N8El('button');b.setAttribute('data-bd',act);b.closest=sel=>sel==='[data-bd]'?b:null;w.elInner.emit('click',{target:b});}
 assert(w.elInner.innerHTML.includes('bdMobileSettings')&&w.elInner.innerHTML.includes('bd-thinking-trace'),'in-place settings and trace mounted');
+const taper=[...w.elInner.innerHTML.matchAll(/class="bd-trace-segment"[^>]*--bd-drop-width:([0-9.]+);--bd-drop-alpha:([0-9.]+);--bd-drop-start:([-0-9.]+);--bd-drop-end:([-0-9.]+);/g)];
+assert.equal(taper.length,16,'continuous overlapping border segments are mounted');
+for(let i=0;i<taper.length;i++){assert(Math.abs((+taper[i][3])-(+taper[i][4])-100)<0.001,'each segment completes one full perimeter');if(i)assert(Math.abs(+taper[i][1]-+taper[i-1][1])<.12,'no abrupt thickness jump');}
+assert(+taper[0][1]<+taper[12][1]&&+taper[15][1]<+taper[12][1],'soft tapered drop with rounded leading tip');
+
 assert(w.elInner.innerHTML.includes('data-bd="mobile-tools"'),'toolbar dots mounted');
 assert(w.elInner.querySelector('.bd').classList.contains('bd-mobile-tools-collapsed'),'open composer collapses native toolbar');
 const nativeBar=w.elInner.querySelector('.bd-board .excalidraw--mobile .App-bottom-bar');
