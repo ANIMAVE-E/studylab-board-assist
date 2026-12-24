@@ -2432,7 +2432,13 @@ button.bd-modelbtn:hover { background: transparent; color: var(--ink); }
   .bd-chat,.bd-chat.is-pane,.bd-chat.is-mini {width:100%;max-width:100%;left:0;right:0;bottom:0;top:auto;}
   .bd-chat .bd-form .bd-extra-shelf {pointer-events:none;visibility:hidden;}
   .bd-chat .bd-form .bd-extra-shelf * {pointer-events:none;}
-  .bd-chat .bd-shelf .bd-modelbtn .bd-model-name {display:none!important;}
+  /* Meta models show the Meta mark instead of the name on phones.
+     Non-Meta models (Qwen) have no mark, so their name must stay
+     visible or the picker button collapses to a blank sliver and
+     the model can no longer be switched. */
+  .bd-chat .bd-shelf .bd-modelbtn.is-meta-model .bd-model-name {display:none!important;}
+  .bd-chat .bd-shelf .bd-modelbtn.is-qwen-model .bd-model-name {display:block!important;max-width:105px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  .bd-chat .bd-shelf .bd-modelbtn.is-qwen-model {min-width:44px;min-height:44px;padding-inline:8px;}
   .bd-chat .bd-shelf .bd-modelbtn .bd-model-brand:not([hidden]) {display:inline-flex!important;}
   .bd-mobile-settings-head #bdMobileStop:not([hidden]) {margin-left:auto;color:var(--accent-text);font-size:10px;}
   .bd-form .bd-mobile-settings-head #bdMobileStop[hidden] {display:none!important;}

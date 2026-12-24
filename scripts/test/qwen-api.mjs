@@ -108,6 +108,48 @@ assert.match(calls[1].messages.at(-1).content, /Reasoning effort: high/)
 assert.equal(qwen.effort('max').maxTokens, 8000)
 assert.equal(qwen.effort('bogus').maxTokens, 1200)
 
+// 5c. Error kinds stay distinct: timeout vs tunnel-blocked (403)
+// vs unreachable vs key-rejected (401 above).
+globalThis.fetch = async () => {
+  const e = new Error('The operation timed out'); e.name = 'TimeoutError'; throw e
+}
+res = await worker.fetch(post({ messages: msgs }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+assert.equal(res.status, 504)
+j = await res.json()
+assert.equal(j.error, 'qwen_upstream_timeout')
+assert.equal(j.kind, 'timeout')
+assert.match(j.message, /12 tokens\/sec/)
+
+globalThis.fetch = async () => new Response(
+  '<html><title>Attention Required! | Cloudflare</title>Your request was blocked.</html>',
+  { status: 403, headers: { 'content-type': 'text/html' } })
+res = await worker.fetch(post({ messages: msgs }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+assert.equal(res.status, 502)
+j = await res.json()
+assert.equal(j.error, 'qwen_tunnel_blocked')
+assert.equal(j.kind, 'blocked')
+assert.match(j.message, /not the model/)
+
+globalThis.fetch = async () => Response.json(
+  { error: { message: 'Invalid API key' } }, { status: 403 })
+res = await worker.fetch(post({ messages: msgs }),
+  { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
+assert.equal(res.status, 401)
+j = await res.json()
+assert.equal(j.error, 'qwen_key_rejected')
+
+// Qwen-only long timeouts: idle 180s, overall scales with effort
+// budget at ~12 tok/s + headroom; other models keep board defaults.
+assert.equal(qwen.timeouts('low').idle, 180000)
+assert.ok(qwen.timeouts('low').overall >= 240000)
+assert.ok(qwen.timeouts('max').overall > qwen.timeouts('high').overall)
+assert.ok(qwen.timeouts('max').overall >= 800000)
+assert.match(qwen.errorReason(504, { error: 'qwen_upstream_timeout' }), /timed out/)
+assert.match(qwen.errorReason(502, { error: 'qwen_tunnel_blocked' }), /blocked/)
+assert.match(qwen.errorReason(403, {}), /blocked/)
+
 // 6. Bad body / empty messages.
 res = await worker.fetch(post({ messages: [] }),
   { ASSETS: assets, QWEN_API_KEY: 'test-key-not-real' })
@@ -133,6 +175,15 @@ assert.match(board, /Qwen3\.8-27B/)
 assert.match(board, /\/api\/qwen/)
 assert.match(board, /SLQwen\.splitThink/)
 assert.match(board, /ALL_MODELS = META_MODELS\.concat\(\[QWEN_MODEL\]\)/)
+// Picker must stay visible after selecting Qwen: button is labelled
+// with the selected model and tagged is-qwen-model, and phone CSS
+// only hides the name for Meta (which shows the Meta mark instead).
+assert.match(board, /is-qwen-model/)
+assert.match(board, /qwenSel \? "Qwen3\.8-27B" : metaSel\(\)\.model/)
+const boardCss = fs.readFileSync(new URL('../../public/study/boardpage.css', import.meta.url), 'utf8')
+assert.doesNotMatch(boardCss, /\.bd-modelbtn \.bd-model-name \{display:none/)
+assert.match(boardCss, /\.bd-modelbtn\.is-meta-model \.bd-model-name \{display:none!important;\}/)
+assert.match(boardCss, /\.bd-modelbtn\.is-qwen-model \.bd-model-name \{display:block!important;/)
 const index = fs.readFileSync(new URL('../../public/study/index.html', import.meta.url), 'utf8')
 assert.match(index, /qwen-client\.js\?v=[0-9a-f]+/)
 assert.ok(index.indexOf('qwen-client.js') < index.indexOf('boardpage.js'))

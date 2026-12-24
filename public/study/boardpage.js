@@ -4391,7 +4391,13 @@
   // ticker + Stop keep it from ever looking dead. __BD_TIMEOUTS is a test hook.
   function askTimeouts() {
     var t = window.__BD_TIMEOUTS || {};
-    return { idle: t.idle || 90000, overall: t.overall || 270000 };
+    // Qwen only: ~12 tok/s, one request at a time, so it gets a much
+    // longer idle/overall budget (SLQwen.timeouts). Every other model
+    // keeps the defaults below unchanged.
+    var q = !t.idle && !t.overall && window.SLQwen && isQwenModel()
+      ? SLQwen.timeouts(standaloneEffort()) : null;
+    return { idle: t.idle || (q ? q.idle : 90000),
+             overall: t.overall || (q ? q.overall : 270000) };
   }
   function boardPick() { // the chat's saved model/effort pick; no pick = site default
     try { return window.SL && SL.assist && SL.assist.pick ? SL.assist.pick() : null; }
@@ -4846,24 +4852,22 @@
           }).catch(function () {}).finally(function () { modelMine.modelFetch = false; });
       }
     }
-    var name = pick && (pick.model || pick.provider) ? "Model unavailable" : "Auto";
-    if (name === "Auto" && !(info && info.choices && (info.choices.models || []).length)) name = metaSel().model;
-    if (pick && pick.provider && info) { var pv = (info.providers || []).filter(function (x) { return x.id === pick.provider; })[0]; name = pv && pv.available ? (pv.label || pv.id) : "Model unavailable"; }
-    else if (pick && pick.model && info) { var m = (info.choices.models || []).filter(function (x) { return x.id === pick.model; })[0]; name = m ? (m.name || m.id) : "Model unavailable"; }
+    // The standalone provider request always uses this selection
+    // (Meta or Qwen). Never let a stale shared site preference mask it,
+    // and always label the button with the actual selected model so
+    // the picker stays visible and switchable for every model.
+    var qwenSel = isQwenModel();
+    var name = qwenSel ? "Qwen3.8-27B" : metaSel().model;
     btn.querySelector(".bd-model-name").textContent = name;
-    btn.title = "Model: " + name + (name === "Auto" ? " (site default picks)" : ""); btn.setAttribute("aria-label", btn.title);
+    btn.title = "Model: " + name; btn.setAttribute("aria-label", btn.title);
     btn.setAttribute("aria-expanded", String(!!S.modelpop));
     var pop = S.el.querySelector("#bdModelPop"); if (!pop) return;
     var models = info && info.choices ? info.choices.models || [] : [];
-    var selected = pick && models.find(function (m) { return m.id === pick.model; });
-    var provider = pick && pick.provider && info && (info.providers || []).find(function(p){return p.id===pick.provider;});
-    var meta = actualMetaModel(selected,provider), brand = btn.querySelector(".bd-model-brand");
-    btn.classList.toggle("is-meta-model", meta); if(brand)brand.hidden=!meta;
-    // The standalone provider request always uses the Meta selection.
-    // Never let a stale shared site preference mask the selected value.
-    var qwenSel = isQwenModel();
+    var brand = btn.querySelector(".bd-model-brand");
+    btn.classList.toggle("is-meta-model", !qwenSel);
+    btn.classList.toggle("is-qwen-model", qwenSel);
+    if (brand) brand.hidden = qwenSel;
     var choice = {values:["low","medium","high","max"],value:standaloneEffort()};
-    meta=!qwenSel;btn.classList.toggle("is-meta-model",meta);if(brand)brand.hidden=!meta;
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
     if (effortChip && effortBtn && effortMenu) {
       effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy;
