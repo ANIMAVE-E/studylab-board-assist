@@ -5711,12 +5711,13 @@
     t=String(t==null?"":t);
     t=t.replace(/Bearer\s+[^\s"']+/gi,"Bearer [REDACTED]")
       .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi,"[REDACTED-KEY]")
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,"[REDACTED-KEY]")
       .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/g,"[REDACTED-KEY]")
-      .replace(/(["']?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,"$1[REDACTED]");
+      .replace(/((?:\\?["'])?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)(?:\\?["'])?\s*[:=]\s*)(?:\\"[^\n]*?\\"|"[^"]*"|'[^']*'|[^\s,;}]+)/gi,"$1[REDACTED]");
     return limit===0?t:t.slice(0,limit||4000);
   }
   function traceEntries(kind,value) {
-    var text=blogRedact(typeof value==="string"?value:JSON.stringify(value,function(k,v){return /^(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)$/i.test(k)?"[REDACTED]":v;}),0);
+    var text=blogRedact(typeof value==="string"?value:JSON.stringify(value,function(k,v){return /^(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)$/i.test(k)?"[REDACTED]":typeof v==="string"?blogRedact(v,0):v;}),0);
     if(!text.trim())return [];
     var cap=3300,n=Math.ceil(text.length/cap),entries=[];
     for(var i=0;i<n;i++)entries.push({kind:kind,text:(n>1?"part "+(i+1)+"/"+n+" ":"")+text.slice(i*cap,(i+1)*cap)});
@@ -5748,19 +5749,45 @@
     blogBatch(events);
   }
   var tracedChatOutputs=new WeakMap();
+  function safeExistingLog(kind,text) {
+    text=String(text==null?"":text);
+    // Legacy PR logs included the entire function arguments and arbitrary
+    // input values. Their shape is not reliable enough to redact field-by-field.
+    text=text.replace(/tool call requested:\s*([A-Za-z0-9_.-]{1,64})\([\s\S]*$/i,
+      "Tool call requested: $1 (legacy argument values omitted)");
+    if(kind==="change" && / = /.test(text))text=text.split(" = ")[0]+" (legacy input value omitted)";
+    return blogRedact(text,0);
+  }
+  function safeChangeSummary(t) {
+    var name=t.getAttribute("data-meta-set")||t.id||t.tagName;
+    var key=String(t.getAttribute("data-meta-set")||"");
+    // Allow only numeric/boolean built-in settings; free-form examples,
+    // tool schemas, passwords and learner inputs are never logged by the
+    // generic change handler. The actual submitted task is logged separately.
+    if(["temperature","top_p","max_output_tokens"].indexOf(key)>=0&&Number.isFinite(Number(t.value)))
+      return key+" (numeric setting "+Number(t.value)+")";
+    if(["stream","web_search"].indexOf(key)>=0&&t.type==="checkbox")return key+" (enabled "+!!t.checked+")";
+    return String(name).slice(0,80)+" (input value omitted; type "+String(t.type||t.tagName).slice(0,24)+")";
+  }
+  function safeLogHref(href) {
+    try{var u=new URL(href,location.href);return u.origin+" (path/query omitted)";}
+    catch(e){return "[link omitted]";}
+  }
   function blogRead() {
     try { var v = JSON.parse(localStorage.getItem(BOARD_LOG_KEY) || "[]");
-      return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      if(!Array.isArray(v))return [];
+      var changed=false;var safe=v.map(function(r){if(r.safeVersion===2)return r;changed=true;return Object.assign({},r,{t:safeExistingLog(r.k,r.t),safeVersion:2});});
+      if(changed)try{localStorage.setItem(BOARD_LOG_KEY,JSON.stringify(safe));}catch(e){}return safe; } catch (e) { return []; }
   }
   function blogBatch(entries) {
     if(!entries.length)return;
     try {
       var rows=blogRead(), appended=false;
       entries.forEach(function(entry){
-        var kind=entry.kind,text=blogRedact(entry.text);if(!text.trim())return;
+        var kind=entry.kind,text=blogRedact(safeExistingLog(kind,entry.text));if(!text.trim())return;
         var last=rows[rows.length-1];if(last&&last.k===kind&&last.t===text)return;
         rows.push({id:Date.now().toString(36)+"-"+(++blogSync.seq)+"-"+Math.random().toString(36).slice(2,8),
-          at:new Date().toISOString(),k:kind,t:text,
+          at:new Date().toISOString(),k:kind,t:text,safeVersion:2,
           chat:S&&S.chatId?String(S.chatId).slice(0,40):"",
           turn:S?String(S.askSeq||0):"",
           phase:S&&S.teacherSession?S.teacherSession.phase||"":"",
@@ -8615,14 +8642,11 @@
         t.getAttribute("data-bd-model") || t.getAttribute("data-bd-effort-value") || "";
       blog(t.getAttribute("role") === "tab" ? "tab" : "tap",
         label + (act ? " [" + act + "]" : "") +
-        (t.getAttribute("href") ? " -> " + t.getAttribute("href") : ""));
+        (t.getAttribute("href") ? " -> " + safeLogHref(t.getAttribute("href")) : ""));
     }, true);
     elInner.addEventListener("change", function (e) {
       var t = e.target; if (!t || !t.tagName) return;
-      var name = t.getAttribute("data-meta-set") || t.id || t.tagName;
-      var secret = t.type === "password" || /key/i.test(name);
-      blog("change", name + (secret ? " (value not logged)"
-        : " = " + String(t.type === "checkbox" ? t.checked : t.value).slice(0, 120)));
+      blog("change",safeChangeSummary(t));
     }, true);
     if (!window.__bdLogBound) { window.__bdLogBound = 1;
       window.addEventListener("hashchange", function () { blog("tab", "route " + location.hash); });

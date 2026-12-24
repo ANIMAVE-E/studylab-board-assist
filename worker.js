@@ -110,19 +110,22 @@ const LOG_MAX_BODY = 256 * 1024;
 const LOG_MAX_BATCH = 200;
 const LOG_KEEP = 800;
 
-function logRedact(t) {
+function logRedact(t,kind) {
+  t=String(t==null?"":t).replace(/tool call requested:\s*([A-Za-z0-9_.-]{1,64})\([\s\S]*$/i,"Tool call requested: $1 (legacy argument values omitted)");
+  if(kind==="change"&&/ = /.test(t))t=t.split(" = ")[0]+" (legacy input value omitted)";
   return String(t == null ? "" : t)
     .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
     .replace(/\b(?:sk|api[_-]?key)[-_][A-Za-z0-9._-]{8,}/gi, "[REDACTED-KEY]")
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,"[REDACTED-KEY]")
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/g, "[REDACTED-KEY]")
-    .replace(/(["']?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, "$1[REDACTED]")
+    .replace(/((?:\\?["'])?(?:api[_ -]?key|authorization|password|secret|client[_ -]?secret|private[_ -]?key|credential|token|access[_ -]?token|refresh[_ -]?token)(?:\\?["'])?\s*[:=]\s*)(?:\\"[^\n]*?\\"|"[^"]*"|'[^']*'|[^\s,;}]+)/gi, "$1[REDACTED]")
     .slice(0, 4000);
 }
 function logEntry(e) {
   if (!e || typeof e !== "object") return null;
   const at = String(e.at || "").slice(0, 40);
   const k = String(e.k || "").slice(0, 40);
-  const t = logRedact(e.t);
+  const t = logRedact(e.t,k);
   if (!at || !k || !t.trim()) return null;
   return {
     id: String(e.id || at + "|" + k + "|" + t.slice(0, 80)).slice(0, 160),
@@ -211,7 +214,7 @@ async function latestLog(request, env, url) {
   const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "800", 10) || 800, 1), LOG_KEEP);
   return json({ ok: true, sessions: sessions.slice(0, 20), sessionId: pick.sessionId,
     updatedAt: data.updatedAt || pick.updatedAt,
-    entries: (data.entries || []).slice(-limit) }, 200);
+    entries: (data.entries || []).slice(-limit).map(logEntry).filter(Boolean) }, 200);
 }
 
 function json(obj, status) {

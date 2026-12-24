@@ -72,3 +72,5 @@ detail while the panel shows a short recent preview. Logs still follow
 the existing optional LOGS binding; no API headers, provider secrets
 or image file bytes are included. Known credential-shaped strings and
 sensitive JSON fields are redacted before logging and again server-side.
+
+Free-form settings are recorded by field/type, not value. Clicked URLs log only the origin (not path/query/hash). Existing local log entries are sanitized on read, and the server sanitizes historical entries when read or appended. This does not guarantee that all arbitrary unlabelled strings are credentials; never paste real API keys into chat or learning content.

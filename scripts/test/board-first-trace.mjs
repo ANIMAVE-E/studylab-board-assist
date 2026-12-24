@@ -35,7 +35,7 @@ const logger=bp.slice(bp.indexOf('  function blogRedact('),bp.indexOf('  functio
 const local=new Map(), localStorage={getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v)};
 const state={chatId:'fixture-chat',askSeq:7,busy:true};
 const L=new Function('S','localStorage','sceneElements','blogSync','BOARD_LOG_KEY','paintLog','blogScheduleSync',
- logger+';return {blogDetail,blogRead,blogText,boardTraceSnapshot,boardTraceDiff};')
+ logger+';return {blogDetail,blogRead,blogText,boardTraceSnapshot,boardTraceDiff,safeExistingLog,safeChangeSummary};')
  (state,localStorage,()=>live,{seq:0,status:''},'test-log',()=>{},()=>{});
 const before=L.boardTraceSnapshot();live=live.concat([{id:'new',type:'text',x:92,y:125,width:220,height:30,text:'Detailed explanation'}]);
 L.boardTraceDiff(before,L.boardTraceSnapshot(),'3tier');
@@ -43,10 +43,13 @@ L.blogDetail('chat-output',{surface:'chat',role:'assistant',text:'Now look at th
 L.blogDetail('tool-result',{elapsedMs:23,op:'annotate',ok:true});
 L.blogDetail('model-output',{api_key:'secretFixtureValue',password:'badFixtureValue',token:'t0k3nFixtureValue',visibleText:'api_key=redactFixture'});
 L.blogDetail('long-output','a'.repeat(8000));
+L.blogDetail('model-output',{visibleText:JSON.stringify({api_key:'nested-secret-987',token:'nested-token-987'})});
+L.blogDetail('change',L.safeChangeSummary({id:'model-schema',type:'textarea',tagName:'TEXTAREA',value:'raw-secret-987',getAttribute:()=>null}));
+assert(!L.safeExistingLog('state','tool call requested: tool({"other":"legacy-raw-987"}) -- no local function attached').includes('legacy-raw-987'));
 const log=L.blogText();
 assert.match(log,/\[board-write\].*"id":"new".*"x":92.*"y":125/);
 assert.match(log,/\[chat-output\].*Now look at the board/);assert.match(log,/\[tool-result\].*"elapsedMs":23/);
 assert.match(log,/chat=fixture-chat turn=7/);assert.match(log,/part 3\/3/);
-for(const secret of ['secretFixtureValue','badFixtureValue','t0k3nFixtureValue','redactFixture'])assert(!log.includes(secret),'secret not redacted: '+secret);
+for(const secret of ['secretFixtureValue','badFixtureValue','t0k3nFixtureValue','redactFixture','nested-secret-987','nested-token-987','raw-secret-987'])assert(!log.includes(secret),'secret not redacted: '+secret);
 assert(bp.includes('the Excalidraw canvas is the shared classroom'));assert(bp.includes('body.teacherLoop = false'));
 console.log('PASS 3-tier follow-up, literal arrows/semicolon/pipes, preservation, native batch timing, actual board/chat trace, credential redaction, no teaching loop');
