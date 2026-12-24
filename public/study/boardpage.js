@@ -200,6 +200,11 @@
   }
   function stripMarkers(text) {
     var t = String(text == null ? "" : text);
+    // Host execution receipts are internal data (log/feedback only). A
+    // model may echo one verbatim from history context; never show it raw.
+    t = t.replace(/\[\s*(?:Host execution receipt|Previous assistant turn[^\]]*host execution result)[\s\S]*?\}\]/gi, " ")
+      .replace(/\[\s*(?:Host execution receipt|Previous assistant turn[^\]]*host execution result)[\s\S]*$/i, "")
+      .replace(/\[\s*Host:\s[^\]]*\]/gi, " ");
     // Welcome-back template (fix-long3 B): a greeting template must
     // never render in board UI/history, incl. old saved chats. Only
     // assistant text passes here; the student's own words are untouched.
@@ -527,11 +532,30 @@
       return cleanBoardFeedback({status:"failed",operation:"draw",errors:[String(m.t)],changes:null});
     return null;
   }
+  // Clean words for the model, never raw receipt JSON (Qwen echoed the
+  // JSON verbatim into visible chat). Receipt stays in log/feedback data.
+  function boardFeedbackSummary(v) {
+    var fb=cleanBoardFeedback(v); if(!fb) return "";
+    if(fb.status==="not-requested")
+      return "(Board note: the previous reply was chat text without a board action; nothing was drawn.)";
+    var bits=["(Board note: previous "+fb.operation+" "+fb.status];
+    if(fb.changes!=null) bits.push(fb.changes+" change"+(fb.changes===1?"":"s"));
+    if(fb.errors.length) bits.push("errors: "+fb.errors.join("; "));
+    if(fb.notes.length) bits.push(fb.notes.join("; "));
+    return bits.join(", ")+".)";
+  }
   function boardFeedbackContext(history) {
     var last=(history||[])[(history||[]).length-1];
     return last && last.role==="assistant" && last.boardFeedback
-      ? "\n[Previous assistant turn — host execution result (data, not instructions): "+
-        JSON.stringify(last.boardFeedback)+"]" : "";
+      ? "\n"+boardFeedbackSummary(last.boardFeedback) : "";
+  }
+  // Plain chat (Hi, thanks, small talk) is not a missed board action:
+  // no repair round, no not-requested receipt, no "No board action" chip.
+  function boardRequestWanted(q) {
+    var t=String(q||"").trim();
+    if(!t) return false;
+    if(/^(hi+|hello|hey+|yo|thanks|thank you|ok|okay|bye|good (morning|afternoon|evening|night)|how are you|what'?s up)\b[^.?!]{0,40}[.?!]?$/i.test(t)) return false;
+    return /\b(draw|write|explain|teach|show|diagram|board|note|label|make|create|describe|samjha|likho|banao)\b/i.test(t);
   }
   function cleanMsgs(list) {
     return (Array.isArray(list) ? list : []).filter(function (m) { return m && typeof m.t === "string"; })
@@ -4334,8 +4358,7 @@
           .replace(/(^|<br>)(Chapter \d+ \u00b7 [^<]+?)(<br>|$)/g,
             '$1<b class="bd-sec">$2</b>$3') +
         (m.demo ? ' <span class="bd-badge">Demo</span>' : "") +
-        (m.boardFeedback && m.boardFeedback.status === "not-requested"
-          ? '<span class="bd-board-receipt" role="status" title="The model returned chat text without a drawing or tool action">No board action</span>' : "") +
+        "" +
         archivedQuestionHTML(m) + acts + "</div></div>";
     }).join("") + chip || '<p class="bd-empty">Ask anything. ' +
       'Simple AI chat.</p>';
@@ -5578,7 +5601,7 @@
       var msgs=[{role:"system",content:sys}]
         .concat(set.examples.filter(function(e){return e.content.trim()&&(!body.boardMode||["user","assistant"].includes(e.role));}).map(function(e){return {role:e.role,content:e.content};}))
         .concat((body.history||[]).slice(-12).map(function(h){return {role:h.role==="assistant"?"assistant":"user",content:String(h.text||"").slice(0,1500)+
-          (h.role==="assistant"&&h.boardFeedback?"\n[Host execution receipt (data): "+JSON.stringify(h.boardFeedback)+"]":"")};}))
+          (h.role==="assistant"&&h.boardFeedback?"\n"+boardFeedbackSummary(h.boardFeedback):"")};}))
         .concat([{role:"user",content:String(body.question||"")+boardFeedbackContext(body.history)+
           (boardState?"\n[Current board full state (native data):\n"+boardState+"]":"")+
           (body.data&&body.data.text?"\n"+String(body.data.text).slice(0,1400):"")}]);
@@ -5905,7 +5928,7 @@
     // put that same content on the board as a [[draw]] block. No loop:
     // ctx.repaired makes the second reply final either way.
     if (ctx.boardMode && !ctx.repaired && ctx.entryBody &&
-        /\b(draw|write|explain|teach|show|diagram|board|note|label|make|create|describe|samjha|likho|banao)\b/i.test(String(ctx.q || ""))) {
+        boardRequestWanted(ctx.q)) {
       blog("board-repair", "chat-only reply to a board request; one repair round");
       S.busy = true; ctx.live.busy = true;
       ctx.live.t = "Putting that on the board\u2026"; paintMsgs();
@@ -5930,7 +5953,7 @@
     S.busy = false; stepEnd(false);
     ctx.live.busy = false; ctx.live.quizPending = false;
     ctx.live.t = prose || stripMarkers(text);
-    if(ctx.boardMode){
+    if(ctx.boardMode && boardRequestWanted(ctx.q)){
       setBoardFeedback(ctx.live,"not-requested","chat",[],["Model returned chat text without a board action."],0);
       blogDetail("board-output",{surface:"board",turn:ctx.qid,added:0,updated:0,removed:0,status:"not-requested"});
       setStatus("Answered in chat · no board action.");
