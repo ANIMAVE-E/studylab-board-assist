@@ -86,4 +86,14 @@ const emptyLook=A.describe([box('far',5000,5000)],{},mobile,'viewport');
 assert.match(emptyLook.text,/0 of 1 elements are on screen/);
 assert.match(emptyLook.text,/At screen centre: empty canvas/);
 assert.match(emptyLook.text,/Nothing is drawn in the visible area/);
+// Seeing question: answer scope = only visible/marked area.
+for(const q of ['What am I seeing right now?','what am I looking at','What is on my screen?','describe what is visible','main kya dekh raha hu','screen par kya dikh raha hai'])
+  assert.equal(A.seeingQuestion(q),true,q);
+for(const q of ['Draw a tree','Explain AWS','What is photosynthesis?','look at the whole board and summarise'])
+  assert.equal(A.seeingQuestion(q),false,q);
+const vpOnly=A.describe(lookScene,{},mobile,'viewport');
+assert.match(vpOnly.text,/Answer scope: this observation contains ONLY the visible\/marked area/);
+assert(!vpOnly.text.includes('far-left:rectangle'),'off-screen element detail leaked');
+assert(src.includes('seeingQuestion(q)'));
+assert(src.includes('scope=viewport-only'));
 console.log('PASS native observation, full paged coverage, exact IDs, geometry, two viewport sizes, offset laser, group camera, action-only DSL, simple chat remains');

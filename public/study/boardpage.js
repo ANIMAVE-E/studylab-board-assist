@@ -1565,7 +1565,7 @@
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
     "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, reset-canvas, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
     "AI CURSOR: native board actions are applied and verified in order; the pointer previews each action. The host changes the board only for actual emitted drawing blocks or tool directives. Plain chat text ends the turn and does not change the board. An observation directive requests the next response with actual board tool results. " +
-    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Its 'User is looking at' line tells you what part of the board is on the user's screen right now: visible scene area, screen centre, zoom, which elements are on screen (fully/partly cut off, nearest centre first), what is at screen centre, and how many elements are off screen in each direction. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], [[observe: library 2]], [[observe: library index]], or [[observe: library search aws ec2]] for additional detail. Several observe markers in one reply are all served together in one round; library search finds icons by name/text across every page at once. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
+    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Its 'User is looking at' line tells you what part of the board is on the user's screen right now: visible scene area, screen centre, zoom, which elements are on screen (fully/partly cut off, nearest centre first), what is at screen centre, and how many elements are off screen in each direction. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], [[observe: library 2]], [[observe: library index]], or [[observe: library search aws ec2]] for additional detail. Several observe markers in one reply are all served together in one round; library search finds icons by name/text across every page at once. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. When the user asks what they are seeing/looking at right now, the observation sent is already scoped to only the visible/marked area on their screen (scope=viewport): answer from the elements inside that area, not the whole board. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function mountBoard(initialData) {
     if (!window.name) window.name = "studylabBoard"; // browse return targets THIS tab
@@ -2885,7 +2885,11 @@
       var lib = Array.isArray(S.library) ? S.library : [];
       var pages = Math.max(1, Math.ceil(lib.length / 60));
       lines.push("libraryItems=" + lib.length + " pages=" + pages);
-      if (!libScopes.length) {
+      if (scopes.length === 1 && /^viewport$/i.test(scopes[0])) {
+        // Visible-area-only answer: no library catalogue, no off-screen
+        // element detail — only what is inside the marked screen area.
+        lines.push("scope=viewport-only (visible/marked screen area)");
+      } else if (!libScopes.length) {
         if (lib.length > 60) lines.push(libraryIndexText(lib));
         lib.slice(0, 60).forEach(function (it, i) { lines.push(libraryItemSummary(it, i)); });
         if (lib.length > 60) lines.push("More: [[observe: library search <words>]] or batch [[observe: library 2]] [[observe: library 3]]");
@@ -6534,7 +6538,13 @@
       question: q,
       history: history, depth: "quick", memory: [], prefs: {},
       teacherSession: cleanTeacherSession(S.teacherSession), turnId: qid, boardId: S.chatId, questionsDeferred: S.questionsDeferred === true,
-      boardState: opts.boardMode ? boardFullStateText() : "",
+      // "What am I seeing right now?" = only the visible/marked screen
+      // area: send viewport scope, not the whole board.
+      boardObservationScope: (opts.boardMode && window.SLBoardAwareness &&
+        SLBoardAwareness.seeingQuestion && SLBoardAwareness.seeingQuestion(q)) ? "viewport" : undefined,
+      boardState: opts.boardMode ? boardFullStateText(
+        (window.SLBoardAwareness && SLBoardAwareness.seeingQuestion &&
+         SLBoardAwareness.seeingQuestion(q)) ? "viewport" : undefined) : "",
       // Any provider/model path must pass this to the model (tool
       // knowledge only, no teacher rules). See brain/BOARD-TOOLS.md.
       boardTools: opts.boardMode ? BOARD_TOOL_KNOWLEDGE : "",

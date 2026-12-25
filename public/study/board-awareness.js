@@ -227,6 +227,7 @@
       "Viewport "+v.width+"x"+v.height+"; canvas page offset="+v.offsetLeft+","+v.offsetTop+"; usable="+rect(v.usable)+
       "; zoom="+v.zoom+" scroll="+v.scrollX+","+v.scrollY+"; visibleScene="+rect({x:v.usable.x/v.zoom-v.scrollX,y:v.usable.y/v.zoom-v.scrollY,w:v.usable.w/v.zoom,h:v.usable.h/v.zoom})+"\n"+
       lookingAt(records,v,selected)+"\n"+
+      (sc.kind==="viewport"?"Answer scope: this observation contains ONLY the visible/marked area on the user's screen; elements listed below are the ones inside it. Off-screen elements are counted by direction only, not described.\n":"")+
       "Optional inspect [[observe: page N]], [[observe: viewport]], [[observe: ids ID,ID]].";
     var warnings=geometryWarnings(records,24);
     if(warnings.length)header+="\nPotential geometry issues (native bounds/path, not visual guesses): "+warnings.join("; ");
@@ -237,7 +238,17 @@
     var r=screenRect(b,v), p=finite(pad,10);
     return {cx:r.x+r.w/2+v.offsetLeft-v.hostLeft,cy:r.y+r.h/2+v.offsetTop-v.hostTop,rx:Math.max(10,r.w/2+p),ry:Math.max(10,r.h/2+p)};
   }
-  var api={bounds:bounds,viewport:viewport,screenRect:screenRect,targetElements:targetElements,fit:fit,describe:describe,lookingAt:lookingAt,scopeOf:scopeOf,laserRing:laserRing,intersects:intersects,geometryWarnings:geometryWarnings};
+  // "What am I seeing / looking at right now?" — the user means only the
+  // marked visible area on their screen, not the whole board. Information
+  // for scope selection; the model still decides how to answer.
+  function seeingQuestion(text) {
+    var s=String(text||"").toLowerCase();
+    return /\b(what|which|describe|tell me|explain)\b[^?.!]{0,60}\b(seeing|looking at|on (my |the )?screen|visible|in front of me|in this (area|part|view|frame|box))\b/.test(s)
+      || /\bwhat('s| is) (on|in) (my |the )?(screen|view|visible area)\b/.test(s)
+      || /\b(main|mein|mai)\b[^?.!]{0,40}\b(dekh|dikha|dikh)\b/.test(s)
+      || /\b(kya|kyu)\b[^?.!]{0,40}\b(dikh raha|dikha raha|dekh raha|screen par|screen pe)\b/.test(s);
+  }
+  var api={bounds:bounds,viewport:viewport,screenRect:screenRect,targetElements:targetElements,fit:fit,describe:describe,lookingAt:lookingAt,scopeOf:scopeOf,laserRing:laserRing,intersects:intersects,geometryWarnings:geometryWarnings,seeingQuestion:seeingQuestion};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   root.SLBoardAwareness=api;
 })(typeof window!=="undefined"?window:globalThis);
