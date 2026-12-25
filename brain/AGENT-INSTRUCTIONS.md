@@ -108,8 +108,18 @@ Every Board-On ask sends the model:
   must know the board like it is part of itself.
 - `[Current board full state]`: every element (id/type/text/position/
   size/selection), active tool, every toggle value, open sidebar/
-  menu/dialog/popup, files, and library items by number. Also sent
-  as `body.boardState`.
+  menu/dialog/popup, files, and library items by number (id, kind,
+  text). Also sent as `body.boardState`. It starts with an
+  `updates since your last turn:` line whenever anything changed
+  while the model was idle — library items/icons the user loaded or
+  removed (new ones flagged, placeable via `insert-library`),
+  elements the user added/removed, tool/toggle flips — diffed
+  against the last state sent, automatically, every turn. The owner
+  never has to announce a new icon pack; awareness is background
+  information, not a rule. Occasionally (once per new item per
+  session, dismissible, no model call until tapped) a small
+  suggestion cloud near the stars may ask "Shall I make something
+  like this?" for a newly loaded library item.
 
 The model acts through three channels, all executed and **verified**
 by the client — prose alone never counts as doing:
@@ -125,6 +135,19 @@ by the client — prose alone never counts as doing:
    `erase: a`, `lasso: a, b`, `clear:`. Kinds: `client service
    server db cache queue note`. Tolerant aliases also parse
    (`box dns "DNS"`, `arrow dns ip`).
+   **Sketch primitives** (owner 2026-12-25): the board is not only
+   for diagrams. When the user asks to draw/sketch a thing itself
+   (a mango tree, a house, a face), the model sketches it like a
+   person drawing — shapes, strokes, colours — instead of handing
+   back a labelled diagram. Inside `[[draw]]`, coordinates on a
+   1000x700 canvas: `path/curve/poly id #color w4 fill #color:
+   x,y x,y ...` (curve = smooth hand stroke, poly = closed filled
+   shape), `ellipse/circle/rect/diamond/triangle id #color fill
+   #color at cx,cy 120x80`, `text id #color at x,y size28: words`.
+   Colours are hex or names; `w1-w8`, `opacity80`, `rot15`,
+   `dashed` modify. This is tool knowledge shared lightly in
+   pre-context, never a rule: the model decides freely whether a
+   request wants a sketch, a diagram, or both.
 2. **Tool/toggle directives**: `tool: sticky` (any tool — client
    calls Excalidraw `setActiveTool` and verifies
    `appState.activeTool.type`), `toggle: grid on`, `toggle: theme
