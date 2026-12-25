@@ -238,6 +238,27 @@ check('full state: menus/dialogs', /openSidebar=default\/library/.test(full) &&
   /openMenu=/.test(full) && /openDialog=/.test(full))
 check('full state: library items', /libraryItems=1/.test(full) &&
   /library\[1\] id=lib1/.test(full) && /Server/.test(full))
+// Background awareness: new library item + user element between turns
+// must reach the model as an updates line on the next board state.
+S.library = S.library.concat([{ id: 'lib2', status: 'published', elements: [
+  { id: 'L9', type: 'image', x: 0, y: 0, width: 64, height: 64, text: 'Mango icon' }] }])
+S.api.api.updateScene({ elements: [
+  { id: 'a', type: 'rectangle', x: 5, y: 6, width: 100, height: 60, text: 'Client' },
+  { id: 'u1', type: 'freedraw', x: 300, y: 200, width: 80, height: 40 }] })
+const full2 = T.boardFullStateText()
+check('updates: new library item flagged with kind/text',
+  /updates since your last turn/.test(full2) && /NEW library item loaded/.test(full2) &&
+  /lib2/.test(full2) && /Mango icon/.test(full2) && /insert-library 2/.test(full2))
+check('updates: user-added element reported',
+  /user added 1 element/.test(full2) && /freedraw u1/.test(full2))
+check('updates: consumed once, not repeated', !/updates since/.test(T.boardFullStateText()))
+check('suggestion cloud + watcher present, throttled/random, no auto-send',
+  /bd-suggest/.test(bp) && /Shall I make something like this/.test(bp) &&
+  /startBoardWatcher/.test(bp) && /Math\.random\(\) > 0\.6/.test(bp) &&
+  /_suggestPrompt/.test(bp))
+check('prompt: sketch primitives taught with tiny example',
+  /SKETCH \(draw a thing itself/.test(bp) && /poly trunk brown/.test(bp) &&
+  /BOARD UPDATES/.test(bp))
 check('prompt: no user-only, action directive taught',
   /NO user-only options/.test(bp) && /action: open-library/.test(bp))
 check('prompt: full state sent', /boardFullStateText\(\)/.test(bp) &&

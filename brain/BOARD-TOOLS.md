@@ -56,7 +56,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 |---|---|---|
 | Hand | Pan/move canvas by dragging | `zoom: a,b\|all` (responsive camera) |
 | Selection (arrow) | Tap/drag select, move, resize | `lasso: a, b` selects |
-| Pencil / freedraw | Hand-drawn strokes | `sketch id[Curve]` |
+| Pencil / freedraw | Hand-drawn strokes | `sketch id[Curve]`; free sketch: `path/curve/poly id #color w4 fill #color: x,y ...`, `ellipse/rect/triangle id #color fill #color at cx,cy 120x80` (1000x700 canvas — draw a thing itself, e.g. a mango tree, not only diagrams) |
 | Eraser | Tap element to delete it | `erase: a`; `clear:` all elements (chat stays) |
 | Rectangle | Box / step / service | `id[Label\|kind]`; variants: diamond `id{Question?}`, ellipse `id((Label))`, rounded `id(Label)` |
 | Arrow | Connect / flow | `a -> b`, `a ->\|label\| b`, `a ~> b` curved, `a -.-> b` dashed, `a ==> b` thick, `a <-> b` two-way; line `a -- b` |

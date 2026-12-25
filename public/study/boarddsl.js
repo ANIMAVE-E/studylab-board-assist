@@ -21,6 +21,10 @@
      sticky warn[Watch out]                  sticky with id
      text cap[Figure 1]                      standalone text (caption)
      sketch curve[Growth curve]              freedraw (curve/underline/circle, max 1)
+     path/curve/poly id #color w4 fill #color: x,y x,y ...   free sketch stroke
+       (1000x700 canvas; curve=smooth, poly=closed filled shape)
+     ellipse/circle/rect/diamond/triangle id #color fill #color at cx,cy 120x80
+     text id #color at x,y size28: words     free sketch label
      image shot[Login screen]                image placeholder (dashed box)
      frame zone[Backend] {api, db}           frame = chapter block
      a -> b   arrow (compiler routes: straight if adjacent+aligned,
@@ -635,8 +639,207 @@
 
   var EDGE_RE = /^(.+?)\s*(<->|-\.->|==>|~>|->|--)\s*(?:\|([^|]{0,120})\|\s*)?(.+)$/;
 
+
+  // ---- free sketch primitives (owner 2026-12-25) ----
+  // The board is a hand, not only a diagram kit: when the user asks to
+  // draw/sketch a thing (a mango tree, a house, a face), the model
+  // places shapes/strokes itself on a 1000x700 canvas and this compiler
+  // turns them into real Excalidraw elements. Diagram DSL above stays
+  // semantic (compiler owns layout); sketch lines carry coordinates
+  // because a sketch IS its geometry. No rules on what may be sketched.
+  var SKETCH_COLORS = { black:"#1e1e1e", white:"#ffffff", gray:"#868e96", grey:"#868e96",
+    red:"#e03131", orange:"#e8590c", yellow:"#f08c00", gold:"#fab005", green:"#2b8a3e",
+    darkgreen:"#1e6b2e", lightgreen:"#94d82d", blue:"#1971c2", sky:"#4dabf7",
+    purple:"#6741d9", pink:"#e64980", brown:"#8d5524", darkbrown:"#5c3a1e",
+    tan:"#d9a066", cream:"#fff3bf", teal:"#0ca678" };
+  function sketchColor(tok) {
+    if (!tok) return null;
+    var t = String(tok).toLowerCase();
+    if (t === "none" || t === "transparent") return "transparent";
+    if (/^#[0-9a-f]{6}$/.test(t)) return t;
+    if (/^#[0-9a-f]{3}$/.test(t)) return "#" + t[1]+t[1]+t[2]+t[2]+t[3]+t[3];
+    return SKETCH_COLORS[t] || null;
+  }
+  var SKETCH_LINE_RE = /^(path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b/i;
+  var SKETCH_TEXT_RE = /^text\s+([A-Za-z][\w-]{0,23})\b[^:]*\bat\s+-?\d/i;
+  function isSketchLine(line) {
+    var t = String(line || "").trim();
+    return SKETCH_LINE_RE.test(t) || SKETCH_TEXT_RE.test(t);
+  }
+  function parseSketchStyle(rest) {
+    var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false };
+    var toks = String(rest || "").split(/\s+/).filter(Boolean);
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i], low = tok.toLowerCase();
+      if (low === "fill" && toks[i + 1]) { st.fill = sketchColor(toks[++i]); continue; }
+      if (/^fill[:=]/.test(low)) { st.fill = sketchColor(low.slice(5)); continue; }
+      if (/^w[1-8]$/.test(low)) { st.width = Number(low[1]); continue; }
+      if (/^opacity[:=]?\d{1,3}$/.test(low)) { st.opacity = Math.min(100, Number(low.replace(/\D/g, ""))); continue; }
+      if (/^rot-?\d{1,3}$/.test(low)) { st.angle = Number(low.slice(3)) * Math.PI / 180; continue; }
+      if (low === "dashed") { st.dashed = true; continue; }
+      var c = sketchColor(tok);
+      if (c && !st.stroke) st.stroke = c;
+    }
+    return st;
+  }
+  function sketchPoints(text) {
+    var pts = [], re = /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g, m;
+    while ((m = re.exec(String(text || ""))) && pts.length < 60) {
+      var x = Number(m[1]), y = Number(m[2]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      pts.push([Math.max(-200, Math.min(1400, x)), Math.max(-200, Math.min(1000, y))]);
+    }
+    return pts.length >= 2 ? pts : null;
+  }
+  function smoothPoints(pts) { // Catmull-Rom sampling: hand-like curve
+    if (pts.length < 3) return pts;
+    var out = [pts[0]];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1],
+          p3 = pts[Math.min(pts.length - 1, i + 2)];
+      for (var k = 1; k <= 6; k++) {
+        var t = k / 6, t2 = t * t, t3 = t2 * t;
+        out.push([0, 1].map(function (a) {
+          return Math.round(0.5 * ((2 * p1[a]) + (-p0[a] + p2[a]) * t +
+            (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2 +
+            (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3));
+        }));
+      }
+    }
+    return out.slice(0, 160);
+  }
+  function sketchElement(line) {
+    var t = String(line || "").trim(), m;
+    if ((m = /^text\s+([A-Za-z][\w-]{0,23})\b([^:]*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*:\s*(.+)$/i.exec(t))) {
+      var fs = Math.max(12, Math.min(64, Number(m[5] || 24)));
+      var txt = clean(scrubPlain(m[6]), 120);
+      if (!txt) return { error: "sketch text needs words: " + t.slice(0, 60) };
+      var stt = parseSketchStyle(m[2]);
+      return { el: { id: m[1], type: "text", x: Math.round(Number(m[3])), y: Math.round(Number(m[4])),
+        width: Math.ceil(measure(txt, fs)) + 8, height: Math.round(fs * 1.3), text: txt,
+        fontSize: fs, strokeColor: stt.stroke || "#1e1e1e", opacity: stt.opacity,
+        angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
+        groupIds: ["sl-sketch"] } };
+    }
+    m = /^(path|curve|poly|polygon)\s+([A-Za-z][\w-]{0,23})\b([^:]*):\s*(.+)$/i.exec(t);
+    if (m) {
+      var kind = m[1].toLowerCase(), pts = sketchPoints(m[4]);
+      if (!pts) return { error: "sketch " + kind + " needs x,y points: " + t.slice(0, 60) };
+      var st = parseSketchStyle(m[3]);
+      if (kind === "curve") pts = smoothPoints(pts);
+      if (kind === "poly" || kind === "polygon") pts = pts.concat([pts[0]]);
+      var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+      var x1 = Math.min.apply(null, xs), y1 = Math.min.apply(null, ys);
+      return { el: { id: m[2], type: "line", x: Math.round(x1), y: Math.round(y1),
+        width: Math.round(Math.max.apply(null, xs) - x1), height: Math.round(Math.max.apply(null, ys) - y1),
+        points: pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; }),
+        strokeColor: st.stroke || "#1e1e1e",
+        backgroundColor: st.fill || "transparent", fillStyle: "solid",
+        strokeWidth: st.width, strokeStyle: st.dashed ? "dashed" : "solid",
+        roughness: 1, opacity: st.opacity, angle: st.angle,
+        roundness: kind === "curve" ? { type: 2 } : null,
+        customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
+    }
+    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
+    if (m) {
+      var shape = m[1].toLowerCase(), cx = Number(m[4]), cy = Number(m[5]);
+      var w = Number(m[7]), h = m[8] ? Number(m[8]) : w;
+      if (m[6] && !m[8]) { w *= 2; h *= 2; } // r55 = radius
+      w = Math.max(4, Math.min(1200, w)); h = Math.max(4, Math.min(900, h));
+      var ss = parseSketchStyle(m[3]);
+      var base = { id: m[2], x: Math.round(cx - w / 2), y: Math.round(cy - h / 2),
+        width: Math.round(w), height: Math.round(h),
+        strokeColor: ss.stroke || "#1e1e1e", backgroundColor: ss.fill || "transparent",
+        fillStyle: "solid", strokeWidth: ss.width,
+        strokeStyle: ss.dashed ? "dashed" : "solid", roughness: 1,
+        opacity: ss.opacity, angle: ss.angle,
+        customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] };
+      if (shape === "triangle") {
+        var tp = [[cx, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2], [cx, cy - h / 2]];
+        base.type = "line";
+        base.points = tp.map(function (p) { return [Math.round(p[0] - base.x), Math.round(p[1] - base.y)]; });
+      } else {
+        base.type = /^(blob|ellipse|circle|oval)$/.test(shape) ? "ellipse"
+          : shape === "diamond" ? "diamond" : "rectangle";
+        if (base.type === "rectangle") base.roundness = { type: 3 };
+      }
+      return { el: base };
+    }
+    return { error: "unparsed sketch line: " + t.slice(0, 60) };
+  }
+  function compileSketch(src, sketchLines) {
+    var doc = parse(src), errors = [], warnings = [], els = [], seen = {};
+    if (doc.title) els.push({ id: "sl-title", type: "text", x: 60, y: 24,
+      width: Math.ceil(measure(doc.title, 30)) + 8, height: 40, text: doc.title,
+      fontSize: 30, strokeColor: "#1e1e1e",
+      customData: { slTitle: true, slOwner: "teacher" } });
+    sketchLines.slice(0, 80).forEach(function (line) {
+      var r = sketchElement(line);
+      if (r.error) { errors.push(r.error); return; }
+      if (seen[r.el.id]) { // repeated id: keep both, suffix later ones
+        var n = 2; while (seen[r.el.id + "-" + n]) n++;
+        r.el.id = r.el.id + "-" + n;
+      }
+      seen[r.el.id] = 1; els.push(r.el);
+    });
+    if (sketchLines.length > 80) warnings.push("sketch cap 80 elements: extra strokes dropped");
+    var bounds = { x1: 1e9, y1: 1e9, x2: -1e9, y2: -1e9 };
+    els.forEach(function (e) {
+      var b = boundsOfEl(e);
+      bounds.x1 = Math.min(bounds.x1, b[0]); bounds.y1 = Math.min(bounds.y1, b[1]);
+      bounds.x2 = Math.max(bounds.x2, b[0] + b[2]); bounds.y2 = Math.max(bounds.y2, b[1] + b[3]);
+    });
+    if (bounds.x1 > bounds.x2) bounds = { x1: 0, y1: 0, x2: 0, y2: 0 };
+    var narration = doc.steps.map(function (st) { return st.narration || ""; })
+      .filter(Boolean).join(" ");
+    var step = { narration: narration, skeletons: els,
+      ids: els.map(function (e) { return e.id; }), actions: [], units: [els.map(function (e) { return e.id; })] };
+    return { title: doc.title, layout: "sketch", steps: [step], all: els,
+      allIds: step.ids.slice(), errors: errors, warnings: warnings,
+      summary: ((doc.title ? doc.title + ": " : "") + "sketch " +
+        els.filter(function (e) { return e.id !== "sl-title"; })
+          .map(function (e) { return e.id; }).join(", ")).slice(0, 1200),
+      bounds: bounds, overviewBounds: bounds, titleBounds: null,
+      geometry: { width: Math.round(bounds.x2 - bounds.x1),
+        height: Math.round(bounds.y2 - bounds.y1), routes: {}, chapters: 0,
+        verifyOk: !errors.length },
+      counts: { nodes: els.length, edges: 0, elements: els.length, steps: 1 } };
+  }
+
   function compile(src, opts) {
     opts = opts || {};
+    // Free sketch lines bypass diagram layout entirely (a sketch is its
+    // geometry). Mixed blocks: diagram compiles normally, sketch lands
+    // as its own step below it.
+    var rawLines = String(src == null ? "" : src).split("\n");
+    var sketchLines = rawLines.filter(isSketchLine);
+    if (sketchLines.length) {
+      var otherLines = rawLines.filter(function (l) { return !isSketchLine(l); });
+      var meaningful = otherLines.some(function (l) {
+        var t = l.trim();
+        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0;
+      });
+      var sketch = compileSketch(src, sketchLines.map(function (l) { return l.trim(); }));
+      if (!meaningful) return sketch;
+      var base = compile(otherLines.join("\n"), opts);
+      var dx = base.bounds.x1 - sketch.bounds.x1, dy = base.bounds.y2 + 100 - sketch.bounds.y1;
+      sketch.all.forEach(function (e) { e.x += dx; e.y += dy; });
+      var mergedBounds = { x1: Math.min(base.bounds.x1, sketch.bounds.x1 + dx),
+        y1: base.bounds.y1, x2: Math.max(base.bounds.x2, sketch.bounds.x2 + dx),
+        y2: sketch.bounds.y2 + dy };
+      base.steps.push(sketch.steps[0]);
+      base.all = base.all.concat(sketch.all);
+      base.allIds = base.allIds.concat(sketch.allIds);
+      base.errors = base.errors.concat(sketch.errors);
+      base.warnings = base.warnings.concat(sketch.warnings);
+      base.bounds = mergedBounds; base.overviewBounds = mergedBounds;
+      base.geometry.width = Math.round(mergedBounds.x2 - mergedBounds.x1);
+      base.geometry.height = Math.round(mergedBounds.y2 - mergedBounds.y1);
+      base.counts.elements = base.all.length;
+      base.counts.steps = base.steps.length;
+      base.summary = (base.summary + " | " + sketch.summary).slice(0, 1200);
+      return base;
+    }
     var doc = parse(src), nodes = {}, order = [], edges = [], frames = [];
     var errors = doc.errors.slice(), warnings = doc.warnings.slice();
     var stepOf = {}, declOf = {};
@@ -2202,6 +2405,7 @@
     var dslLine = function (line) {
       var t = line.trim();
       return /^(?:title|layout|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|group|front|back)\b[^\n]*[:\[\{]/.test(t) ||
+        /^(?:path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+[A-Za-z][\w-]*\b[^\n]*(?::|\bat\s+-?\d)/.test(t) ||
         /^[A-Za-z][\w-]*\s*(?:\(\(|\[|\{|\()/.test(t) ||
         /^(?:arrow|line)\s+[A-Za-z][\w-]*\s*(?:->|--|to)\s*[A-Za-z]/.test(t) ||
         /^[A-Za-z][\w-]*\s*(?:->|~>|-.->|==>|<->|--)\s*[A-Za-z]/.test(t);
@@ -2288,6 +2492,10 @@
       if (e.type === "text" && e.customData &&
           (e.customData.slLabelFor || e.customData.slIndexFor || e.customData.slTitle)) return;
       var label = (e.label && e.label.text) || e.text || labelOf[e.id] || e.name || "";
+      if ((e.type === "arrow" || e.type === "line") && e.customData && e.customData.slSketch) {
+        if (!known[e.id]) push(adds, "add", { id: e.id, label: e.id, type: "line" });
+        return;
+      }
       if (e.type === "arrow" || e.type === "line") {
         var from = e.start && e.start.id, to = e.end && e.end.id;
         if (!from || !to) {

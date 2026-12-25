@@ -54,6 +54,16 @@ body.is-board .as-fab { display: none; }
   background: var(--surface); color: var(--accent); cursor: pointer;
   box-shadow: var(--shadow-pop); }
 .bd-fab:hover { background: var(--hover); }
+.bd-suggest { position: absolute; right: calc(62px + env(safe-area-inset-right, 0px));
+  top: calc(50% - 86px); z-index: 31; display: flex; align-items: flex-start; gap: 2px;
+  max-width: min(260px, calc(100vw - 84px)); padding: 8px 6px 8px 12px;
+  border: 1px solid var(--border-soft); border-radius: 16px 16px 4px 16px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); }
+.bd-suggest[hidden] { display: none; }
+.bd-suggest__main { border: 0; background: none; color: inherit; font: inherit;
+  font-size: 0.85rem; line-height: 1.35; text-align: left; cursor: pointer; padding: 2px 0; }
+.bd-suggest__x { border: 0; background: none; color: var(--muted, inherit);
+  font-size: 1rem; line-height: 1; cursor: pointer; padding: 2px 4px; min-width: 28px; min-height: 28px; }
 .bd-spark { width: 22px; height: 22px; fill: none; stroke: var(--accent);
   stroke-width: 1.8; stroke-linejoin: round; flex: none; }
 

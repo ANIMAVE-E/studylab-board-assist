@@ -555,7 +555,7 @@
     var t=String(q||"").trim();
     if(!t) return false;
     if(/^(hi+|hello|hey+|yo|thanks|thank you|ok|okay|bye|good (morning|afternoon|evening|night)|how are you|what'?s up)\b[^.?!]{0,40}[.?!]?$/i.test(t)) return false;
-    return /\b(draw|write|explain|teach|show|diagram|board|note|label|make|create|describe|samjha|likho|banao)\b/i.test(t);
+    return /\b(draw|sketch|paint|write|explain|teach|show|diagram|board|note|label|make|create|describe|samjha|likho|banao)\b/i.test(t);
   }
   function cleanMsgs(list) {
     return (Array.isArray(list) ? list : []).filter(function (m) { return m && typeof m.t === "string"; })
@@ -1543,12 +1543,14 @@
     "Chat management: action: list-chats | action: delete-chat current or exact chat ID/title | action: delete-all-chats. The host requests explicit approval for chat deletion; canvas clear is separate. " +
     "Board capabilities: Excalidraw tools accept [[draw]]...[[/draw]] DSL statements. Tool, action and toggle directives control native UI. " +
     "EXACT FORM (copy it; NEVER a code fence, never ```excalidraw, never raw JSON): [[draw]]\ntitle: Firmware\nfw[Firmware|service]\ntext def[Stored in flash memory; controls the hardware]\nfw -> def\n[[/draw]] One statement per line, labels on one line. Put the explanation INSIDE the draw block as text/sticky/shape labels; after the block write ONE short chat line only and do not repeat the board content in chat. Chat-only text does not change the board. " +
-    "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve]) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
+    "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve], or free path/curve/poly strokes in SKETCH below) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
     "MORE TOOLS: Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
     "SIDEBAR: Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
     "MENU: Open (open a saved .excalidraw file; action: open-file picker, action: load-scene <url> loads directly) | Save to... (save board file; action: save downloads .excalidraw) | Export image... (action: export png|svg|json downloads, action: export-image opens the dialog) | Command palette (action: command-palette) | Find on canvas (action: open-find, action: find <text>) | Help (action: help) | Clear the canvas (removes elements; conversation is retained). Explicit chat deletion is separate | Light mode (toggle light/dark theme) | Canvas background (colour swatch for board background) | Preferences (opens Preferences submenu below). " +
     "PREFERENCES SUBMENU (hamburger > Preferences): Select on Wrap/Overlap (Wrap = selection box must fully contain element; Overlap = touching is enough) | Input Trackpad/Mouse (gesture style for pan/zoom) | Tool lock (keep tool active after each use instead of returning to selection) | Snap to objects (elements snap-align to each other while moving) | Toggle grid (show/hide background grid) | Zen mode (hide UI chrome, canvas only) | View mode (read-only viewing, no editing) | Canvas & Shape properties (panel for stroke/fill/opacity/font of selected shapes) | Arrow binding (checked = arrows stick to shapes and follow when moved; your DSL arrows are bound) | Snap to midpoints (checked = arrows/connections snap to shape side midpoints) | Toolbar hints (checked = tool name hints shown). You CAN flip every one of these yourself with toggle: lines (grid/zen/view/snap to objects/arrow binding/snap to midpoints/toolbar hints/tool lock on|off, box-selection wrap|overlap, input trackpad|mouse, theme light|dark, canvas background <colour>). " +
     "UNDO/REDO: undo arrow reverses last board change, redo reapplies it. AI STARS (orange, right): opens/closes this AI Assist chat; Board On/Off chip in chat composer connects/disconnects you from the board. " +
+    "SKETCH (draw a thing itself, not a diagram of it): inside [[draw]], coordinates on a 1000x700 canvas, origin top-left. path id #color w4: x,y x,y ... (straight strokes) | curve id #color w4: x,y ... (smooth hand curve) | poly id #color fill #color: x,y ... (closed filled shape) | ellipse/circle/rect/diamond/triangle id #color fill #color at cx,cy 120x80 (centre + size; circle r60 also ok) | text id #color at x,y size28: words. Colours: hex or names (green darkgreen lightgreen brown tan orange gold yellow red blue sky purple pink gray black). Modifiers: w1-w8 stroke, fill none, opacity80, rot15, dashed. Tiny example, a tree: [[draw]]\ntitle: Mango Tree\npoly trunk brown fill tan: 470,620 490,360 530,360 555,620\nblob canopy darkgreen fill lightgreen at 510,220 420x300\nellipse mango1 orange fill gold at 420,280 36x46\npath ground green w4: 140,620 880,620\n[[/draw]] Sketch objects with shapes/strokes/colours like a person drawing; labels only if they help. Teaching topics still get diagrams/explanations as above. " +
+    "BOARD UPDATES: each turn's board state starts with an updates line when something changed since your last turn: library items/icons the user loaded or removed (new ones flagged, with kind/text), elements the user added or removed, tool/toggle changes. The library inventory below is always current; place any item with action: insert-library <number|id|text>. " +
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
     "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
     "AI CURSOR: native board actions are applied and verified in order; the pointer previews each action. The host changes the board only for actual emitted drawing blocks or tool directives. Plain chat text ends the turn and does not change the board. An observation directive requests the next response with actual board tool results. " +
@@ -1586,7 +1588,7 @@
       libraryReturnUrl: encodeURIComponent(location.origin + location.pathname + "#/board"),
       onLibraryChange: function (items) {
         if (!current()) return;
-        S.library = items; save();
+        noteLibraryChange(items, true); save();
       },
       onChange: function (elements, appState, files) {
         if (!current()) return; // stale mount: never save/reset/append
@@ -1671,7 +1673,7 @@
         : Promise.resolve();
       return ready.then(function () {
         if (!current()) return null;
-        takePendingLibrary(); return S.api;
+        takePendingLibrary(); startBoardWatcher(); return S.api;
       });
     }, function (err) {
       // Timeout/failure: a handle that still arrives late is destroyed,
@@ -2636,6 +2638,52 @@
     return String((e && (e.text || e.originalText || e.name ||
       (e.customData && e.customData.label))) || "").replace(/\s+/g, " ").trim();
   }
+  // Background awareness (owner 2026-12-25): whatever changes on the
+  // board while the model is idle -- library items/icons loaded or
+  // removed, elements the user adds/draws/removes, tool/toggle flips --
+  // reaches the model next turn as a compact updates line, diffed
+  // against the last board state sent. Information, not a rule.
+  function libraryItemSummary(it, idx) {
+    var els = (it && it.elements) || [], types = {};
+    els.forEach(function (e) { if (e && e.type) types[e.type] = (types[e.type] || 0) + 1; });
+    var texts = els.map(elText).filter(Boolean).slice(0, 2);
+    return "library[" + (idx + 1) + "] id=" + ((it && it.id) || "?") +
+      " kind=" + (Object.keys(types).map(function (k) { return k + ":" + types[k]; }).join(",") || "empty") +
+      (texts.length ? " \"" + texts.join(" / ").slice(0, 80) + "\"" : "");
+  }
+  function boardUpdatesText(st, els) {
+    var lib = Array.isArray(S.library) ? S.library : [];
+    var libIds = {}, elIds = {};
+    lib.forEach(function (it) { if (it && it.id) libIds[it.id] = it; });
+    (els || []).forEach(function (e) { if (e && e.id && !e.isDeleted) elIds[e.id] = e; });
+    var toolSig = [st.activeTool && st.activeTool.type, st.theme, !!st.gridModeEnabled,
+      !!st.zenModeEnabled, !!st.viewModeEnabled, st.viewBackgroundColor].join("|");
+    var seen = S._seenBoard;
+    S._seenBoard = { lib: libIds, els: elIds, tool: toolSig };
+    if (!seen) return ""; // first state sent is the baseline, not an update
+    var bits = [];
+    lib.forEach(function (it, i) {
+      if (it && it.id && !seen.lib[it.id])
+        bits.push("NEW library item loaded: " + libraryItemSummary(it, i) +
+          " (place it with action: insert-library " + (i + 1) + ")");
+    });
+    Object.keys(seen.lib).forEach(function (id) {
+      if (!libIds[id]) bits.push("library item removed: id=" + id);
+    });
+    var added = Object.keys(elIds).filter(function (id) {
+      return !seen.els[id] && !(elIds[id].customData && elIds[id].customData.slOwner === "teacher");
+    });
+    if (added.length) bits.push("user added " + added.length + " element(s): " +
+      added.slice(0, 12).map(function (id) {
+        var e = elIds[id], t = elText(e);
+        return e.type + " " + id + (t ? " \"" + t.slice(0, 40) + "\"" : "");
+      }).join(", ") + (added.length > 12 ? ", +" + (added.length - 12) + " more" : ""));
+    var removed = Object.keys(seen.els).filter(function (id) { return !elIds[id]; });
+    if (removed.length) bits.push("elements removed: " + removed.slice(0, 12).join(",") +
+      (removed.length > 12 ? ", +" + (removed.length - 12) + " more" : ""));
+    if (seen.tool !== toolSig) bits.push("tool/toggles now: " + toolSig.replace(/\|/g, " "));
+    return bits.length ? "updates since your last turn: " + bits.join("; ") : "";
+  }
   function boardFullStateText(scope) {
     // Everything the AI can see: appState (tool/toggles/menus/dialogs/
     // selection/camera), every element, files, and the whole library.
@@ -2648,6 +2696,8 @@
       var counts = {};
       els.forEach(function (e) { counts[e.type] = (counts[e.type] || 0) + 1; });
       var lines = [];
+      var upd = boardUpdatesText(st, els);
+      if (upd) lines.push(upd);
       lines.push("chat=" + (S.chatId || "?") + " elements=" + els.length +
         " deleted=" + Math.max(0, all.length - els.length) +
         " byType=" + (Object.keys(counts).map(function (k) {
@@ -2687,10 +2737,8 @@
       var lib = Array.isArray(S.library) ? S.library : [], lp=/^library\s+(\d+)$/i.exec(scope||""), libPage=lp?Math.max(1,Number(lp[1])):1, libStart=(libPage-1)*60;
       lines.push("libraryItems=" + lib.length+" page "+libPage+"/"+Math.max(1,Math.ceil(lib.length/60)));
       lib.slice(libStart, libStart+60).forEach(function (it, i) {
-        var texts = (it.elements || []).map(elText).filter(Boolean).slice(0, 3);
-        lines.push("library[" + (libStart+i + 1) + "] id=" + (it.id || "?") +
-          " elements=" + ((it.elements || []).length) +
-          (texts.length ? " \"" + texts.join(" / ").slice(0, 100) + "\"" : ""));
+        lines.push(libraryItemSummary(it, libStart + i) +
+          " elements=" + ((it.elements || []).length));
       });
       if (lib.length > libStart+60) lines.push("More library items: [[observe: library "+(libPage+1)+"]]");
       return lines.join("\n");
@@ -3427,7 +3475,7 @@
     }).then(function (items) {
       libMine.importingLib = false;
       if (S !== libMine) return true; // route left: never paint/save stale
-      if (Array.isArray(items)) { S.library = items; saveNow(); }
+      if (Array.isArray(items)) { noteLibraryChange(items, true); saveNow(); }
       setStatus("Library added \u2014 tap an item in the library panel to place it.");
       paintChats();
       return true;
@@ -3444,7 +3492,7 @@
     if (!api || !api.updateLibrary || S.importingLib) return;
     api.updateLibrary({ libraryItems: function (curr) { return curr; } })
       .then(function (items) {
-        if (S === mine && Array.isArray(items)) { S.library = items; save(); }
+        if (S === mine && Array.isArray(items)) { noteLibraryChange(items, true); save(); }
       }, function () {});
   }
   function takePendingLibrary() {
@@ -3475,6 +3523,70 @@
   }
 
   // ---- dashboard panel (left rail on desktop, bottom sheet on phones) ---
+  // Occasional thinking-cloud suggestion (owner 2026-12-25): when the
+  // user loads new library items/icons and Assist is idle, a small
+  // dismissible cloud near the stars may ask "Shall I make something
+  // like this?" -- at most once per new item per session, never spam,
+  // and no model call/spend until the user taps and sends.
+  function noteLibraryChange(items, suggest) {
+    var prev = Array.isArray(S.library) ? S.library : null;
+    S.library = items;
+    if (!suggest || !prev || !Array.isArray(items)) return;
+    var known = {};
+    prev.forEach(function (it) { if (it && it.id) known[it.id] = 1; });
+    var fresh = items.filter(function (it) { return it && it.id && !known[it.id]; });
+    if (fresh.length) maybeSuggestLibrary(fresh, items);
+  }
+  function maybeSuggestLibrary(fresh, lib) {
+    if (!S || S.panel || S.busy || !S.el) return;
+    S._suggestShown = S._suggestShown || {};
+    var item = null, idx = -1;
+    (lib || []).forEach(function (it, i) {
+      if (!item && fresh.indexOf(it) >= 0 && !S._suggestShown[it.id]) { item = it; idx = i; }
+    });
+    if (!item) return;
+    S._suggestShown[item.id] = 1; // once per new item this session
+    // Random-ish and minimal (owner 2026-12-25): not every new pack
+    // gets a cloud, and never two clouds close together.
+    if (Date.now() - (S._suggestLastAt || 0) < 10 * 60 * 1000) return;
+    if (Math.random() > 0.6) return;
+    S._suggestLastAt = Date.now();
+    var texts = (item.elements || []).map(elText).filter(Boolean);
+    var name = texts[0] || ("library item " + (idx + 1));
+    S._suggestPrompt = "Use the new library item " + (idx + 1) +
+      (texts[0] ? " (\"" + texts[0].slice(0, 60) + "\")" : "") +
+      " and make something like this on the board";
+    var chip = S.el.querySelector(".bd-suggest");
+    if (!chip) return;
+    chip.querySelector(".bd-suggest__main").textContent =
+      "New in your library: " + name.slice(0, 48) + ". Shall I make something like this?";
+    chip.hidden = false;
+    blog("suggest", "library suggestion shown for item " + (idx + 1));
+    clearTimeout(S._suggestTimer);
+    S._suggestTimer = setTimeout(function () { if (chip) chip.hidden = true; }, 30000);
+  }
+  function hideSuggest() {
+    var chip = S && S.el && S.el.querySelector(".bd-suggest");
+    if (chip) chip.hidden = true;
+    if (S) clearTimeout(S._suggestTimer);
+  }
+  // Background watcher (owner 2026-12-25): the host keeps an eye on
+  // the board/library by itself while idle -- debounced poll, no model
+  // call, no spend. New library items flow into noteLibraryChange
+  // (awareness next turn + occasional random cloud above); scene
+  // changes are already captured by onChange and diffed next turn.
+  function startBoardWatcher() {
+    if (!S || S._watchTimer) return;
+    var mine = S;
+    S._watchTimer = setInterval(function () {
+      if (S !== mine) { clearInterval(mine._watchTimer); return; }
+      if (document.hidden || S.busy || S.importingLib) return;
+      syncLibrary();
+    }, 4000);
+  }
+  function stopBoardWatcher() {
+    if (S && S._watchTimer) { clearInterval(S._watchTimer); S._watchTimer = null; }
+  }
   function setPanel(open) {
     if (!S) return;
     if (open && !mobileComposer()) { // Phone fix: library/find sidebar (z93) covered the Assist
@@ -5484,7 +5596,7 @@
       if (["low","medium","high","max"].indexOf(effort) < 0) effort = "low";
       var set = metaSettings(lm);
       var sys = "You are a helpful AI assistant. Chat management tools: action: list-chats; action: delete-chat current or an exact chat ID/title; action: delete-all-chats. Emit a chat management action alone on a line. The host shows the exact chat scope in an approval dialog; deletion happens only if the user taps Delete. Do not claim deletion until the host confirms. Canvas clear is separate.";
-      if (body.boardMode) sys += " When Board is On, the Excalidraw canvas is the shared classroom: the chat window is for normal conversation, requests, and learner input. Write the actual explanations, notes, worked examples, questions, labels, and diagrams directly on the board using its tools, so the learner can study there even with chat closed. A light suggestion, not a rule: picture the board as a wide horizontal blackboard, like a teacher's classroom board or an A4 page, and write across its width in readable sections and rows, the way a student enjoys reading (zooming in is fine), rather than squeezing a whole lesson into one narrow vertical column or running endlessly left to right. Slow down like a teacher: a proper diagram, its explanation under it, then the next diagram, only as much at a time as a human can take in, instead of dumping everything and finishing. You decide how to teach. Read the existing board and continue naturally; choose the approach and tools yourself. When Board is Off, chat is a normal conversation.";
+      if (body.boardMode) sys += " When Board is On, the Excalidraw canvas is the shared classroom: the chat window is for normal conversation, requests, and learner input. Write the actual explanations, notes, worked examples, questions, labels, and diagrams directly on the board using its tools, so the learner can study there even with chat closed. A light suggestion, not a rule: picture the board as a wide horizontal blackboard, like a teacher's classroom board or an A4 page, and write across its width in readable sections and rows, the way a student enjoys reading (zooming in is fine), rather than squeezing a whole lesson into one narrow vertical column or running endlessly left to right. Slow down like a teacher: a proper diagram, its explanation under it, then the next diagram, only as much at a time as a human can take in, instead of dumping everything and finishing. The board is not only for diagrams: if the user asks you to draw or sketch a thing itself (a tree, a house, a face, anything), sketch the thing with shapes, strokes and colours like a person drawing on the board, labels only if they help; teaching topics get diagrams and explanations. You decide how to teach and draw. Read the existing board and continue naturally; choose the approach and tools yourself. When Board is Off, chat is a normal conversation.";
       if (body.boardMode) sys += " Screen right now: " + (typeof innerWidth!=="undefined"?innerWidth:"?") + "x" + (typeof innerHeight!=="undefined"?innerHeight:"?") + " CSS px, " + (typeof innerWidth!=="undefined"&&innerWidth<900?"a phone":"a laptop/desktop") + ". That is just information so you can judge how your writing will look on this screen.";
       if (body.boardMode) sys += " You are connected to the user's Excalidraw board. You can use its tools; NO user-only options for ordinary board actions. To execute an action emit the documented DSL, not a prose claim; never claim a tool is selected without its tool directive. " +
         BOARD_TOOL_KNOWLEDGE + " Normal conversation can be answered in chat. Board teaching uses board text, shapes and other native tools. Use exact IDs for existing elements. " +
@@ -6103,7 +6215,7 @@
   }
 
   // ---- page --------------------------------------------------------------
-  function teardown() { if(S&&S.hintTimer)clearInterval(S.hintTimer);
+  function teardown() { stopBoardWatcher(); if(S&&S.hintTimer)clearInterval(S.hintTimer);
     if (!S) return;
     clearInterval(S.refreshTimer);
     if (boardOwnerCurrent()) {
@@ -6161,6 +6273,8 @@
         '<div class="bd-board"><p class="bd-loading" role="status">Loading the board\u2026</p></div>' +
         '<button type="button" class="bd-fab" data-bd="panel" aria-expanded="false" aria-haspopup="true" ' +
           'aria-label="Open AI Assist" title="AI Assist: teach me on this board">' + SPARK + '<span class="bd-mobile-bot">'+mobileGlyph("bot")+'</span></button>'  +
+        '<div class="bd-suggest" hidden role="status"><button type="button" class="bd-suggest__main" data-bd="suggest"></button>' +
+          '<button type="button" class="bd-suggest__x" data-bd="suggest-dismiss" aria-label="Dismiss suggestion">\u00d7</button></div>' +
         /* Normal teacher bar (N5): gate actions + compact answer
            affordance. No step counter, Next/Previous or Replay here. */
         '<p class="bd-status" aria-live="polite"></p>' +
@@ -6644,6 +6758,10 @@
         try { localStorage.setItem("studylab:board-ai-v1", S.boardAI ? "1" : "0"); } catch (e) {}
         blog("board-ai", S.boardAI ? "on" : "off"); paintComposer(); paintMetaSettings(true);
         setStatus(S.boardAI ? "Board On — AI can draw with all board tools." : "Board Off — plain chat only."); }
+      else if (act === "suggest") { hideSuggest(); setPanel(true);
+        var inpS = elInner.querySelector("#bdIn");
+        if (inpS && S._suggestPrompt) { inpS.value = S._suggestPrompt; inpS.focus(); paintComposer(); } }
+      else if (act === "suggest-dismiss") hideSuggest();
       else if (act === "panel-close") setPanel(false);
       else if (act === "controls") { S.packpop=false;paintPack();S.memoryOnly=false;setPacePop(false,false); S.controls = !S.controls; setBoardEffortOpen(false,false); S.modelpop=false; paintModel(); closeComposerMenu(); if (S.controls && innerWidth < 1200 && S.chatsOpen) setPane(false); paintPanel(); if(S.controls) { var first=elInner.querySelector("#bdOpts button:not([disabled])"); if(first)first.focus(); } }
       else if (act === "composer-queue") {
