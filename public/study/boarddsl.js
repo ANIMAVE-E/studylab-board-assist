@@ -2592,6 +2592,8 @@
   function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
   function isPulseEl(e) { return !!(e && e.customData && e.customData.slPulse); }
   function ownerOfEl(e, teacherIds) {
+    if (e && e.customData && (e.customData.slOwner === "teacher" || e.customData.slLibrary))
+      return "teacher"; // model-inserted (incl. library icons) is the model's own work
     return e && teacherIds && Object.prototype.hasOwnProperty.call(teacherIds, e.id)
       ? "teacher" : "student";
   }
@@ -3079,12 +3081,11 @@
               "clear-all needs explicit confirmed permission; nothing was erased",
               "erase exact teacher-owned ids, or ask the student to confirm clear-all");
         } else {
+          // No ownership restriction on erase (owner direction
+          // 2026-12-25: model fully free, no guardrail layer). The
+          // old student-owned block stopped the model erasing the
+          // library icons it had inserted itself. Exact id only.
           err = ref(p.id, "erase");
-          if (!err && owner[p.id] !== "teacher" && !opts.allowStudentErase)
-            err = nativeError("permission_required",
-              "id " + p.id + " is " + owner[p.id] + "-owned; teacher erase is " +
-              "teacher-owned only by default",
-              "leave student/library work in place, or get explicit permission", p.id);
         }
       }
       if (!err && (action.op === "focus" && !adapter.focus && !adapter.pan ||
@@ -3187,8 +3188,7 @@
         var x1 = fb[0] + fb[2] / 2, y1 = fb[1] + fb[3] / 2;
         var x2 = tb2[0] + tb2[2] / 2, y2 = tb2[1] + tb2[3] / 2;
         var vx = x2 - x1, vy = y2 - y1;
-        if (!vx && !vy) throw nativeError("geometry_overlap", "Endpoints overlap",
-          "Move or choose distinct endpoints before connecting", p.id);
+        if (!vx && !vy) { vx = 80; x2 += 80; } // overlapping endpoints: nudge, never reject the draw
         function surfaceOffset(b) { return Math.min((b[2] / 2 + 8) / Math.abs(vx),
           (b[3] / 2 + 8) / Math.abs(vy)); }
         var st = surfaceOffset(fb), et = surfaceOffset(tb2);
@@ -3210,9 +3210,10 @@
           var curve2=[[x1,y1],[mx+(y2-y1)*bend/len,my-(x2-x1)*bend/len],[x2,y2]];
           if(pathClear(curve1))path=curve1;
           else if(pathClear(curve2))path=curve2;
-          else throw nativeError("geometry_overlap","No obstacle-free curved connector");
+          // else keep the direct path: crossing is a note, not a rejection
         }
-        if (p.points && !pathClear(path)) throw nativeError("geometry_overlap", "Custom path crosses a board element");
+        // Custom/model path crossing existing work is non-fatal:
+        // keep the requested path (postflight notes it), apply rest.
         if (!pathClear(path)) {
           path = null;
           [-1,1].some(function (side) {
@@ -3224,7 +3225,7 @@
             if (!pathClear(candidate)) return false;
             path = candidate; return true;
           });
-          if (!path) throw nativeError("geometry_overlap", "Connection crosses existing board content", "Use a nearer free region or choose another exact endpoint", p.id);
+          if (!path) path = [[x1,y1],[x2,y2]]; // crossing: direct route + note, whole draw stands
         }
         x1=path[0][0]; y1=path[0][1];
         var labelAt = null, labelW = Math.round(measure(p.label || "",22))+8;
@@ -3244,7 +3245,8 @@
           labelAt = placements.find(function(v) { return !shapeBlocks.some(function(ob) {
             return v[0]<ob.x2 && v[0]+labelW>ob.x1 && v[1]<ob.y2 && v[1]+28>ob.y1;
           }); });
-          if (!labelAt) throw nativeError("geometry_overlap", "No free position for the connection label", "Shorten the label or choose a nearby free region", p.id);
+          if (!labelAt) { var mid = path[Math.floor(path.length / 2)];
+            labelAt = [mid[0] - labelW / 2, mid[1] - 14]; } // label at midpoint, non-fatal
         }
         var skels = [stampTeacher({ id: p.id || ("e_" + p.from + "_" + p.to),
           type: p.style === "line" ? "line" : "arrow",
@@ -3337,15 +3339,19 @@
         els.forEach(function (e) {
           if (!e || e.isDeleted || kill[e.id]) return;
           var cd = e.customData || {};
-          var dep = (e.containerId && kill[e.containerId]) ||
+          var labelDep = (e.containerId && kill[e.containerId]) ||
             (cd.slLabelFor && kill[cd.slLabelFor]) ||
             (cd.slIndexFor && kill[cd.slIndexFor]) ||
-            (cd.slSketchLabel && kill[cd.slSketchLabel]) ||
-            ((e.type === "arrow" || e.type === "line") &&
-              ((e.startBinding && kill[e.startBinding.elementId]) ||
-               (e.endBinding && kill[e.endBinding.elementId])));
-          if (dep && (clearConfirmed || ownerOfEl(e, owners) === "teacher" ||
-              (e.containerId && ownerOfEl(live[e.containerId] || {}, owners) === "teacher"))) {
+            (cd.slSketchLabel && kill[cd.slSketchLabel]);
+          var arrowDep = (e.type === "arrow" || e.type === "line") &&
+            ((e.startBinding && kill[e.startBinding.elementId]) ||
+             (e.endBinding && kill[e.endBinding.elementId]));
+          // Bound labels are part of the erased element: they always
+          // go with it, else boundElements dangles (Excalidraw crash
+          // reading 'boundElements' of undefined). A connector the
+          // model did not draw is detached below, not erased.
+          if (labelDep || (arrowDep && (clearConfirmed ||
+              ownerOfEl(e, owners) === "teacher"))) {
             kill[e.id] = 1; changed = true;
           }
         });
@@ -3641,16 +3647,30 @@
           seenAction[a.actionId] = 1;
         }
       });
+      var ownErrors = {};
       if (!batchError) {
         for (var vi = 0; vi < pending.length; vi++) {
           var v = validate(pending[vi], els, declared);
-          if (v.error) { batchError = v.error; break; }
+          if (v.error) { ownErrors[pending[vi].actionId] = v.error;
+            if (!batchError) batchError = v.error; }
         }
       }
       if (batchError) {
         var obs0 = observe();
+        // Per-id errors: each failing action reports ITS OWN id/error
+        // (log bug: every erase reported the same first id). Actions
+        // that were fine say they were blocked by the batch, naming
+        // the blockers, with their own target id.
+        var blockers = Object.keys(ownErrors).map(function (k) {
+          return ownErrors[k].id || k; });
         pending.forEach(function (a) {
-          results[a.actionId] = result(a, false, obs0, [], batchError); });
+          var own = ownErrors[a.actionId];
+          var err = own || nativeError("batch_blocked",
+            "not applied: batch blocked by " + (blockers.join(", ") || batchError.message) +
+            " (" + batchError.message + ")",
+            "fix the blocked id(s) and resend; this action itself was valid",
+            (a.payload && (a.payload.id || a.payload.scope)) || a.actionId);
+          results[a.actionId] = result(a, false, obs0, [], err); });
         return actions.map(function (a) { return results[a.actionId]; });
       }
       var live = {}, teacherIds = {};
@@ -3742,7 +3762,10 @@
           "observe the actual board; repair only what did not land, " +
           "never rerun a committed actionId");
         pending.forEach(function (a) {
-          results[a.actionId] = result(a, false, obsE, [], typed, warnings); });
+          var perId = Object.assign({}, typed,
+            { id: typed.id && pending.length === 1 ? typed.id
+                : (a.payload && (a.payload.id || a.payload.scope)) || a.actionId });
+          results[a.actionId] = result(a, false, obsE, [], perId, warnings); });
         return actions.map(function (a) { return results[a.actionId]; });
       }
       // N6 postflight: actual-scene geometry for what just landed.
@@ -3787,8 +3810,15 @@
         var insp = postInspect(a, expect);
         if (!insp.error && a.op === "update" && insp.observation.revision === beforeRevision)
           insp.error = nativeError("no_effect", "The requested properties already match the scene.");
+        geoIssues.filter(function (g) {
+          return (g.code === "geometry_edge_overlap" || g.code === "geometry_label_overlap") &&
+            (g.id === p.id || g.other === p.id);
+        }).forEach(function (g) {
+          var note = "note: " + g.message + " (kept; crossing is non-fatal)";
+          if (warnings.indexOf(note) < 0) warnings.push(note); });
         var myGeo = geoIssues.filter(function (g) {
-          return g.id === p.id || g.other === p.id; });
+          return g.code !== "geometry_edge_overlap" && g.code !== "geometry_label_overlap" &&
+            (g.id === p.id || g.other === p.id); });
         if (!insp.error && myGeo.length)
           insp = { observation: insp.observation,
             error: nativeError("geometry_postflight",
@@ -3842,7 +3872,11 @@
         var a = pending.action, p = a.payload || {};
         var insp = postInspect(a, pending.expect);
         if (insp.error) return result(a, false, insp.observation, [], insp.error, pending.warnings);
-        var geo = verifySceneGeometry(readElements() || [], { focusIds: pending.expect.present });
+        var geoAll = verifySceneGeometry(readElements() || [], { focusIds: pending.expect.present });
+        var geo = { ok: !geoAll.issues.some(function (g) {
+            return g.code !== "geometry_edge_overlap" && g.code !== "geometry_label_overlap"; }),
+          issues: geoAll.issues.filter(function (g) {
+            return g.code !== "geometry_edge_overlap" && g.code !== "geometry_label_overlap"; }) };
         if (!geo.ok) return result(a, false, insp.observation, [], nativeError("geometry_postflight",
           geo.issues.map(function (g) { return g.message; }).join("; "), "repair only this exact element", p.id), pending.warnings);
         if (opts.deferAck && pending.stableRevision !== insp.observation.revision) {
@@ -3857,6 +3891,7 @@
         var acts = (decision && decision.actions) || [];
         var rs = executeActions(acts);
         return { ok: rs.every(function (r) { return r.ok; }), results: rs,
+          warnings: rs.reduce(function (acc, r) { return acc.concat(r.warnings || []); }, []),
           appliedIds: rs.reduce(function (acc, r) { return acc.concat(r.appliedIds || []); }, []),
           observation: rs.length ? rs[rs.length - 1].observation : observe() };
       },
@@ -3969,7 +4004,7 @@
             });
           }
         }
-        var actions = [], n = 0, blockedEdge = null;
+        var actions = [], n = 0, planWarnings = [];
         function push(op, payload) {
           actions.push({ turnId: turnId,
             actionId: applyOpts.actionIdPrefix
@@ -4048,7 +4083,8 @@
                     labelY: (ay + by - (lab.height || 24)) / 2 };
                   return true;
                 });
-                if (!routed) blockedEdge = sk.id;
+                if (!routed) planWarnings.push("connection " + sk.id +
+                  " crosses existing work; kept the direct route (non-fatal, rest applied)");
               }
               moved.x = path[0][0]; moved.y = path[0][1];
               moved.points = path.map(function (pt) { return [pt[0] - moved.x, pt[1] - moved.y]; });
@@ -4137,10 +4173,8 @@
             }
           });
         });
-        if (blockedEdge) return { ok: false, actions: [], revision: revision,
-          error: nativeError("geometry_overlap", "Connection crosses existing work",
-            "Choose another endpoint or a separate region", blockedEdge) };
         return { ok: true, actions: actions, revision: revision,
+          warnings: planWarnings,
           turnId: turnId, observation: observe() };
       },
       applyCompiled: function (compiled, applyOpts) {
@@ -4149,6 +4183,8 @@
         if (!plan.ok) return Object.assign({},plan,{timing:{planMs:Math.round(planned-begin),executeMs:0}});
         var rs = executeActions(plan.actions),finished=clock();
         return { ok: rs.every(function (r) { return r.ok; }), results: rs,
+          warnings: (plan.warnings || []).concat(rs.reduce(function (acc, r) {
+            return acc.concat(r.warnings || []); }, [])),
           timing:{planMs:Math.round(planned-begin),executeMs:Math.round(finished-planned),totalMs:Math.round(finished-begin)},
           actions: plan.actions,
           observation: rs.length ? rs[rs.length - 1].observation : observe(),
