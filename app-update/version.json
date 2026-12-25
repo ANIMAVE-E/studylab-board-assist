@@ -1,7 +1,7 @@
 {
   "version": "1.1.0",
   "versionCode": 2,
-  "apkUrl": "https://raw.githubusercontent.com/ANIMAVE-E/studylab-board-assist/main/app-update/studylab-board.apk.b64",
+  "apkUrl": "https://studylab-board-assist1.rdsubham27.workers.dev/app-update/studylab-board.apk.b64",
   "notes": "Study Lab Board 1.1.0: startup crash fix + in-app updates.",
-  "sha256": "ea7cb215a0b863b07951e45dcf49747223f195ef1cf3b23e5c3376924925bf30"
+  "sha256": "eac86cddb46c2bec0d4bf5db1abe616a140d1ef53f02a61f57c85c6e34d2e9ad"
 }
