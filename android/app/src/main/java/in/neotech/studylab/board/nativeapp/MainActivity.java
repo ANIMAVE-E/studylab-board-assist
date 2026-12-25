@@ -113,7 +113,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.trackpadInput=prefs.getBoolean("prefTrackpad",false);
     board.minimap=prefs.getBoolean("prefMinimap",false);
     board.showProps=prefs.getBoolean("prefShowProps",true);
-    if(prefs.contains("canvasBg"))board.canvasBackground=prefs.getInt("canvasBg",0xFF121212);
+    if(prefs.contains("canvasBg"))board.canvasBackground=prefs.getInt("canvasBg",0xFF15171B);
     board.strokeColor=prefs.getInt("defStroke",board.strokeColor);
     board.fillColor=prefs.getInt("defFill",board.fillColor);
     board.strokeWidth=prefs.getFloat("defStrokeW",board.strokeWidth);
@@ -165,6 +165,8 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
   }
   boolean mobileToolbarOpen=false;
   boolean assistDocked=false;
+  boolean libraryOpen=false;
+  View robotFab, libVisual; IconView libIcon;
   /** Persist prefs + apply zen (hide chrome) / view (dim tools) immediately. */
   void onPrefsChanged(){
     SharedPreferences.Editor ed=getSharedPreferences("board",MODE_PRIVATE).edit()
@@ -180,14 +182,46 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     ed.apply();
     board.invalidate();
     applyZenView(); }
+  void updateLibBtnState(){
+    if(libVisual==null||libIcon==null)return;
+    GradientDrawable g=libraryOpen?new GradientDrawable():new GradientDrawable(
+      GradientDrawable.Orientation.TL_BR,new int[]{uiTop(),uiShelf()});
+    if(libraryOpen)g.setColor(dark?0x2BAA8ED7:0xFFE7DEFB);
+    g.setCornerRadius(dp(9));
+    g.setStroke(Math.max(1,dp(1)),libraryOpen?uiAccent():uiEdge());
+    libVisual.setBackground(g);
+    libIcon.setColor(libraryOpen?uiAccent():ink());
+  }
+  void syncToolbarLift(){
+    if(assist==null||assist.getParent()==null)return;
+    final float lift=mobileToolbarOpen?-dp(54):0f;
+    if(board.reducedMotion()){assist.setTranslationY(lift);}
+    else{assist.animate().translationY(lift).setDuration(320)
+      .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.75f,0.25f,1.06f)).start();}
+    if(zoomPill!=null&&undoRedo!=null&&mobileToolbarOpen){
+      assist.post(()->{
+        if(!mobileToolbarOpen||zoomPill==null||undoRedo==null)return;
+        int ah=assist.getHeight()>0?assist.getHeight():dp(146);
+        int bottom=dp(8+54)+ah+dp(8);
+        FrameLayout.LayoutParams zlp=(FrameLayout.LayoutParams)zoomPill.getLayoutParams();
+        zlp.bottomMargin=bottom; zoomPill.setLayoutParams(zlp);
+        FrameLayout.LayoutParams ulp=(FrameLayout.LayoutParams)undoRedo.getLayoutParams();
+        ulp.bottomMargin=bottom; undoRedo.setLayoutParams(ulp);
+      });
+    }
+  }
   void applyZenView(){
+    boolean composerOpen=assist!=null&&assist.getParent()!=null;
     for(View v:chrome){
       if(board.zenMode){v.setVisibility(View.GONE);continue;}
       if(v==menuBtn||v==libBtn){v.setVisibility(View.VISIBLE);}
+      else if(v==robotFab){v.setVisibility(composerOpen?View.GONE:View.VISIBLE);}
       else if(v==toolbarWrap||v==zoomPill||v==undoRedo){
         v.setVisibility(mobileToolbarOpen?View.VISIBLE:View.GONE);}
-      else{v.setVisibility(View.GONE);} // exact photo: no floating sparkles FAB or bottom-right ? on idle
+      else{v.setVisibility(View.GONE);} // exact spec: no floating sparkles FAB or bottom-right ? on idle
     }
+    syncToolbarLift();
+    updateLibBtnState();
     if(zenExit!=null)zenExit.setVisibility(board.zenMode?View.VISIBLE:View.GONE);
     if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode?View.VISIBLE:View.GONE);
     if(toolbar!=null){toolbar.setAlpha(board.viewMode?0.45f:1f);
@@ -221,47 +255,72 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     else for(Map.Entry<String,View> e:toolBtns.entrySet()){
       e.getValue().setBackground(null);
       toolIcons.get(e.getKey()).setColor(ink());} }
-  /** Exact photo corner button: 38x38dp rounded square (r=10dp), #1E222E fill, 1dp #343A4D border, #DDE1EC icon. */
+  /** Spec §2.1 corner button: 38x38dp, 9dp radius, TL_BR #242E3F->#1B2331, 1dp #3B4558, #E5EAF3 18dp icon strictly on top. */
   FrameLayout cardCell(String name){
-    FrameLayout cell=iconCell(name,18,dark?0xFFDDE1EC:0xFF1B1B1F);
+    FrameLayout cell=iconCell(name,18,ink());
+    IconView icon=iconOf(cell);
     View visual=new View(this); visual.setClickable(false);
-    GradientDrawable g=new GradientDrawable();
-    g.setColor(dark?0xFF1E222E:0xFFFFFFFF);
-    g.setCornerRadius(dp(10));
-    g.setStroke(Math.max(1,dp(1)),dark?0xFF343A4D:0xFFDCE0EA);
-    visual.setBackground(g); visual.setElevation(dp(3));
+    GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+      new int[]{uiTop(),uiShelf()});
+    g.setCornerRadius(dp(9));
+    g.setStroke(Math.max(1,dp(1)),uiEdge());
+    visual.setBackground(g); visual.setElevation(dp(2));
     FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(38),dp(38)); vp.gravity=Gravity.CENTER;
-    cell.addView(visual,0,vp); return cell; }
+    cell.addView(visual,0,vp);
+    // Keep icon strictly above elevated visual background so it is NEVER covered as a blank square.
+    icon.setOutlineProvider(null);
+    icon.setElevation(dp(3));
+    icon.bringToFront();
+    return cell; }
   void buildChrome(){
     chrome.clear();
-    // Top-Left: Hamburger Main Menu (14dp start, 12dp top)
+    // Top-Left: Hamburger Main Menu (14dp start, 10dp top; 38dp visual centered in 44dp touch cell -> 11dp, 7dp)
     FrameLayout menu=cardCell("menu"); menuBtn=menu;
     FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(11),dp(9),0,0);
+    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(11),dp(7),0,0);
     menu.setOnClickListener(v->showMainMenu()); frame.addView(menu,mp); chrome.add(menu);
 
-    // Top-Right: Sidebar / Library button (14dp end, 12dp top)
+    // Top-Right: Sidebar / Library button (14dp end, 10dp top)
     FrameLayout lib=cardCell("library"); libBtn=lib;
+    libVisual=lib.getChildAt(0); libIcon=(IconView)lib.getChildAt(1);
     FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(9),dp(11),0);
+    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(7),dp(11),0);
     lib.setOnClickListener(v->showLibrary()); frame.addView(lib,lp); chrome.add(lib);
+
+    // Collapsed AI Robot FAB (Spec §2.1: visible ONLY when composer is collapsed; top=10dp, end=53dp)
+    FrameLayout rfab=iconCell("robot",18,0xFFF3F5FB); robotFab=rfab;
+    rfab.setContentDescription("Open AI Assist");
+    View rvis=new View(this); rvis.setClickable(false);
+    GradientDrawable rg=new GradientDrawable();
+    rg.setShape(GradientDrawable.OVAL);
+    rg.setColor(0xFF202632);
+    rg.setStroke(Math.max(1,dp(1)),0xFF414B5B);
+    rvis.setBackground(rg); rvis.setElevation(dp(3));
+    rfab.addView(rvis,0,new FrameLayout.LayoutParams(dp(35),dp(35),Gravity.CENTER));
+    IconView ric=(IconView)rfab.getChildAt(1);
+    ric.setOutlineProvider(null); ric.setElevation(dp(4)); ric.bringToFront();
+    FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(dp(44),dp(44));
+    rp.gravity=Gravity.TOP|Gravity.RIGHT; rp.setMargins(0,dp(7),dp(53),0);
+    rfab.setOnClickListener(v->openAssist());
+    rfab.setVisibility(View.GONE);
+    frame.addView(rfab,rp); chrome.add(rfab);
 
     // Hidden placeholder starsBtn (kept non-null for existing animations/references)
     FrameLayout stars=new FrameLayout(this); starsBtn=stars;
     stars.setVisibility(View.GONE);
     frame.addView(stars,new FrameLayout.LayoutParams(1,1)); chrome.add(stars);
 
-    // Top-Center: Horizontally scrollable pill toolbar with ALL 13 tools (MD spec §4.1 exact order)
+    // Bottom Mobile Toolbar: 13dp-rounded gradient bar with ALL 13 tools (Spec §4.3)
     toolbarWrap=new HorizontalScrollView(this);
     toolbarWrap.setHorizontalScrollBarEnabled(false);
-    toolbarWrap.setBackground(card(menuBg(),999));
-    toolbarWrap.setElevation(dp(6));
+    toolbarWrap.setBackground(cardGrad(13));
+    toolbarWrap.setElevation(dp(8));
     toolbar=new LinearLayout(this); toolbar.setOrientation(LinearLayout.HORIZONTAL);
     toolbar.setGravity(Gravity.CENTER_VERTICAL);
     toolbar.setPadding(dp(4),dp(2),dp(4),dp(2));
     toolbar.setContentDescription("Board tools"); toolbar.setClickable(true);
     // 1. Tool lock (padlock)
-    FrameLayout lockCell=iconCell(board.toolLock?"lock":"unlock",17,board.toolLock?0xFF1B1B1F:ink());
+    FrameLayout lockCell=iconCell(board.toolLock?"lock":"unlock",17,board.toolLock?0xFF17122A:ink());
     lockIcon=iconOf(lockCell);
     View lockBg=new View(this); lockBg.setClickable(false);
     lockBg.setBackground(board.toolLock?fill(uiAccent(),999):null);
@@ -270,7 +329,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     lockCell.setOnClickListener(v->{
       board.toolLock=!board.toolLock; onPrefsChanged();
       lockIcon.name=board.toolLock?"lock":"unlock";
-      lockIcon.setColor(board.toolLock?0xFF141312:ink());
+      lockIcon.setColor(board.toolLock?0xFF17122A:ink());
       lockBg.setBackground(board.toolLock?fill(uiAccent(),999):null);
       toast(board.toolLock?"Tool lock ON":"Tool lock OFF");});
     toolbar.addView(lockCell,new LinearLayout.LayoutParams(dp(40),dp(40)));
@@ -304,7 +363,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     toolbar.addView(more,new LinearLayout.LayoutParams(dp(40),dp(40)));
     toolbarWrap.addView(toolbar,new HorizontalScrollView.LayoutParams(-2,-1));
     FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(46));
-    tp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL; tp.setMargins(dp(12),0,dp(12),dp(196));
+    tp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL; tp.setMargins(dp(14),0,dp(14),dp(8));
     frame.addView(toolbarWrap,tp); chrome.add(toolbarWrap);
 
     // Floating Canvas Utilities (visible when ... toggles drawing mode)
@@ -451,12 +510,12 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     menuRow(c,"line","Line","L",()->{selectTool(cellName,BoardView.Tool.LINE);toolIcons.get(cellName).name="line";toolIcons.get(cellName).invalidate();});
     showOverlay(c,248,Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,62,0,0,48*2+41); }
   void selectTool(String name,BoardView.Tool tool){board.tool=tool;
-    int wash=dark?0xFFA8A5FF:0xFFE0DFFF; // MD spec §2.3 active #A8A5FF
-    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,999);washCacheColor=wash;}
+    int wash=dark?0x2BAA8ED7:0xFFE7DEFB; // --bd-ui-active
+    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,9);washCacheColor=wash;}
     for(Map.Entry<String,View> e:toolBtns.entrySet()){
       boolean on=e.getKey().equals(name);
       e.getValue().setBackground(on?washCache:null);
-      toolIcons.get(e.getKey()).setColor(on?(dark?0xFF141312:0xFF4440BF):ink());}
+      toolIcons.get(e.getKey()).setColor(on?uiAccent():ink());}
     for(int i=0;i<toolbar.getChildCount();i++){View c=toolbar.getChildAt(i);
       if(c.getTag()!=null)c.setSelected(c.getTag().equals(name));}}
   void refreshUndo(){if(undoBtn==null)return; boolean u=board.canUndo()&&!board.viewMode,r=board.canRedo()&&!board.viewMode;
@@ -480,27 +539,47 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
         .start();} }
   void applySystemBars(){
-    int bg=dark?0xFF121212:0xFFFFFFFF;
+    int bg=dark?0xFF15171B:0xFFF7F8FB; // --bd-canvas-neutral
     boolean lightBars=!dark;
-    if(frame!=null){frame.setOnApplyWindowInsetsListener((v,insets)->{
-      int l,t,r,b;
-      if(android.os.Build.VERSION.SDK_INT>=30){
-        android.graphics.Insets sb=insets.getInsets(
-          android.view.WindowInsets.Type.systemBars());
-        android.graphics.Insets ime=insets.getInsets(
-          android.view.WindowInsets.Type.ime());
-        l=sb.left;t=sb.top;r=sb.right;b=Math.max(sb.bottom,ime.bottom);
-      }else{l=insets.getSystemWindowInsetLeft();t=insets.getSystemWindowInsetTop();
-        r=insets.getSystemWindowInsetRight();b=insets.getSystemWindowInsetBottom();}
-      v.setPadding(l,t,r,b);return insets;});
+    getWindow().setBackgroundDrawable(new ColorDrawable(bg));
+    if(frame!=null){
+      frame.setBackgroundColor(bg);
+      frame.setOnApplyWindowInsetsListener((v,insets)->{
+        int l,t,r,b;
+        if(android.os.Build.VERSION.SDK_INT>=30){
+          android.graphics.Insets sb=insets.getInsets(
+            android.view.WindowInsets.Type.systemBars());
+          android.graphics.Insets ime=insets.getInsets(
+            android.view.WindowInsets.Type.ime());
+          l=sb.left;t=sb.top;r=sb.right;b=Math.max(sb.bottom,ime.bottom);
+        }else{l=insets.getSystemWindowInsetLeft();t=insets.getSystemWindowInsetTop();
+          r=insets.getSystemWindowInsetRight();b=insets.getSystemWindowInsetBottom();}
+        v.setPadding(l,t,r,b);return insets;});
       frame.requestApplyInsets();}
-    getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg);
-    View decor=getWindow().getDecorView(); int flags=decor.getSystemUiVisibility();
-    if(!lightBars)flags&=~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-    else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-    decor.setSystemUiVisibility(flags); return;}
+    if(android.os.Build.VERSION.SDK_INT>=30){
+      getWindow().setDecorFitsSystemWindows(false);
+    }
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS|WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+    getWindow().setStatusBarColor(Color.TRANSPARENT);
+    getWindow().setNavigationBarColor(Color.TRANSPARENT);
+    if(android.os.Build.VERSION.SDK_INT>=29){
+      getWindow().setStatusBarContrastEnforced(false);
+      getWindow().setNavigationBarContrastEnforced(false);
+    }
+    View decor=getWindow().getDecorView();
+    if(android.os.Build.VERSION.SDK_INT>=30&&decor.getWindowInsetsController()!=null){
+      int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      decor.getWindowInsetsController().setSystemBarsAppearance(lightBars?mask:0,mask);
+    }else{
+      int flags=decor.getSystemUiVisibility()|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+      if(!lightBars)flags&=~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+      else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      decor.setSystemUiVisibility(flags);
+    }
+  }
   // ---------- overlay menu cards (same language everywhere, no AlertDialog list look) ----------
-  void dismissOverlay(){if(overlay!=null){frame.removeView(overlay);overlay=null;}}
+  void dismissOverlay(){if(overlay!=null){frame.removeView(overlay);overlay=null;}if(libraryOpen){libraryOpen=false;updateLibBtnState();}}
   /** Full-screen transparent scrim (tap outside dismisses) + elevated card, radius 14, padding 8, scrolls if tall. */
   void showOverlay(LinearLayout content,int widthDp,int gravity,int l,int t,int r,int b,int estHeightDp){
     String key=widthDp+"/"+gravity+"/"+l+"/"+t+"/"+r+"/"+b;
@@ -589,7 +668,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     showDivider(c);
     menuRow(c,"theme",dark?"Light mode":"Dark mode",null,this::toggleTheme);
     heading(c,"CANVAS BACKGROUND",false);
-    int[] bgs=dark?new int[]{0xFF121212,0xFF161718,0xFF13171C,0xFF181611,0xFF1B1517}
+    int[] bgs=dark?new int[]{0xFF15171B,0xFF161718,0xFF13171C,0xFF181611,0xFF1B1517}
       :new int[]{0xFFFFFFFF,0xFFF8F9FA,0xFFF5FAFF,0xFFFFFCE8,0xFFFDF8F6};
     String[] bgNames={"Default","Subtle","Cool","Warm","Rose"};
     int curBg=board.canvasBackground!=null?board.canvasBackground:bgs[0];
@@ -1255,7 +1334,8 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       if(!Exporter.shareLibrary(this,library))toast("Export failed");});
     menuRow(c,"share","Save library to device…",null,()->saveToDevice("library.excalidrawlib",
       Exporter.MIME_LIBRARY,library.exportLibraryJson().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    showOverlay(c,320,Gravity.TOP|Gravity.RIGHT,0,58,10,16,1200); }
+    showOverlay(c,320,Gravity.TOP|Gravity.RIGHT,0,58,10,16,1200);
+    libraryOpen=true; updateLibBtnState(); }
   void buildLibraryGrid(LinearLayout grid){
     grid.removeAllViews();
     List<LibraryStore.Tile> tiles=libraryQuery.trim().isEmpty()
@@ -1525,7 +1605,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     toggleRow(c,"shape","Background",!exportOpt.transparent,
       ()->{exportOpt.transparent=!exportOpt.transparent;persistExportOpt();},this::showExportMenu);
     toggleRow(c,"theme","Dark mode",exportOpt.background==null?dark:exportOpt.background!=0xFFFFFFFF,
-      ()->{exportOpt.background=(exportOpt.background!=null&&exportOpt.background==0xFFFFFFFF)?0xFF121212:0xFFFFFFFF;persistExportOpt();},this::showExportMenu);
+      ()->{exportOpt.background=(exportOpt.background!=null&&exportOpt.background==0xFFFFFFFF)?0xFF15171B:0xFFFFFFFF;persistExportOpt();},this::showExportMenu);
     toggleRow(c,"embed","Include drawing data",exportOpt.embedImages,
       ()->{exportOpt.embedImages=!exportOpt.embedImages;persistExportOpt();},this::showExportMenu);
     // Bottom actions: Download PNG/SVG (#A8A5FF) + Copy
@@ -1734,7 +1814,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
   void addAssist(){
     FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2);
     ap.gravity=Gravity.BOTTOM;
-    ap.setMargins(0,0,0,dp(10));
+    ap.setMargins(0,0,0,dp(8));
     assist.setElevation(dp(10));
     frame.addView(assist,ap);applyZenView();applySystemBars();
     if(!board.reducedMotion()){assist.setAlpha(0f);assist.setTranslationY(dp(24));

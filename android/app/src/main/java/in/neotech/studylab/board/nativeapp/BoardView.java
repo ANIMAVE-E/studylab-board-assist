@@ -286,7 +286,7 @@ public class BoardView extends View {
   // ---- drawing ------------------------------------------------------------------
   @Override protected void onDraw(Canvas cv){
     reconcileSelection();
-    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF121212:0xFFFFFFFF)); // MD spec §2.3
+    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF15171B:0xFFF7F8FB)); // --bd-canvas-neutral
     // Welcome is a fixed screen-space overlay (like Excalidraw's): it must not
     // pan/zoom with the camera, so draw it before the camera transform.
     if(els.isEmpty()&&current==null&&draftEl==null)drawWelcome(cv);
@@ -548,13 +548,16 @@ public class BoardView extends View {
 
   /** Welcome Open/Help hit rects in screen coords {open,help}, each {l,t,r,b}. */
   float[][] welcomeRowRects(float w,float h){
-    float u=w/390f,ru=Math.min(u,h/620f),cy=h*0.38f;
+    float u=w/390f,ru=Math.min(u,h/620f),cy=h*0.40f;
     // Same wordmark measure as drawWelcome, to place rows identically.
     wp.setTypeface(Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
-    wp.setLetterSpacing(0.015f);wp.setTextSize(100f);
+    wp.setLetterSpacing(0.02f);wp.setTextSize(100f);
     float ts=Math.min(100f*(w*0.62f)/wp.measureText("EXCALIDRAW"),h*0.062f);
+    float wordW=wp.measureText("EXCALIDRAW")*(ts/100f);
+    float mark=ts*1.05f,gap=ts*0.24f;
+    float left=(w-(mark+gap+wordW))/2f;
     float subY=cy+ts*1.75f;
-    float rowX=w*0.18f,openY=Math.max(h*0.524f,subY+34f*ru),helpY=openY+50f*ru;
+    float rowX=Math.max(w*0.12f,left),openY=subY+34f*ru,helpY=openY+46f*ru;
     float rowH=Math.max(44f*ru,36f),rowW=170f*ru;
     return new float[][]{
       {rowX-10f*ru,openY-rowH*0.72f,rowX+rowW,openY+rowH*0.28f},
@@ -572,7 +575,7 @@ public class BoardView extends View {
     float w=cv.getWidth(),h=cv.getHeight(); if(w<=0||h<=0)return;
     float u=w/390f;                       // design unit of the reference
     float ru=Math.min(u,h/620f);          // row unit: stops rows ballooning in landscape
-    float cy=h*0.42f;                     // exact photo vertical centre of wordmark
+    float cy=h*0.40f;                     // spec §2.2: ~40% from top
     int navy=dark?0xFFE4E2FF:0xFF190064;
     int muted=dark?0xFF82828A:0xFF8A8A93;
     // --- wordmark: measure at a probe size, scale to exactly ~62% width ---
@@ -613,10 +616,10 @@ public class BoardView extends View {
     cv.drawText("Study Lab board",w/2f,subY,wp);
     // --- Open / Help rows: left-aligned to logo's left edge ---
     wp.setTypeface(Typeface.DEFAULT);wp.setTextAlign(Paint.Align.LEFT);
-    wp.setColor(muted);wp.setTextSize(16f*ru);
+    wp.setColor(muted);wp.setTextSize(15f*ru);
     float rowX=Math.max(w*0.12f,left),icon=18f*ru;
-    float openY=Math.max(h*0.56f,subY+46f*ru);
-    float helpY=openY+52f*ru;
+    float openY=subY+34f*ru;
+    float helpY=openY+46f*ru;
     drawFolderIcon(cv,rowX,openY-icon*0.82f,icon,muted);
     cv.drawText("Open",rowX+30f*ru,openY,wp);
     drawHelpIcon(cv,rowX,helpY-icon*0.82f,icon,muted);
@@ -652,7 +655,7 @@ public class BoardView extends View {
     facet.moveTo(-0.94f*k,-0.30f*k);facet.lineTo(0.42f*k,-0.30f*k);
     facet.lineTo(0.62f*k,-0.10f*k);facet.lineTo(-0.94f*k,-0.06f*k);
     facet.close();cv.drawPath(facet,wp);
-    wp.setColor(dark?0xFF121212:0xFFFBFBFC); // punched dot near the tip
+    wp.setColor(dark?0xFF15171B:0xFFF7F8FB); // punched dot matching canvas
     cv.drawCircle(0.52f*k,0f,0.11f*k,wp);
     cv.restore();
   }

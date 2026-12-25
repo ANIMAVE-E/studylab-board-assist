@@ -247,18 +247,19 @@ public class AssistPanel extends LinearLayout {
         modeRow = buildEditorialNavBar(context);
         modeRow.setVisibility(GONE);
 
-        // Expandable dark-glass chat thread sheet (opens when tapping the top-right glossy orb)
+        // Expandable dark-slate chat history card (Spec §2.3: margin 0 14dp 7dp, maxHeight 40%)
         LinearLayout chatSheet = new LinearLayout(context);
         chatSheet.setOrientation(VERTICAL);
-        chatSheet.setTag("dark-popover");
+        chatSheet.setTag("history-card");
+        chatSheet.setPadding(dp(9), dp(9), dp(9), dp(9));
         cards.add(chatSheet);
         chatSheet.addView(headerRow, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         messages = new LinearLayout(context);
         messages.setOrientation(VERTICAL);
-        messages.setPadding(dp(12), dp(8), dp(12), dp(8));
+        messages.setPadding(dp(4), dp(4), dp(4), dp(4));
         messagesScroll = new CappedScrollView(context,
-                Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f));
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.40f));
         messagesScroll.setVerticalScrollBarEnabled(false);
         messagesScroll.setTag("stream");
         messagesScroll.addView(messages, new FrameLayout.LayoutParams(
@@ -267,10 +268,10 @@ public class AssistPanel extends LinearLayout {
         chatSheet.addView(messagesScroll, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        emptyLabel = text("Ask anything. Simple AI chat.", 16, true);
+        emptyLabel = text("Ask anything. Simple AI chat.", 14, true);
         emptyLabel.setGravity(Gravity.CENTER);
-        emptyLabel.setPadding(dp(20), dp(36), dp(20), dp(36));
-        emptyLabel.setTextColor(0xFFF1F5F9);
+        emptyLabel.setPadding(dp(16), dp(28), dp(16), dp(28));
+        primaryTexts.add(emptyLabel);
         emptyLabel.setVisibility(GONE);
         chatSheet.addView(emptyLabel, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -279,9 +280,8 @@ public class AssistPanel extends LinearLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sheetLp.leftMargin = dp(14);
         sheetLp.rightMargin = dp(14);
-        sheetLp.bottomMargin = dp(8);
+        sheetLp.bottomMargin = dp(7);
         addView(chatSheet, sheetLp);
-        // keep chatSheet ref on modeRow? No, add field via messagesScroll parent check in syncMessagesVisibility
 
         statusLabel = text("", 12, false);
         statusLabel.setGravity(Gravity.CENTER);
@@ -298,21 +298,22 @@ public class AssistPanel extends LinearLayout {
         addView(statusLabel, statusLp);
 
         plusMenu = buildPlusMenu(context);
-        addView(plusMenu, popParams(Gravity.START, dp(9), 240));
+        addView(plusMenu, popParams(Gravity.START, dp(14), 240));
         slashMenu = buildSlashMenu(context);
-        addView(slashMenu, popParams(Gravity.START, dp(12), 320));
+        addView(slashMenu, popParams(Gravity.START, dp(14), 320));
         effortMenu = buildEffortMenu(context);
-        addView(effortMenu, popParams(Gravity.END, dp(8), 220));
+        addView(effortMenu, popParams(Gravity.END, dp(14), 220));
         dotsMenu = buildDotsMenu(context);
-        addView(dotsMenu, popParams(Gravity.END, dp(8), 240));
+        addView(dotsMenu, popParams(Gravity.END, dp(14), 240));
 
         pickerCard = buildPicker(context);
         pickerScroll = (ScrollView) pickerCard.getChildAt(1);
         pickerCard.setVisibility(GONE);
         LayoutParams pickerLp = cardParams();
-        pickerLp.leftMargin = dp(14); pickerLp.rightMargin = dp(14); pickerLp.bottomMargin = dp(8);
+        pickerLp.leftMargin = dp(14); pickerLp.rightMargin = dp(14); pickerLp.bottomMargin = dp(7);
         addView(pickerCard, pickerLp);
 
+        // Spec §3: In-Card Mobile Settings Grid (.bd-mobile-settings) lives INSIDE composerCard
         settingsCard = buildSettings(context);
         settingsTitle = settingsTitleRef;
         settingsBack = settingsBackRef;
@@ -321,9 +322,6 @@ public class AssistPanel extends LinearLayout {
         advancedPage = advancedPageRef; logPage = logPageRef;
         storagePage = storagePageRef; keysPage = keysPageRef;
         settingsCard.setVisibility(GONE);
-        LayoutParams settingsLp = cardParams();
-        settingsLp.leftMargin = dp(14); settingsLp.rightMargin = dp(14); settingsLp.bottomMargin = dp(8);
-        addView(settingsCard, settingsLp);
 
         queueCard = card(context, 8);
         queueCard.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -332,27 +330,26 @@ public class AssistPanel extends LinearLayout {
         queueCard.addView(queueList);
         queueCard.setVisibility(GONE);
         LayoutParams queueLp = cardParams();
-        queueLp.leftMargin = dp(8);
-        queueLp.rightMargin = dp(8);
-        queueLp.bottomMargin = dp(2);
+        queueLp.leftMargin = dp(14);
+        queueLp.rightMargin = dp(14);
+        queueLp.bottomMargin = dp(4);
         addView(queueCard, queueLp);
 
-        // ---- Tier 1: Front Floating Composer Card (22dp radius, luminous #6F7798 border, min 126dp) ----
+        // ---- Tier 1: Main Composer Card (.bd-card: 16dp radius, 9dp padding, TL_BR #242E3F->#1A2434) ----
         composerWrap = new FrameLayout(context);
         composerWrap.setElevation(dp(8));
-        composerCard = card(context, 22);
+        composerCard = card(context, 16);
         composerCard.setTag("composer");
-        composerCard.setMinimumHeight(dp(126));
-        composerCard.setPadding(dp(12), dp(14), dp(12), dp(12));
+        composerCard.setPadding(dp(9), dp(9), dp(9), dp(9));
         composerTopRow = row(context);
         composerTopRow.setGravity(Gravity.TOP);
         composerBottomRow = row(context);
         composerBottomRow.setGravity(Gravity.CENTER_VERTICAL);
         composerBottomRow.setVisibility(VISIBLE);
 
-        clipBtn = circleBtn(context, "attach", "Add context or commands", 40, 18, true);
+        clipBtn = circleBtn(context, "attach", "Add context or commands", 36, 18, true);
         clipBtn.setOnClickListener(v -> togglePopover(plusMenu));
-        micBtn = circleBtn(context, "mic", "Voice input — tap and speak", 40, 21, false);
+        micBtn = circleBtn(context, "mic", "Voice input — tap and speak", 36, 18, false);
         micIcon = (IconView) ((FrameLayout) micBtn).getChildAt(0);
         micBtn.setOnClickListener(v -> toggleMic());
 
@@ -376,26 +373,26 @@ public class AssistPanel extends LinearLayout {
         send.setClickable(true);
         send.setFocusable(true);
         sendRing = new RingView(context);
-        send.addView(sendRing, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        send.addView(sendRing, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
         sendIcon = new IconView(context, "send", 0);
-        send.addView(sendIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        send.addView(sendIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
         send.setOnClickListener(v -> { if (busy) stop(); else sendComposer(); });
         sendBtn = send;
 
         composer = new EditText(context);
         composer.setHint("Ask anything");
-        composer.setTextSize(17);
+        composer.setTextSize(14);
         composer.setBackground(null);
-        composer.setPadding(dp(6), dp(4), dp(24), dp(8));
-        composer.setMinHeight(dp(56));
-        composer.setMaxHeight(dp(156));
+        composer.setPadding(dp(7), dp(11), dp(28), dp(11));
+        composer.setMinHeight(dp(44));
+        composer.setMaxHeight(dp(180));
         composer.setGravity(Gravity.TOP | Gravity.START);
         composer.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         composer.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
         composer.setVerticalScrollBarEnabled(true);
-        composer.setLineSpacing(0f, 1.3f);
+        composer.setLineSpacing(0f, 1.35f);
         String draft = prefs.getString("draft", "");
         if (draft != null && !draft.isEmpty()) composer.setText(draft);
         composer.addTextChangedListener(new TextWatcher() {
@@ -429,14 +426,18 @@ public class AssistPanel extends LinearLayout {
 
         layoutComposerControls(true);
         composerCard.addView(composerTopRow, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LayoutParams bottomLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bottomLp.topMargin = dp(8);
+        bottomLp.topMargin = dp(4);
         composerCard.addView(composerBottomRow, bottomLp);
+        // Embedded in-card settings grid & subpages (hidden until gear tapped)
+        composerCard.addView(settingsCard, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         GestureDetector doubleTap = new GestureDetector(context,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onDoubleTap(MotionEvent e) {
+                        if (settingsCard.getVisibility() == VISIBLE) return false;
                         historyExpanded = !historyExpanded;
                         syncMessagesVisibility();
                         applyTheme();
@@ -452,15 +453,15 @@ public class AssistPanel extends LinearLayout {
         FrameLayout.LayoutParams traceLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         composerWrap.addView(trace, traceLp);
-        // Glossy 3D orb handle (12x12dp, inset 10dp top/right inside Tier 1)
+        // Top-right glossy orb ONLY (Spec §0 #4 & §2.4: 32x32dp hit target, 11x11dp sphere, 5dp top/end)
         FrameLayout orb = new FrameLayout(context);
         orb.setContentDescription("Expand chat thread");
         orb.setClickable(true);
         orb.setFocusable(true);
         orbDot = new View(context);
-        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP | Gravity.END);
-        dotLp.topMargin = dp(10);
-        dotLp.rightMargin = dp(10);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP | Gravity.END);
+        dotLp.topMargin = dp(5);
+        dotLp.rightMargin = dp(5);
         orb.addView(orbDot, dotLp);
         orb.setOnClickListener(v -> {
             historyExpanded = !historyExpanded;
@@ -470,7 +471,7 @@ public class AssistPanel extends LinearLayout {
         });
         orbBtn = orb;
         orb.setVisibility(VISIBLE);
-        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(dp(36), dp(36));
+        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(dp(32), dp(32));
         orbLp.gravity = Gravity.TOP | Gravity.END;
         composerWrap.addView(orb, orbLp);
         LayoutParams wrapLp = cardParams();
@@ -479,7 +480,7 @@ public class AssistPanel extends LinearLayout {
         wrapLp.topMargin = dp(0);
         addView(composerWrap, wrapLp);
 
-        // ---- Tier 2: Tucked Under-Shelf Bar (flush -1dp under Tier 1, #1A202D, 46dp high) + outside ... dots ----
+        // ---- Tier 2: Tucked Under-Shelf (.bd-shelf: -3dp tucked, 8dp inset, #1B2331) + Outside 20x36dp ... ----
         shelf = buildShelf(context);
         gearBtn = gearBtnRef;
         globeBtn = globeBtnRef;
@@ -492,18 +493,21 @@ public class AssistPanel extends LinearLayout {
         shelfScroll.setHorizontalScrollBarEnabled(false);
         shelfScroll.setFillViewport(true);
         shelfScroll.addView(shelf, new android.widget.HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout shelfRow = row(context);
-        shelfRow.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout shelfRow = new FrameLayout(context);
         shelfRow.setElevation(dp(4));
-        LayoutParams sLp = new LayoutParams(0, dp(46), 1f);
-        sLp.leftMargin = dp(24);
+        FrameLayout.LayoutParams sLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.leftMargin = dp(22);  // 14dp card margin + 8dp shelf inset
+        sLp.rightMargin = dp(22); // symmetrical inset; ... dots sit immediately outside right edge
         shelfRow.addView(shelfScroll, sLp);
 
         FrameLayout dots = shelfIconBtn(context, "dots", "Toggle board drawing toolbar");
         dots.setTag("dots");
         cards.add(dots);
+        IconView dotsIv = (IconView) dots.getChildAt(0);
+        dotsIv.setLayoutParams(new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
         dots.setOnClickListener(v -> {
             toolbarShown = !toolbarShown;
             boolean handled = hooks != null && hooks.onToolbarToggleRequested(toolbarShown);
@@ -512,14 +516,13 @@ public class AssistPanel extends LinearLayout {
         });
         dots.setOnLongClickListener(v -> { togglePopover(dotsMenu); return true; });
         expandBtnRef = dots;
-        LayoutParams dLp = new LayoutParams(dp(28), dp(40));
-        dLp.leftMargin = dp(4);
-        dLp.rightMargin = dp(6);
+        FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(dp(20), dp(36), Gravity.END | Gravity.CENTER_VERTICAL);
+        dLp.rightMargin = dp(2);
         shelfRow.addView(dots, dLp);
 
         LayoutParams shelfLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shelfLp.topMargin = -dp(1); // zero seam flush under Tier 1
+        shelfLp.topMargin = -dp(3); // Spec §2.4: tucked -3dp under .bd-card
         addView(shelfRow, shelfLp);
 
         extraShelf = row(context);
@@ -1237,7 +1240,7 @@ public class AssistPanel extends LinearLayout {
         LayoutParams inputLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         composerTopRow.addView(composer, inputLp);
-        LayoutParams clipLp = new LayoutParams(dp(40), dp(40));
+        LayoutParams clipLp = new LayoutParams(dp(36), dp(36));
         clipLp.gravity = Gravity.CENTER_VERTICAL;
         composerBottomRow.addView(clipBtn, clipLp);
         View sp = new View(getContext());
@@ -1248,11 +1251,11 @@ public class AssistPanel extends LinearLayout {
     private void addRightControls(LinearLayout rowLayout) {
         rowLayout.addView(queueBtn, new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LayoutParams micLp = new LayoutParams(dp(40), dp(40));
+        LayoutParams micLp = new LayoutParams(dp(36), dp(36));
         micLp.gravity = Gravity.CENTER_VERTICAL;
         rowLayout.addView(micBtn, micLp);
-        LayoutParams sendLp = new LayoutParams(dp(40), dp(40));
-        sendLp.leftMargin = dp(8);
+        LayoutParams sendLp = new LayoutParams(dp(36), dp(36));
+        sendLp.leftMargin = dp(6);
         rowLayout.addView(sendBtn, sendLp);
     }
 
@@ -1273,11 +1276,12 @@ public class AssistPanel extends LinearLayout {
 
     private void applySendColours(boolean hasText) {
         boolean active = busy || hasText;
-        int fill = active ? 0xFFA8A5FF : 0xFF384054;
+        int fill = active ? (dark ? 0xFFAC91EE : 0xFF7559B5) : cSendDisabled;
+        int ink = active ? (dark ? 0xFF17122A : 0xFFFFFFFF) : cSendIconOff;
         sendBtn.setBackground(rounded(fill, 0, 999));
-        sendIcon.setColor(active ? 0xFF14161F : 0xFF98A2B8);
+        sendIcon.setColor(ink);
         sendRing.fraction = contextPercent() / 100f;
-        sendRing.color = 0xFFA8A5FF;
+        sendRing.color = dark ? 0xFFB8A2F1 : 0xFF7355AD;
         sendRing.track = 0x00000000;
         sendRing.invalidate();
     }
@@ -1629,38 +1633,43 @@ public class AssistPanel extends LinearLayout {
         return cell;
     }
 
+    private void openInCardSettings(String page) {
+        hidePopovers();
+        composerTopRow.setVisibility(GONE);
+        composerBottomRow.setVisibility(GONE);
+        if (orbBtn != null) orbBtn.setVisibility(GONE);
+        settingsCard.setVisibility(VISIBLE);
+        showSettingsPage(page);
+        animateIn(settingsCard, dp(6));
+        syncMessagesVisibility();
+        applyTheme();
+    }
+
     private LinearLayout buildShelf(Context c) {
-        // Exact photo Tier 2 tucked under-shelf (#1A202D, 46dp high):
-        // [Gear ⚙]  [Globe 🌐]  ....................  [Meta ∞]
+        // Spec §2.4 Tier 2 tucked under-shelf (#1B2331, padding 6dp 7dp, 0dp top / 12dp bottom):
+        // [Gear 33x26]  [Globe 33x26]  ....................  [Meta ∞]
         LinearLayout bar = row(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(14), dp(0), dp(14), dp(0));
+        bar.setPadding(dp(6), dp(7), dp(6), dp(7));
         bar.setTag("shelf");
         cards.add(bar);
 
-        // 1. Gear / Settings icon (opens dark-slate 3-tab Chats | Model Settings | Live Log sheet)
+        // 1. Gear / Settings icon (transforms INSIDE .bd-card into 4-column pill grid)
         FrameLayout gear = shelfIconBtn(c, "gear", "Settings, chats, and live log");
         gearIconRef = (IconView) gear.getChildAt(0);
-        gearIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        gearIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER));
         gear.setOnClickListener(v -> {
             addLog("tap", "Settings gear");
             if (settingsCard.getVisibility() == VISIBLE) hidePopovers();
-            else {
-                hidePopovers();
-                settingsCard.setVisibility(VISIBLE);
-                showSettingsPage("chats");
-                animateIn(settingsCard, dp(12));
-                syncMessagesVisibility();
-            }
-            applyTheme();
+            else openInCardSettings("grid");
         });
         gearBtnRef = gear;
-        bar.addView(gear, new LayoutParams(dp(36), dp(42)));
+        bar.addView(gear, new LayoutParams(dp(33), dp(26)));
 
-        // 2. Globe / Web Search icon (#B4A7FF lavender when ON, #B8C0D2 when OFF)
+        // 2. Globe / Web Search icon (#B8A2F1 lavender when ON, #ACB8CB when OFF)
         FrameLayout globe = shelfIconBtn(c, "globe", "Web search on or off");
         globeIconRef = (IconView) globe.getChildAt(0);
-        globeIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        globeIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER));
         globe.setSelected(settings.webSearch);
         globe.setOnClickListener(v -> {
             settings.webSearch = !settings.webSearch;
@@ -1671,23 +1680,23 @@ public class AssistPanel extends LinearLayout {
             applyTheme();
         });
         globeBtnRef = globe;
-        LayoutParams glp = new LayoutParams(dp(36), dp(42));
-        glp.leftMargin = dp(8);
+        LayoutParams glp = new LayoutParams(dp(33), dp(26));
+        glp.leftMargin = dp(4);
         bar.addView(globe, glp);
 
         bar.addView(spacer(c));
 
-        // 3. Meta Infinity logo (opens dark-slate Meta popover: Board On/Off + Models + Effort + Context %)
+        // 3. Meta Infinity logo only (model text hidden on mobile)
         LinearLayout modelChipLocal = row(c);
         modelChipLocal.setGravity(Gravity.CENTER);
-        modelChipLocal.setPadding(dp(8), dp(4), dp(8), dp(4));
+        modelChipLocal.setPadding(dp(6), dp(2), dp(6), dp(2));
         modelChipLocal.setContentDescription("Meta model, effort, and board mode");
         modelChipLocal.setClickable(true);
         modelChipLocal.setFocusable(true);
-        metaIconRef = new IconView(c, "meta", 0xFFE4E8F2);
-        modelChipLocal.addView(metaIconRef, new LayoutParams(dp(24), dp(24)));
+        metaIconRef = new IconView(c, "meta", 0xFFE5EAF3);
+        modelChipLocal.addView(metaIconRef, new LayoutParams(dp(20), dp(20)));
         TextView name = text("", 11, false);
-        name.setVisibility(GONE); // exact photo: clean infinity mark only
+        name.setVisibility(GONE);
         modelNameRef = name;
         modelChipLocal.addView(name);
         modelChipLocal.setOnClickListener(v -> {
@@ -1696,7 +1705,7 @@ public class AssistPanel extends LinearLayout {
             else showPicker();
         });
         modelChipRef = modelChipLocal;
-        bar.addView(modelChipLocal, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        bar.addView(modelChipLocal, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)));
 
         // Hidden label refs kept valid for applyTheme()/sync calls
         boardToggleRef = text("Board On", 11, true);
@@ -1724,7 +1733,7 @@ public class AssistPanel extends LinearLayout {
         menu.addView(menuRow(c, "newchat", "New chat", v -> {
             hidePopovers(); newChat();
         }));
-        LinearLayout boardRow = menuRow(c, "folder", "Board On",
+        LinearLayout boardRow = menuRow(c, "board", "Board On",
                 v -> { setBoardOn(!boardOn); applyTheme(); });
         dotsBoardLabel = (TextView) boardRow.getChildAt(1);
         menu.addView(boardRow);
@@ -1741,13 +1750,7 @@ public class AssistPanel extends LinearLayout {
             showStatus("Web search " + (settings.webSearch ? "on" : "off"));
             hidePopovers(); applyTheme();
         }));
-        menu.addView(menuRow(c, "gear", "Settings", v -> {
-            hidePopovers();
-            settingsCard.setVisibility(VISIBLE);
-            showSettingsPage("grid");
-            animateIn(settingsCard, dp(12));
-            syncMessagesVisibility(); applyTheme();
-        }));
+        menu.addView(menuRow(c, "gear", "Settings", v -> openInCardSettings("grid")));
         LinearLayout ctxRow = menuRow(c, "log", "Context 0%",
                 v -> showStatus("Context used: " + contextPercent() + "%"));
         dotsContextLabel = (TextView) ctxRow.getChildAt(1);
@@ -2061,7 +2064,12 @@ public class AssistPanel extends LinearLayout {
         effortMenu.setVisibility(GONE);
         if (dotsMenu != null) dotsMenu.setVisibility(GONE);
         pickerCard.setVisibility(GONE);
-        settingsCard.setVisibility(GONE);
+        if (settingsCard != null && settingsCard.getVisibility() == VISIBLE) {
+            settingsCard.setVisibility(GONE);
+            composerTopRow.setVisibility(VISIBLE);
+            composerBottomRow.setVisibility(VISIBLE);
+            if (orbBtn != null) orbBtn.setVisibility(VISIBLE);
+        }
         syncMessagesVisibility();
         applyTheme();
     }
@@ -2069,11 +2077,13 @@ public class AssistPanel extends LinearLayout {
     // -------------------------------------------------------------- settings
 
     private LinearLayout buildSettings(Context c) {
-        LinearLayout card = card(c, 16);
-        card.setTag("menu");
-        card.setPadding(dp(8), dp(6), dp(8), dp(8));
+        // Spec §3: Lives directly inside .bd-card (no nested card border), padding 6dp 8dp
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(VERTICAL);
+        card.setPadding(dp(8), dp(6), dp(8), dp(6));
         LinearLayout head = row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setMinimumHeight(dp(16));
         FrameLayout back = smallIconBtnFrame(c, "back", "Back to settings");
         back.setVisibility(GONE);
         back.setOnClickListener(v -> showSettingsPage("grid"));
@@ -2083,50 +2093,34 @@ public class AssistPanel extends LinearLayout {
         primaryTexts.add(title);
         settingsTitleRef = title;
         LayoutParams titleLp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        titleLp.leftMargin = dp(4);
+        titleLp.leftMargin = dp(2);
         head.addView(title, titleLp);
-        TextView stopBtn = text("Stop", 12, true);
-        stopBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        TextView stopBtn = text("Stop", 10, true);
+        stopBtn.setPadding(dp(6), dp(2), dp(6), dp(2));
+        stopBtn.setTextColor(0xFFB8A2F1);
         stopBtn.setContentDescription("Stop this turn");
         stopBtn.setClickable(true);
         stopBtn.setFocusable(true);
-        primaryTexts.add(stopBtn);
         stopBtn.setVisibility(GONE);
         stopBtn.setOnClickListener(v -> stop());
         settingsStopRef = stopBtn;
         head.addView(stopBtn);
-        View minimise = smallIconBtn(c, "chevron", "Minimise Assist");
-        minimise.setOnClickListener(v -> setMinimised(true));
-        head.addView(minimise);
-        View close = smallIconBtn(c, "close", "Close settings");
-        close.setOnClickListener(v -> hidePopovers());
+        TextView close = text("×", 17, false);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(8), dp(0), dp(4), dp(2));
+        close.setContentDescription("Close settings");
+        close.setClickable(true);
+        close.setFocusable(true);
+        mutedTexts.add(close);
+        close.setOnClickListener(v -> {
+            if (!"grid".equals(settingsPage)) showSettingsPage("grid");
+            else hidePopovers();
+        });
         head.addView(close);
-        card.addView(head);
-
-        // MD spec §4.6: 3-tab bar (Chats | Model Settings | Live Log)
-        LinearLayout tabsRow = row(c);
-        tabsRow.setPadding(dp(2), dp(2), dp(2), dp(2));
-        tabsRow.setBackground(rounded(0xFF141821, 0xFF30384C, 10));
-        String[][] tabs = {{"Chats", "chats"}, {"Model Settings", "model"}, {"Live Log", "log"}};
-        settingsTabs = new TextView[3];
-        for (int i = 0; i < 3; i++) {
-            final String pg = tabs[i][1];
-            TextView tv = text(tabs[i][0], 11, true);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(dp(6), dp(8), dp(6), dp(8));
-            tv.setClickable(true);
-            tv.setFocusable(true);
-            tv.setOnClickListener(v -> showSettingsPage(pg));
-            settingsTabs[i] = tv;
-            LayoutParams tlp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) tlp.leftMargin = dp(2);
-            tabsRow.addView(tv, tlp);
-        }
-        LayoutParams tabsLp = new LayoutParams(
+        LayoutParams headLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tabsLp.topMargin = dp(4);
-        tabsLp.bottomMargin = dp(6);
-        card.addView(tabsRow, tabsLp);
+        headLp.bottomMargin = dp(3);
+        card.addView(head, headLp);
 
         LinearLayout pages = new LinearLayout(c);
         pages.setOrientation(VERTICAL);
@@ -2139,11 +2133,11 @@ public class AssistPanel extends LinearLayout {
         keysPageRef = buildKeysPage(c);
         for (LinearLayout page : new LinearLayout[]{gridPageRef, chatsPageRef,
                 modelPageRef, advancedPageRef, logPageRef, storagePageRef, keysPageRef}) {
-            page.setVisibility(page == chatsPageRef ? VISIBLE : GONE);
+            page.setVisibility(page == gridPageRef ? VISIBLE : GONE);
             pages.addView(page);
         }
         ScrollView scroll = new CappedScrollView(c,
-                Math.round(getResources().getDisplayMetrics().heightPixels * 0.52f));
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.46f));
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(pages, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2153,17 +2147,20 @@ public class AssistPanel extends LinearLayout {
     }
 
     private TextView[] settingsTabs;
+    private static final int[] PILL_TINTS = {
+            0xFFBA9BF4, // Board On/Off
+            0xFF91C2E1, // Chats
+            0xFF9BCFCB, // New chat
+            0xFFC2AFD9, // Model settings
+            0xFFC2AFD9, // Advanced
+            0xFF8ABFC5, // Live log
+            0xFFC2B4DD, // Storage
+    };
+    private final List<IconView> gridPillIcons = new ArrayList<>();
+    private final List<View> gridPills = new ArrayList<>();
 
     void showSettingsPage(String page) {
         settingsPage = page;
-        if (settingsTabs != null) {
-            String[] tabIds = {"chats", "model", "log"};
-            for (int i = 0; i < settingsTabs.length; i++) {
-                boolean active = tabIds[i].equals(page);
-                settingsTabs[i].setBackground(active ? rounded(0xFFA8A5FF, 0, 8) : null);
-                settingsTabs[i].setTextColor(active ? 0xFF14161F : 0xFFACB8CB);
-            }
-        }
         gridPage.setVisibility(page.equals("grid") ? VISIBLE : GONE);
         chatsPage.setVisibility(page.equals("chats") ? VISIBLE : GONE);
         modelPage.setVisibility(page.equals("model") ? VISIBLE : GONE);
@@ -2196,58 +2193,68 @@ public class AssistPanel extends LinearLayout {
             case "keys" -> keysPage;
             default -> gridPage;
         };
-        animateIn(shown, dp(6));
+        animateIn(shown, dp(4));
         applyTheme();
     }
 
     private LinearLayout buildGridPage(Context c) {
+        // Spec §3: Exact 4-column pill grid, gap 3dp, 999dp radius, padding 2dp 3dp, 9sp text, 13dp glyph
         LinearLayout page = new LinearLayout(c);
         page.setOrientation(VERTICAL);
-        page.setPadding(dp(2), dp(6), dp(2), dp(2));
+        page.setPadding(0, dp(2), 0, dp(2));
         String[][] pills = {
-                {"folder", "Board On", "board"}, {"chat", "Chats", "chats"},
-                {"newchat", "New chat", "new"}, {"gear", "Model settings", "model"},
-                {"sliders", "Advanced", "advanced"}, {"log", "Live log", "log"},
-                {"storage", "Storage", "storage"}, {"key", "API keys", "keys"},
+                {"board", boardOn ? "Board On" : "Board Off", "board"},
+                {"chat", "Chats", "chats"},
+                {"newchat", "New chat", "new"},
+                {"sliders", "Model settings", "model"},
+                {"sliders", "Advanced", "advanced"},
+                {"log", "Live log", "log"},
+                {"storage", "Storage", "storage"},
         };
+        gridPillIcons.clear();
+        gridPills.clear();
         for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
             LinearLayout r = row(c);
             for (int col = 0; col < 4; col++) {
-                String[] p = pills[rowIdx * 4 + col];
+                int idx = rowIdx * 4 + col;
+                LayoutParams pillLp = new LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) pillLp.leftMargin = dp(3);
+                if (idx >= pills.length) {
+                    r.addView(new View(c), pillLp);
+                    continue;
+                }
+                String[] p = pills[idx];
                 LinearLayout pill = new LinearLayout(c);
-                pill.setOrientation(VERTICAL);
+                pill.setOrientation(HORIZONTAL);
                 pill.setGravity(Gravity.CENTER);
-                pill.setPadding(dp(4), dp(8), dp(4), dp(8));
-                pill.setMinimumHeight(dp(54));
-                pill.setTag("pillbtn");
-                cards.add(pill);
+                pill.setPadding(dp(3), dp(6), dp(3), dp(6));
+                pill.setTag("settings-pill:" + p[2]);
+                gridPills.add(pill);
                 pill.setContentDescription(p[1]);
                 pill.setClickable(true);
                 pill.setFocusable(true);
-                IconView icon = new IconView(c, p[0], 0);
-                primaryIcons.add(icon);
+                IconView icon = new IconView(c, p[0], PILL_TINTS[idx]);
+                gridPillIcons.add(icon);
                 pill.addView(icon, new LayoutParams(dp(13), dp(13)));
-                TextView label = text(p[1], 10, false);
-                label.setGravity(Gravity.CENTER);
+                TextView label = text(p[1], 9, false);
+                label.setGravity(Gravity.CENTER_VERTICAL);
                 label.setSingleLine(true);
                 label.setEllipsize(TextUtils.TruncateAt.END);
                 primaryTexts.add(label);
                 if (p[2].equals("board")) boardPillLabel = label;
                 LayoutParams labelLp = new LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                labelLp.topMargin = dp(4);
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                labelLp.leftMargin = dp(3);
                 pill.addView(label, labelLp);
                 pill.setOnClickListener(v -> {
                     addLog("tap", "Settings pill " + p[1]);
                     switch (p[2]) {
                         case "board" -> setBoardOn(!boardOn);
-                        case "new" -> newChat();
+                        case "new" -> { newChat(); hidePopovers(); }
                         default -> showSettingsPage(p[2]);
                     }
                 });
-                LayoutParams pillLp = new LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) pillLp.leftMargin = dp(3);
                 r.addView(pill, pillLp);
             }
             if (rowIdx > 0) {
@@ -2356,6 +2363,29 @@ public class AssistPanel extends LinearLayout {
             addLog("info", "Web search " + (settings.webSearch ? "on" : "off"));
             applyTheme();
         });
+        page.addView(sectionTitle(c, "Reasoning effort"));
+        LinearLayout effortRow = row(c);
+        for (int i = 0; i < EFFORTS.length; i++) {
+            final String ef = EFFORTS[i];
+            TextView b = text(EFFORT_LABELS[i], 11, false);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(6), dp(7), dp(6), dp(7));
+            b.setTag(ef);
+            b.setClickable(true);
+            b.setFocusable(true);
+            b.setOnClickListener(v -> {
+                if (busy) { showStatus("Effort is locked while replying"); return; }
+                effort = ef;
+                persistPickerState();
+                addLog("info", "Effort " + ef);
+                applyTheme();
+            });
+            effortBtns.add(b);
+            LayoutParams blp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) blp.leftMargin = dp(4);
+            effortRow.addView(b, blp);
+        }
+        page.addView(effortRow);
         settingsError = text("", 13, false);
         settingsError.setTextColor(0xFFC84B4B);
         page.addView(settingsError);
@@ -3203,21 +3233,24 @@ public class AssistPanel extends LinearLayout {
     // ----------------------------------------------------------------- theme
 
     private void applyTheme() {
-        // Exact mobile dark-glass palette from photo-20261225-235041-al8v2i.jpg & MD spec §2.1
+        // Exact source-verified --bd-ui-* tokens (Spec §1)
+        final int cTop = dark ? 0xFF242E3F : 0xFFF6F8FC;
+        final int cBottom = dark ? 0xFF1A2434 : 0xFFE5EAF3;
+        final int cBoardOnEdge = dark ? 0xFF6C6993 : 0xFF9F92C7;
         if (dark) {
-            cCard = 0xFF222736; cCard2 = 0xFF1F2433; cBorder = 0xFF30384C;
-            cFocus = 0xFF7C84A8; cText = 0xFFF1F5F9; cMuted = 0xFF98A2B8;
-            cPlaceholder = 0xFF8E97AA; cSelected = 0x33A8A5FF;
-            cAccent = 0xFFA8A5FF; cAccentText = 0xFFE4E2FF;
-            cSegment = 0xFF171C28; cShelf = 0xFF1A202D; cMenu = 0xFF1B2331;
-            cHover = 0x18FFFFFF; cSendDisabled = 0xFF384054; cSendIconOff = 0xFF98A2B8;
+            cCard = 0xFF242E3F; cCard2 = 0xFF1A2434; cBorder = 0xFF3B4558;
+            cFocus = 0xFF6C6993; cText = 0xFFE5EAF3; cMuted = 0xFFACB8CB;
+            cPlaceholder = 0xFFACB8CB; cSelected = 0x2BAA8ED7;
+            cAccent = 0xFFB8A2F1; cAccentText = 0xFFE5EAF3;
+            cSegment = 0xFF1B2331; cShelf = 0xFF1B2331; cMenu = 0xFF202938;
+            cHover = 0xFF313C4D; cSendDisabled = 0xFF354057; cSendIconOff = 0xFFA4AFC1;
         } else {
-            cCard = 0xFFFFFFFF; cCard2 = 0xFFF5F7FC; cBorder = 0xFFC8D0DF;
-            cFocus = 0xFF7355AD; cText = 0xFF1E2430; cMuted = 0xFF5A6578;
-            cPlaceholder = 0xFF6E7A8E; cSelected = 0xFFE7DEFB;
+            cCard = 0xFFF6F8FC; cCard2 = 0xFFE5EAF3; cBorder = 0xFFC2CBD9;
+            cFocus = 0xFF9F92C7; cText = 0xFF283448; cMuted = 0xFF52647B;
+            cPlaceholder = 0xFF52647B; cSelected = 0xFFE7DEFB;
             cAccent = 0xFF7355AD; cAccentText = 0xFF4A337A;
-            cSegment = 0xFFEEF1F7; cShelf = 0xFFE6EAF3; cMenu = 0xFFFFFFFF;
-            cHover = 0x12000000; cSendDisabled = 0xFFD6DCE8; cSendIconOff = 0xFF64758C;
+            cSegment = 0xFFE8EDF5; cShelf = 0xFFE8EDF5; cMenu = 0xFFF5F7FC;
+            cHover = 0xFFE1E6EF; cSendDisabled = 0xFFD3DCE8; cSendIconOff = 0xFF64758C;
         }
         for (View v : cards) {
             String tag = String.valueOf(v.getTag());
@@ -3225,29 +3258,33 @@ public class AssistPanel extends LinearLayout {
                 case "segment" -> v.setBackground(rounded(cSegment, 0, 10));
                 case "segment-square" -> v.setBackground(rounded(cSegment, cBorder, 9));
                 case "attach" -> v.setBackground(rounded(
-                        dark ? 0xFF262C3D : 0xFFEEF1F7,
-                        dark ? 0xFF3E465E : cBorder, 999));
+                        dark ? 0xFF202938 : 0xFFF5F7FC, cBorder, 999));
                 case "composer" -> {
                     GradientDrawable g = new GradientDrawable(
-                            GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{dark ? 0xFF252B3B : cCard, dark ? 0xFF202534 : cCard2});
-                    g.setCornerRadius(dp(22));
-                    int border = composer != null && composer.hasFocus()
-                            ? (dark ? 0xFF838BB0 : cFocus)
-                            : (dark ? 0xFF6F7798 : cBorder);
+                            GradientDrawable.Orientation.TL_BR,
+                            new int[]{cTop, cBottom});
+                    g.setCornerRadius(dp(16));
+                    int border = (boardOn || (composer != null && composer.hasFocus()))
+                            ? cBoardOnEdge : cBorder;
                     g.setStroke(Math.max(1, dp(1)), border);
                     v.setBackground(g);
                 }
                 case "shelf" -> {
-                    GradientDrawable g = rounded(cShelf, dark ? 0xFF30384C : cBorder, 0);
+                    // 0dp top / 12dp bottom corners, 1dp border on left/bottom/right ONLY (no top border)
+                    GradientDrawable g = new GradientDrawable();
+                    g.setColor(cShelf);
                     g.setCornerRadii(new float[]{0, 0, 0, 0,
-                            dp(15), dp(15), dp(15), dp(15)});
-                    v.setBackground(g);
+                            dp(12), dp(12), dp(12), dp(12)});
+                    g.setStroke(Math.max(1, dp(1)), cBorder);
+                    android.graphics.drawable.LayerDrawable ld =
+                            new android.graphics.drawable.LayerDrawable(
+                                    new android.graphics.drawable.Drawable[]{g});
+                    ld.setLayerInset(0, 0, -dp(2), 0, 0);
+                    v.setBackground(ld);
                 }
-                case "dark-popover" -> v.setBackground(rounded(
-                        dark ? 0xFF1B2331 : 0xFFFFFFFF,
-                        dark ? 0xFF323A4E : cBorder, 14));
-                case "menu" -> v.setBackground(rounded(cMenu, dark ? 0xFF323A4E : cBorder, 14));
+                case "history-card" -> v.setBackground(rounded(cMenu, cBorder, 14));
+                case "dark-popover" -> v.setBackground(rounded(cMenu, cBorder, 14));
+                case "menu" -> v.setBackground(rounded(cMenu, cBorder, 14));
                 case "history" -> v.setBackground(rounded(cMenu, cBorder, 16));
                 case "pill" -> v.setBackground(rounded(cMenu, cBorder, 999));
                 case "pillbtn" -> v.setBackground(rounded(cHover, cBorder, 10));
@@ -3261,7 +3298,7 @@ public class AssistPanel extends LinearLayout {
                     if (v instanceof FrameLayout && ((FrameLayout) v).getChildCount() > 0
                             && ((FrameLayout) v).getChildAt(0) instanceof IconView) {
                         ((IconView) ((FrameLayout) v).getChildAt(0))
-                                .setColor(toolbarShown ? cAccent : (dark ? 0xFF9DA6B8 : cMuted));
+                                .setColor(toolbarShown ? cAccent : cMuted);
                     }
                 }
                 case "gear-pill" -> v.setBackground(rounded(cSelected, 0, 11));
@@ -3280,6 +3317,31 @@ public class AssistPanel extends LinearLayout {
         cards.removeIf(v -> v.getParent() == null && v != composerCard);
         for (TextView t : primaryTexts) t.setTextColor(cText);
         for (TextView t : mutedTexts) t.setTextColor(cMuted);
+        // Style Spec §3 4-col in-card Settings pills (999dp radius, 0.5dp border, #242E3F->#1B2331)
+        for (int i = 0; i < gridPills.size(); i++) {
+            View pill = gridPills.get(i);
+            String ptag = String.valueOf(pill.getTag());
+            boolean active = ptag.equals("settings-pill:board") && boardOn;
+            GradientDrawable pg;
+            if (active) {
+                pg = new GradientDrawable();
+                pg.setColor(cSelected);
+            } else {
+                pg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{cTop, cShelf});
+            }
+            pg.setCornerRadius(dp(999));
+            pg.setStroke(1, active ? cAccent : cBorder);
+            pill.setBackground(pg);
+            if (pill instanceof LinearLayout && ((LinearLayout) pill).getChildCount() > 1
+                    && ((LinearLayout) pill).getChildAt(1) instanceof TextView) {
+                ((TextView) ((LinearLayout) pill).getChildAt(1))
+                        .setTextColor(active ? cAccent : cText);
+            }
+        }
+        for (int i = 0; i < gridPillIcons.size() && i < PILL_TINTS.length; i++) {
+            gridPillIcons.get(i).setColor(PILL_TINTS[i]);
+        }
         for (IconView i : primaryIcons) {
             String tag = String.valueOf(i.getTag());
             if (tag.startsWith("effort-check:")) {
@@ -3292,24 +3354,15 @@ public class AssistPanel extends LinearLayout {
         // Exact icon colors on Tier 1 + Tier 2
         if (clipBtn instanceof FrameLayout && ((FrameLayout) clipBtn).getChildCount() > 0) {
             View ic = ((FrameLayout) clipBtn).getChildAt(0);
-            if (ic instanceof IconView) ((IconView) ic).setColor(dark ? 0xFFBCC4D6 : cMuted);
+            if (ic instanceof IconView) ((IconView) ic).setColor(cMuted);
         }
-        if (micIcon != null) micIcon.setColor(listening ? 0xFFC84B4B : (dark ? 0xFFC8D0E0 : cMuted));
-        if (gearIconRef != null) gearIconRef.setColor(dark ? 0xFFB8C0D2 : cMuted);
+        if (micIcon != null) micIcon.setColor(listening ? 0xFFD95464 : cMuted);
+        if (gearIconRef != null)
+            gearIconRef.setColor(settingsCard != null && settingsCard.getVisibility() == VISIBLE
+                    ? cAccent : cMuted);
         if (globeIconRef != null)
-            globeIconRef.setColor(settings.webSearch ? (dark ? 0xFFB4A7FF : 0xFF7355AD)
-                    : (dark ? 0xFFB8C0D2 : cMuted));
-        if (metaIconRef != null) metaIconRef.setColor(dark ? 0xFFE4E8F2 : cText);
-        // Glossy 3D orb handle (top-right inside Tier 1)
-        if (orbDot != null) {
-            GradientDrawable orb = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xFF9AA5BE, 0xFF39445A, 0xFF1F2636});
-            orb.setShape(GradientDrawable.OVAL);
-            orb.setStroke(Math.max(1, dp(1)), historyExpanded ? 0xFFA8A5FF : 0xFF8D98B4);
-            orbDot.setBackground(orb);
-        }
-        if (orbBtn != null) orbBtn.setBackground(null);
+            globeIconRef.setColor(settings.webSearch ? cAccent : cMuted);
+        if (metaIconRef != null) metaIconRef.setColor(cText);
         for (EditText f : fields) {
             f.setTextColor(cText);
             f.setHintTextColor(cPlaceholder);
@@ -3317,16 +3370,16 @@ public class AssistPanel extends LinearLayout {
         // Dark slate popover rows (Meta model picker + reasoning effort)
         for (Row r : rows) {
             boolean sel = r.route.equals(route) && r.model.equals(model);
-            r.view.setBackground(sel ? rounded(0x33A8A5FF, 0x66A8A5FF, 8) : null);
+            r.view.setBackground(sel ? rounded(cSelected, cAccent, 8) : null);
             r.view.setSelected(sel);
-            r.name.setTextColor(sel ? 0xFFE9E7FF : cText);
+            r.name.setTextColor(sel ? (dark ? 0xFFE9E7FF : cAccentText) : cText);
             if (r.sub != null) r.sub.setTextColor(cMuted);
             r.check.setColor(cAccent);
             r.check.setVisibility(sel ? VISIBLE : INVISIBLE);
         }
         for (TextView b : effortBtns) {
             boolean sel = effort.equals(String.valueOf(b.getTag()));
-            b.setBackground(sel ? rounded(0x33A8A5FF, 0, 8) : null);
+            b.setBackground(sel ? rounded(cSelected, 0, 8) : rounded(cSegment, cBorder, 8));
             b.setTextColor(sel ? cAccent : cText);
             b.setSelected(sel);
             b.setTypeface(sel ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -3336,7 +3389,7 @@ public class AssistPanel extends LinearLayout {
             headerTitle.setText(boardOn
                     ? "Board On — AI can draw with all board tools."
                     : "Board Off — plain chat only.");
-            headerTitle.setTextColor(dark ? 0xFFACB8CB : cMuted);
+            headerTitle.setTextColor(cMuted);
         }
         if (modelBanner != null) modelBanner.setText(routeLabel());
         if (effortLabel != null)
@@ -3357,11 +3410,11 @@ public class AssistPanel extends LinearLayout {
             boardPillLabel.setText(boardOn ? "Board On" : "Board Off");
         if (modelName != null) modelName.setVisibility(GONE);
         if (modelChip != null) modelChip.setVisibility(VISIBLE);
-        setBackgroundColor(0x00000000); // transparent over pure #121212 canvas
+        setBackgroundColor(0x00000000);
         if (aiModeBtn != null && kajuModeBtn != null) {
-            aiModeBtn.setBackground(talkKaju ? null : rounded(0xFFA8A5FF, 0, 6));
+            aiModeBtn.setBackground(talkKaju ? null : rounded(cAccent, 0, 6));
             aiModeBtn.setSelected(!talkKaju);
-            if (aiModeIcon != null) aiModeIcon.setColor(talkKaju ? cMuted : 0xFF14161F);
+            if (aiModeIcon != null) aiModeIcon.setColor(talkKaju ? cMuted : (dark ? 0xFF17122A : 0xFFFFFFFF));
             kajuModeBtn.setBackground(talkKaju ? rounded(0x33D65A31, 0, 6) : null);
             kajuModeBtn.setSelected(talkKaju);
             if (kajuModeIcon != null) kajuModeIcon.invalidate();
@@ -3375,27 +3428,31 @@ public class AssistPanel extends LinearLayout {
             metaIcon.invalidate();
         }
         if (globeBtn != null) {
-            globeBtn.setAlpha(settings.webSearch ? 1f : 0.55f);
+            globeBtn.setAlpha(settings.webSearch ? 1f : 0.75f);
             globeBtn.setSelected(settings.webSearch);
         }
         if (gearBtn != null)
-            gearBtn.setAlpha(settingsCard.getVisibility() == VISIBLE ? 1f : 0.85f);
+            gearBtn.setAlpha(settingsCard.getVisibility() == VISIBLE ? 1f : 0.9f);
         if (micBtn != null) {
             micBtn.setBackground(listening
                     ? rounded(dark ? 0x269B7BE1 : cSelected, 0, 999) : null);
-            micIcon.setColor(listening ? (dark ? 0xFFD5BAFF : cAccentText) : cMuted);
+            micIcon.setColor(listening ? cAccent : cMuted);
             micBtn.setSelected(listening);
         }
+        // Spec §2.4: Radial glossy orb centered at (31%, 22%), #7D879C -> #374359 -> #1B2535
         if (orbDot != null) {
-            GradientDrawable dot = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xFF7D879C, 0xFF374359, 0xFF1B2535});
+            GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
-            dot.setStroke(Math.max(1, dp(1) / 2),
-                    historyExpanded ? cAccent : 0xFF9590B5);
+            dot.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            dot.setGradientCenter(0.31f, 0.22f);
+            dot.setGradientRadius(dp(9));
+            dot.setColors(new int[]{0xFF7D879C, 0xFF374359, 0xFF1B2535});
+            dot.setStroke(1, historyExpanded ? cAccent : 0xFF9590B5);
             orbDot.setBackground(dot);
+            orbDot.setElevation(dp(2));
             orbBtn.setSelected(historyExpanded);
         }
+        if (orbBtn != null) orbBtn.setBackground(null);
         if (trace != null) trace.color = cAccent;
         for (View[] b : bubbles) {
             boolean user = b[2] != null;
@@ -3403,9 +3460,9 @@ public class AssistPanel extends LinearLayout {
             GradientDrawable g = new GradientDrawable();
             g.setColor(user ? cSelected : cMenu);
             if (user) g.setCornerRadii(new float[]{
-                    dp(16), dp(16), dp(16), dp(16), dp(5), dp(5), dp(16), dp(16)});
-            else g.setCornerRadius(dp(16));
-            if (error) g.setStroke(Math.max(1, dp(1)), 0xFFC84B4B);
+                    dp(12), dp(12), dp(12), dp(12), dp(4), dp(4), dp(12), dp(12)});
+            else g.setCornerRadius(dp(12));
+            if (error) g.setStroke(Math.max(1, dp(1)), 0xFFD95464);
             b[0].setBackground(g);
             ((TextView) b[1]).setTextColor(cText);
         }
