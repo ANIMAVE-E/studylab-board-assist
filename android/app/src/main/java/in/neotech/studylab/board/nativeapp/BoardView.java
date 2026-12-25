@@ -284,7 +284,7 @@ public class BoardView extends View {
   // ---- drawing ------------------------------------------------------------------
   @Override protected void onDraw(Canvas cv){
     reconcileSelection();
-    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF121212:0xFFFFFFFF)); // official --default-bg-color
+    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF15171B:0xFFF7F8FB)); // --bd-canvas-neutral
     // Welcome is a fixed screen-space overlay (like Excalidraw's): it must not
     // pan/zoom with the camera, so draw it before the camera transform.
     if(els.isEmpty()&&current==null&&draftEl==null)drawWelcome(cv);
@@ -1116,7 +1116,7 @@ public class BoardView extends View {
   public Bitmap renderBitmap(int w,int h){Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(bmp);
     float ox=camX,oy=camY,oz=zoom;camX=20;camY=20;zoom=1;draw(cv);camX=ox;camY=oy;zoom=oz;return bmp;}
   public String toSvg(){StringBuilder sb=new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1200\" height=\"800\">");
-    sb.append("<rect width=\"1200\" height=\"800\" fill=\"").append(dark?"#121212":"#ffffff").append("\"/>");
+    sb.append("<rect width=\"1200\" height=\"800\" fill=\"").append(dark?"#15171b":"#f7f8fb").append("\"/>");
     for(Model.El e:els){String st=String.format("#%06X",e.stroke&0xFFFFFF),fl=e.fill==0?"none":String.format("#%06X",e.fill&0xFFFFFF);
       float[] b=e.bounds(),c=e.center();
       StringBuilder tr=new StringBuilder();

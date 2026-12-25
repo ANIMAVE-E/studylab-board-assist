@@ -366,7 +366,7 @@ public class AssistPanel extends LinearLayout {
         sendBtn = send;
 
         composer = new EditText(context);
-        composer.setHint("Message AI Assist…");
+        composer.setHint("Ask anything");
         composer.setTextSize(15);
         composer.setBackground(null);
         composer.setPadding(dp(6), dp(8), dp(4), dp(8));
@@ -3121,20 +3121,20 @@ public class AssistPanel extends LinearLayout {
     // ----------------------------------------------------------------- theme
 
     private void applyTheme() {
-        if (dark) { // web mobile navy sheet
-            cCard = 0xFF242D3E; cCard2 = 0xFF1F2839; cBorder = 0xFF3A4358;
-            cFocus = 0xFF7A7396; cText = 0xFFE6EBF5; cMuted = 0xFFC3CCDE;
-            cPlaceholder = 0xFFAEB8CB; cSelected = 0xFF2E374B;
-            cAccent = 0xFFBCA6FA; cAccentText = 0xFFD2C3FF;
-            cSegment = 0xFF1A222F; cShelf = 0xFF1A222F; cMenu = 0xFF202B40;
-            cHover = 0x14FFFFFF; cSendDisabled = 0xFF303A4E; cSendIconOff = 0xFFA3AEC0;
-        } else { // web light cream/orange
-            cCard = 0xFFFFFFFF; cCard2 = 0xFFFFFFFF; cBorder = 0xFFD3C9B9;
-            cFocus = 0xFFD65A31; cText = 0xFF141312; cMuted = 0xFF5E5850;
-            cPlaceholder = 0xFF8A8175; cSelected = 0xFFF6E3D8;
-            cAccent = 0xFFD65A31; cAccentText = 0xFFB9481F;
-            cSegment = 0xFFF6F2E9; cShelf = 0xFFF6F2E9; cMenu = 0xFFFFFFFF;
-            cHover = 0x12141313; cSendDisabled = 0xFFEDE8DE; cSendIconOff = 0xFF8A8175;
+        if (dark) { // exact --bd-ui-* dark tokens from public/study/boardpage.css
+            cCard = 0xFF242E3F; cCard2 = 0xFF1A2434; cBorder = 0xFF3B4558;
+            cFocus = 0xFFB8A2F1; cText = 0xFFE5EAF3; cMuted = 0xFFACB8CB;
+            cPlaceholder = 0xFFACB8CB; cSelected = 0x2BAA8ED7;
+            cAccent = 0xFFB8A2F1; cAccentText = 0xFFB8A2F1;
+            cSegment = 0xFF1B2331; cShelf = 0xFF1B2331; cMenu = 0xFF202938;
+            cHover = 0xFF313C4D; cSendDisabled = 0xFF354057; cSendIconOff = 0xFFA4AFC1;
+        } else { // exact --bd-ui-* light tokens from public/study/boardpage.css
+            cCard = 0xFFF6F8FC; cCard2 = 0xFFE5EAF3; cBorder = 0xFFC2CBD9;
+            cFocus = 0xFF7355AD; cText = 0xFF283448; cMuted = 0xFF52647B;
+            cPlaceholder = 0xFF52647B; cSelected = 0xFFE7DEFB;
+            cAccent = 0xFF7355AD; cAccentText = 0xFF7355AD;
+            cSegment = 0xFFE8EDF5; cShelf = 0xFFE8EDF5; cMenu = 0xFFF5F7FC;
+            cHover = 0xFFE1E6EF; cSendDisabled = 0xFFD3DCE8; cSendIconOff = 0xFF64758C;
         }
         for (View v : cards) {
             String tag = String.valueOf(v.getTag());
@@ -3165,7 +3165,7 @@ public class AssistPanel extends LinearLayout {
                 case "pillbtn" -> v.setBackground(rounded(cHover, cBorder, 24));
                 case "hoverbtn" -> v.setBackground(rounded(cHover, 0, 8));
                 case "accentbtn" -> v.setBackground(rounded(
-                        dark ? 0xFFAC91EE : 0xFFB9481F, 0, 10));
+                        dark ? 0xFFAC91EE : 0xFF7559B5, 0, 10));
                 case "selected" -> v.setBackground(rounded(cSelected, 0, 10));
                 case "avatar" -> v.setBackground(rounded(cSelected, 0, 999));
                 case "assistant" -> v.setBackground(rounded(cMenu, cBorder, 12));
@@ -3351,7 +3351,17 @@ public class AssistPanel extends LinearLayout {
             this.maxHeightPx = maxHeightPx;
         }
         @Override protected void onMeasure(int wSpec, int hSpec) {
-            super.onMeasure(wSpec, MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST));
+            int cap = maxHeightPx;
+            View p = getParent() instanceof View ? (View) getParent() : null;
+            View root = p != null && p.getParent() instanceof View ? (View) p.getParent() : null;
+            if (root != null && root.getHeight() > 0) {
+                int visibleH = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+                int reservePx = Math.round(230 * getResources().getDisplayMetrics().density);
+                int dynCap = Math.max(Math.round(96 * getResources().getDisplayMetrics().density),
+                        visibleH - reservePx);
+                cap = Math.min(cap, dynCap);
+            }
+            super.onMeasure(wSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
         }
     }
 

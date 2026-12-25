@@ -63,12 +63,20 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     case "undo":return "Undo"; case "redo":return "Redo"; case "close":return "Exit zen mode";
     default:return n;}}
   int dp(float v){return (int)(v*getResources().getDisplayMetrics().density);}
-  // frozen palette (DESIGN-FREEZE.md): dark navy cards, lavender selection wash, muted blue-grey secondary
-  int ink(){return dark?0xFFE3E3E8:0xFF1B1B1F;} // official --color-on-surface
-  int muted(){return dark?0xFF999999:0xFF7A7A7A;} // official gray-50/60
-  int menuBg(){return dark?0xFF232329:0xFFFFFFFF;} // official --island-bg-color
+  // Exact palette from public/study/boardpage.css (--bd-ui-* tokens)
+  int ink(){return dark?0xFFE5EAF3:0xFF283448;}
+  int muted(){return dark?0xFFACB8CB:0xFF52647B;}
+  int menuBg(){return dark?0xFF202938:0xFFF5F7FC;}
+  int uiEdge(){return dark?0xFF3B4558:0xFFC2CBD9;}
+  int uiTop(){return dark?0xFF242E3F:0xFFF6F8FC;}
+  int uiBottom(){return dark?0xFF1A2434:0xFFE5EAF3;}
+  int uiShelf(){return dark?0xFF1B2331:0xFFE8EDF5;}
+  int uiAccent(){return dark?0xFFB8A2F1:0xFF7355AD;}
   GradientDrawable card(int color,float radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));
-    g.setStroke(dp(1),dark?0xFF46464F:0xFFF1F0FF);return g;} // official border tokens
+    g.setStroke(dp(1),uiEdge());return g;}
+  GradientDrawable cardGrad(float radius){
+    GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{uiTop(),uiBottom()});
+    g.setCornerRadius(dp(radius));g.setStroke(dp(1),uiEdge());return g;}
   GradientDrawable fill(int color,float radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;}
   /** Centred vector icon inside a touch cell; caller sizes the cell and sets the click listener. */
   FrameLayout iconCell(String name,int iconDp,int color){
@@ -137,13 +145,14 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     lastKnownElIds=currentElIds();
     board.post(()->{board.centreAt100();refreshZoom();}); // app open: 100%
     connector=new ConnectorBridge(this,keys,handler,this);
-    buildChrome(); setContentView(frame); applySystemBars(); applyZenView();
+    buildChrome(); setContentView(frame); applySystemBars(); openAssist(); applyZenView();
     lastSeenLibChangeTs=System.currentTimeMillis();
     handler.postDelayed(watcher,4000); // idle library watcher (suggestion cloud)
     if(getIntent()!=null)handleIntent(getIntent());
     long lastUpd=prefs.getLong("lastUpdateCheck",0);
     if(System.currentTimeMillis()-lastUpd>24L*3600*1000)checkForUpdates(false);
   }
+  boolean mobileToolbarOpen=false;
   /** Persist prefs + apply zen (hide chrome) / view (dim tools) immediately. */
   void onPrefsChanged(){
     getSharedPreferences("board",MODE_PRIVATE).edit()
@@ -154,7 +163,13 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     applyZenView(); }
   void applyZenView(){
     boolean assistOpen=assist!=null&&assist.getParent()!=null;
-    for(View v:chrome)v.setVisibility(board.zenMode||(assistOpen&&isBottomChrome(v))?View.GONE:View.VISIBLE);
+    for(View v:chrome){
+      if(v==starsBtn){v.setVisibility(!board.zenMode&&!assistOpen?View.VISIBLE:View.GONE);}
+      else if(v==zoomPill){v.setVisibility(!board.zenMode&&!assistOpen?View.VISIBLE:View.GONE);}
+      else if(v==toolbar||v==undoRedo){
+        v.setVisibility(!board.zenMode&&(!assistOpen||mobileToolbarOpen)?View.VISIBLE:View.GONE);}
+      else{v.setVisibility(board.zenMode?View.GONE:View.VISIBLE);}
+    }
     if(zenExit!=null)zenExit.setVisibility(board.zenMode?View.VISIBLE:View.GONE);
     if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode?View.VISIBLE:View.GONE);
     if(toolbar!=null){toolbar.setAlpha(board.viewMode?0.45f:1f);
@@ -192,7 +207,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
   FrameLayout cardCell(String name){
     FrameLayout cell=iconCell(name,16,ink());
     View visual=new View(this); visual.setClickable(false);
-    visual.setBackground(card(dark?0xFF232329:0xFFFFFFFF,8));
+    visual.setBackground(cardGrad(9)); visual.setElevation(dp(2));
     FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(32),dp(32)); vp.gravity=Gravity.CENTER;
     cell.addView(visual,0,vp); return cell; }
   void buildChrome(){
@@ -266,24 +281,23 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     cbp.gravity=Gravity.TOP|Gravity.LEFT; cbp.setMargins(dp(8),dp(54),0,0);
     cb.setVisibility(View.GONE); frame.addView(cb,cbp); connectorBanner=cb;
     refreshConnectorBanner();
-    // Bottom toolbar freeze: x8-382, y790-834 (44 high, bottom margin 10, radius 12),
-    // 8 equal cells, selected/more visual 36x36. Exact tool order.
+    // Bottom toolbar matches web mobile .App-toolbar (radius 13, height 46, side margin 14).
     toolbar=new LinearLayout(this); toolbar.setOrientation(LinearLayout.HORIZONTAL); toolbar.setGravity(Gravity.CENTER);
-    toolbar.setBackground(card(dark?0xFF232329:0xFFFFFFFF,12)); toolbar.setPadding(dp(5),0,dp(5),0);
+    toolbar.setBackground(cardGrad(13)); toolbar.setPadding(dp(5),0,dp(5),0);
     toolbar.setElevation(dp(6)); toolbar.setContentDescription("Board tools");
     toolbar.setClickable(true); // gaps between tools don't draw on the board
     addTool("hand",BoardView.Tool.HAND); addTool("select",BoardView.Tool.SELECT);
     addTool("pencil",BoardView.Tool.PENCIL); addTool("eraser",BoardView.Tool.ERASER);
     addTool("rect",BoardView.Tool.RECT); addTool("arrow",BoardView.Tool.ARROW);
     addTool("text",BoardView.Tool.TEXT);
-    FrameLayout more=iconCell("more",16,ink());
+    FrameLayout more=iconCell("more",16,muted());
     View moreVisual=new View(this); moreVisual.setClickable(false);
-    moreVisual.setBackground(card(dark?0xFF2E2D39:0xFFF1F0FF,9));
+    moreVisual.setBackground(card(uiShelf(),9));
     FrameLayout.LayoutParams mvp=new FrameLayout.LayoutParams(dp(36),dp(36)); mvp.gravity=Gravity.CENTER;
     more.addView(moreVisual,0,mvp);
     more.setOnClickListener(v->showToolsMenu());
-    toolbar.addView(more,new LinearLayout.LayoutParams(0,dp(44),1f));
-    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(44));tp.gravity=Gravity.BOTTOM;tp.setMargins(dp(8),0,dp(8),dp(10));
+    toolbar.addView(more,new LinearLayout.LayoutParams(0,dp(46),1f));
+    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(46));tp.gravity=Gravity.BOTTOM;tp.setMargins(dp(14),0,dp(14),dp(10));
     frame.addView(toolbar,tp); chrome.add(toolbar);
     selectTool("select",BoardView.Tool.SELECT); lastUndo=null; refreshUndo();
   }
@@ -352,39 +366,34 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     menuRow(c,"line","Line","L",()->{selectTool(cellName,BoardView.Tool.LINE);toolIcons.get(cellName).name="line";toolIcons.get(cellName).invalidate();});
     showOverlay(c,248,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,0,0,0,58,46*2+41); }
   void selectTool(String name,BoardView.Tool tool){board.tool=tool;
-    int wash=dark?0xFF403E6A:0xFFE0DFFF; // official surface-primary-container
-    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,8);washCacheColor=wash;}
+    int wash=dark?0x2BAA8ED7:0xFFE7DEFB; // --bd-ui-active
+    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,9);washCacheColor=wash;}
     for(Map.Entry<String,View> e:toolBtns.entrySet()){
       boolean on=e.getKey().equals(name);
-      e.getValue().setBackground(on?washCache:null); // lavender wash 36x36 radius 9
-      toolIcons.get(e.getKey()).setColor(on?(dark?0xFFD0CCFF:0xFF4440BF):ink());} // brand-active
+      e.getValue().setBackground(on?washCache:null);
+      toolIcons.get(e.getKey()).setColor(on?uiAccent():muted());}
     for(int i=0;i<toolbar.getChildCount();i++){View c=toolbar.getChildAt(i);
       if(c.getTag()!=null)c.setSelected(c.getTag().equals(name));}}
   void refreshUndo(){if(undoBtn==null)return; boolean u=board.canUndo()&&!board.viewMode,r=board.canRedo()&&!board.viewMode;
     if(lastUndo==null||lastUndo!=u){undoBtn.setAlpha(u?1f:0.35f);undoBtn.setEnabled(u);lastUndo=u;}
     if(lastRedo==null||lastRedo!=r){redoBtn.setAlpha(r?1f:0.35f);redoBtn.setEnabled(r);lastRedo=r;}}
   boolean isBottomChrome(View v){return v==toolbar||v==zoomPill||v==undoRedo;}
-  /** Bottom board chrome hides while Assist is open: composer+shelf take its
-   *  place (exact web layout) instead of overlapping toolbar/zoom/undo. */
+  /** Sync board chrome with Assist open/closed and mobile toolbar expanded/collapsed. */
   void setBottomChromeForAssist(boolean assistOpen){
-    int vis=assistOpen||board.zenMode?View.GONE:View.VISIBLE;
-    if(toolbar!=null)toolbar.setVisibility(vis);
-    if(zoomPill!=null)zoomPill.setVisibility(vis);
-    if(undoRedo!=null)undoRedo.setVisibility(vis); }
+    applyZenView(); }
   void closeAssist(){
-    if(assist==null||assist.getParent()==null){setBottomChromeForAssist(false);return;}
+    if(assist==null||assist.getParent()==null){applyZenView();return;}
     final View panel=assist;
-    setBottomChromeForAssist(false);
-    if(board.reducedMotion()){frame.removeView(panel);return;}
+    if(board.reducedMotion()){frame.removeView(panel);applyZenView();return;}
     panel.animate().alpha(0f).translationY(dp(24)).setDuration(260)
       .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
       .withEndAction(()->{frame.removeView(panel);
-        panel.setAlpha(1f);panel.setTranslationY(0);}).start();
+        panel.setAlpha(1f);panel.setTranslationY(0);applyZenView();}).start();
     if(starsBtn!=null){starsBtn.setScaleX(0.5f);starsBtn.setScaleY(0.5f);
       starsBtn.animate().scaleX(1f).scaleY(1f).setDuration(380)
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
         .start();} }
-  void applySystemBars(){int bg=dark?0xFF121212:0xFFFFFFFF;
+  void applySystemBars(){int bg=dark?0xFF15171B:0xFFF7F8FB; // --bd-canvas-neutral
     // Safe area: targetSdk 35 is edge-to-edge on Android 15, so without
     // insets the top cards sit under the status bar and the toolbar under
     // the gesture bar (owner screenshot 2026-12-25). Pad the root frame by
@@ -419,14 +428,19 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     overlay.setContentDescription("Close menu"); overlay.setFocusable(true);
     content.setPadding(dp(8),dp(8),dp(8),dp(8)); content.setOnClickListener(v->{});
     ScrollView scroll=new ScrollView(this); scroll.setVerticalScrollBarEnabled(false);
-    scroll.setBackground(card(menuBg(),14)); scroll.setElevation(dp(12));
+    scroll.setBackground(cardGrad(14)); scroll.setElevation(dp(12));
     scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
     float dens=getResources().getDisplayMetrics().density;
-    int screenWDp=(int)(getResources().getDisplayMetrics().widthPixels/dens);
-    int screenHDp=(int)(getResources().getDisplayMetrics().heightPixels/dens);
-    int capDp=(int)(screenHDp*0.78f);
+    int rawW=frame!=null&&frame.getWidth()>0?frame.getWidth()-frame.getPaddingLeft()-frame.getPaddingRight()
+      :getResources().getDisplayMetrics().widthPixels;
+    int rawH=frame!=null&&frame.getHeight()>0?frame.getHeight()-frame.getPaddingTop()-frame.getPaddingBottom()
+      :getResources().getDisplayMetrics().heightPixels;
+    int screenWDp=(int)(rawW/dens);
+    int screenHDp=(int)(rawH/dens);
+    int availWDp=Math.max(180,screenWDp-Math.max(24,l+r));
+    int capDp=Math.max(180,Math.min((int)(screenHDp*0.78f),screenHDp-t-b-12));
     FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(
-      dp(Math.min(widthDp,screenWDp-28)), estHeightDp>capDp?dp(capDp):-2);
+      dp(Math.min(widthDp,availWDp)), estHeightDp>capDp?dp(capDp):-2);
     cp.gravity=gravity; cp.setMargins(dp(l),dp(t),dp(r),dp(b));
     overlay.addView(scroll,cp);
     frame.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
@@ -454,20 +468,20 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(dp(10),0,dp(10),0);
     row.setBackground(new RippleDrawable(
-      ColorStateList.valueOf(dark?0x33FFFFFF:0x1F6965DB),null,fill(0xFFFFFFFF,9))); // pressed wash, radius 9
+      ColorStateList.valueOf(dark?0x33B8A2F1:0x1F7355AD),null,fill(0xFFFFFFFF,9))); // --bd-ui-accent ripple
     row.addView(leading,new LinearLayout.LayoutParams(dp(16),dp(16)));
     TextView tv=new TextView(this); tv.setText(label); tv.setTextSize(14); tv.setTextColor(ink());
     tv.setSingleLine(true); tv.setEllipsize(TextUtils.TruncateAt.END);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f); lp.leftMargin=dp(12);
     row.addView(tv,lp);
     if(badge!=null){TextView pill=new TextView(this); pill.setText(badge); pill.setTextSize(10);
-      pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setTextColor(0xFF332A66);
-      pill.setBackground(fill(0xFFC7BFFF,20)); pill.setSingleLine(true); pill.setPadding(dp(6),dp(1),dp(6),dp(1));
+      pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setTextColor(dark?0xFFE5EAF3:0xFF4A337A);
+      pill.setBackground(fill(dark?0x40B8A2F1:0xFFE7DEFB,20)); pill.setSingleLine(true); pill.setPadding(dp(6),dp(2),dp(6),dp(2));
       LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2); pp.leftMargin=dp(8);
       row.addView(pill,pp);}
     row.setFocusable(true); row.setContentDescription(badge==null?label:label+" ("+badge+")");
     row.setOnClickListener(v->{if(!keepOpen)dismissOverlay();action.run();});
-    content.addView(row,new LinearLayout.LayoutParams(-1,dp(46))); }
+    content.addView(row,new LinearLayout.LayoutParams(-1,dp(48))); }
   /** Toggle row: label + On/Off pill; keeps the menu open and re-renders it. */
   void toggleRow(LinearLayout c,String icon,String label,boolean on,Runnable flip,Runnable rerender){
     menuRowView(c,new IconView(this,icon,ink()),label,on?"On":"Off",
@@ -1388,9 +1402,14 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       assist.setHostHooks(new AssistPanel.HostHooks(){
         public boolean onCloseRequested(){closeAssist();return true;}
         public boolean onToolbarToggleRequested(boolean show){
-          // dots: show/hide the native bottom toolbar over the composer
-          if(toolbar!=null)toolbar.setVisibility(
-            show&&!board.zenMode?View.VISIBLE:View.GONE);
+          // dots: expand/collapse bottom toolbar + undo/redo underneath the composer
+          mobileToolbarOpen=show;
+          applyZenView();
+          if(assist!=null&&assist.getLayoutParams() instanceof FrameLayout.LayoutParams){
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)assist.getLayoutParams();
+            lp.bottomMargin=dp(mobileToolbarOpen?104:10);
+            assist.setLayoutParams(lp);
+          }
           return true; }
         public boolean onAttachTextFileRequested(){
           Intent i=new Intent(Intent.ACTION_GET_CONTENT);
@@ -1407,13 +1426,11 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     hideSuggestionCloud();
     syncBoardToAssistChat();
     if(assist.getParent()==null)addAssist(); }
-  void addAssist(){ // bottom-anchored wrap-content: a MATCH_PARENT panel
-    // was a full-screen transparent touch sink over the board (only the
-    // elevated zoom pill still worked). Board above the composer stays live.
+  void addAssist(){ // bottom-anchored wrap-content: board above the composer stays live.
     FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2);
-    ap.gravity=Gravity.BOTTOM;ap.setMargins(dp(4),0,dp(4),dp(10));
+    ap.gravity=Gravity.BOTTOM;ap.setMargins(dp(4),0,dp(4),dp(mobileToolbarOpen?104:10));
     assist.setElevation(dp(8)); // above board chrome elevation, no overlap paint-over
-    frame.addView(assist,ap);setBottomChromeForAssist(true);
+    frame.addView(assist,ap);applyZenView();
     if(!board.reducedMotion()){assist.setAlpha(0f);assist.setTranslationY(dp(24));
       assist.animate().alpha(1f).translationY(0).setDuration(260)
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
