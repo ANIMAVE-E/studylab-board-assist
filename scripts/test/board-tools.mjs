@@ -262,9 +262,10 @@ check('suggestion cloud + watcher present, throttled/random, no auto-send',
   /bd-suggest/.test(bp) && /Shall I make something like this/.test(bp) &&
   /startBoardWatcher/.test(bp) && /Math\.random\(\) > 0\.6/.test(bp) &&
   /_suggestPrompt/.test(bp))
-check('prompt: sketch primitives taught with tiny example',
-  /SKETCH \(draw a thing itself/.test(bp) && /poly trunk brown/.test(bp) &&
-  /BOARD UPDATES/.test(bp))
+check('prompt: sketch primitives taught pencil-first with realistic example',
+  /SKETCH \(draw a thing itself/.test(bp) && /pencil\/freedraw tool is your hand/.test(bp) &&
+  /curve trunkL brown/.test(bp) && /curve leaves1 darkgreen/.test(bp) &&
+  !/blob canopy/.test(bp) && /BOARD UPDATES/.test(bp))
 check('prompt: no user-only, action directive taught',
   /NO user-only options/.test(bp) && /action: open-library/.test(bp))
 check('prompt: full state sent', /boardFullStateText\(\)/.test(bp) &&

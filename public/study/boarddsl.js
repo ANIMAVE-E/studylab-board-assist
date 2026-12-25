@@ -730,7 +730,8 @@
       if (kind === "poly" || kind === "polygon") pts = pts.concat([pts[0]]);
       var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
       var x1 = Math.min.apply(null, xs), y1 = Math.min.apply(null, ys);
-      return { el: { id: m[2], type: "line", x: Math.round(x1), y: Math.round(y1),
+      var isPencil = kind === "path" || kind === "curve";
+      return { el: { id: m[2], type: isPencil ? "freedraw" : "line", x: Math.round(x1), y: Math.round(y1),
         width: Math.round(Math.max.apply(null, xs) - x1), height: Math.round(Math.max.apply(null, ys) - y1),
         points: pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; }),
         strokeColor: st.stroke || "#1e1e1e",
@@ -738,6 +739,7 @@
         strokeWidth: st.width, strokeStyle: st.dashed ? "dashed" : "solid",
         roughness: 1, opacity: st.opacity, angle: st.angle,
         roundness: kind === "curve" ? { type: 2 } : null,
+        pressures: isPencil ? [] : undefined, simulatePressure: isPencil ? true : undefined,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
     }
     m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
