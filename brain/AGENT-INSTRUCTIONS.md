@@ -108,15 +108,20 @@ Every Board-On ask sends the model:
   must know the board like it is part of itself.
 - `[Current board full state]`: every element (id/type/text/position/
   size/selection), active tool, every toggle value, open sidebar/
-  menu/dialog/popup, files, and library items by number (id, kind,
-  text). Also sent as `body.boardState`. It starts with an
-  `updates since your last turn:` line whenever anything changed
+  menu/dialog/popup, files, and library items by number (id, name, kind,
+  colours, size, text). Also sent as `body.boardState`. It starts with an
+  `notifications/updates since your last turn:` line whenever anything changed
   while the model was idle — library items/icons the user loaded or
   removed (new ones flagged, placeable via `insert-library`),
   elements the user added/removed, tool/toggle flips — diffed
   against the last state sent, automatically, every turn. The owner
   never has to announce a new icon pack; awareness is background
-  information, not a rule. Occasionally (once per new item per
+  information, not a rule. The host watcher queues a small internal
+  notification (timestamped, logged queued/delivered) the moment
+  something new is added while idle; it is delivered inside the
+  model's next turn, once. The model never runs/spends while idle.
+  Library inventory lines carry each icon's name, text, kinds,
+  colours and size so the model knows what each icon depicts. Occasionally (once per new item per
   session, dismissible, no model call until tapped) a small
   suggestion cloud near the stars may ask "Shall I make something
   like this?" for a newly loaded library item.
