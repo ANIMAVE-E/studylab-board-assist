@@ -2492,8 +2492,9 @@
       if (e.type === "text" && e.customData &&
           (e.customData.slLabelFor || e.customData.slIndexFor || e.customData.slTitle)) return;
       var label = (e.label && e.label.text) || e.text || labelOf[e.id] || e.name || "";
-      if ((e.type === "arrow" || e.type === "line") && e.customData && e.customData.slSketch) {
-        if (!known[e.id]) push(adds, "add", { id: e.id, label: e.id, type: "line" });
+      if (e.customData && e.customData.slSketch && e.type !== "text") {
+        if (!known[e.id]) push(adds, "add", { id: e.id, label: "", sketch: true,
+          type: e.type === "freedraw" ? "sketch" : e.type });
         return;
       }
       if (e.type === "arrow" || e.type === "line") {
@@ -2594,7 +2595,7 @@
   }
   var placementFields = ["x", "y", "width", "height", "angle", "opacity", "strokeColor", "backgroundColor", "strokeWidth"];
   var payloadFields = {
-    observe: ["scope"], add: ["id", "label", "text", "type", "kind", "points"].concat(placementFields),
+    observe: ["scope"], add: ["id", "label", "text", "type", "kind", "points", "sketch"].concat(placementFields),
     connect: ["id", "from", "to", "label", "style", "points"],
     annotate: ["id", "text", "label", "targetId"].concat(placementFields),
     update: ["id", "label", "text", "kind", "layer", "points"].concat(placementFields),
@@ -2643,7 +2644,7 @@
     if (op === "erase" && p.scope != null && (p.scope !== "board" || p.id != null)) return "Invalid erase scope";
     if (op === "group" && !p.members?.length) return "Group requires members";
     if (op === "update" && Object.keys(p).length < 2) return "Update requires at least one property";
-    if ((op === "annotate" || op === "add" && !["line","arrow","freedraw","sketch"].includes(p.type)) && !sk && !String(p.text || p.label || "").trim()) return "A label or text is required";
+    if ((op === "annotate" || op === "add" && !["line","arrow","freedraw","sketch"].includes(p.type)) && !sk && !p.sketch && !String(p.text || p.label || "").trim()) return "A label or text is required";
     return null;
   }
   function boundsOfEl(e) {
@@ -3468,7 +3469,11 @@
       if (item && sk && sk.type && item.type !== sk.type) missing.push(p.id + " (exact type)");
       if (item && ["add", "annotate", "update"].indexOf(action.op) >= 0) {
         var desiredText = sk && (sk.text != null ? sk.text : sk.label && sk.label.text);
-        if (desiredText == null) desiredText = p.text != null ? p.text : p.label;
+        // Sketch shapes are geometry, not labelled boxes: the element id
+        // (body, ear, trunk) is not text on the board and must never be
+        // verified as exact text (dog-sketch failure 2026-12-25).
+        if (desiredText == null && !p.sketch && !(sk && sk.customData && sk.customData.slSketch))
+          desiredText = p.text != null ? p.text : p.label;
         if (desiredText != null) {
           var bound = (readElements() || []).find(function (e) { return !e.isDeleted && e.containerId === item.id && e.type === "text"; });
           var actualText = bound ? bound.text : item.type === "frame" ? item.name :
@@ -4098,6 +4103,9 @@
           if (sk.type === "text" || (sk.customData && sk.customData.slSticky))
             push("annotate", { id: sk.id, text: sk.text ||
               (sk.label && sk.label.text) || "", skeleton: moved });
+          else if (sk.customData && sk.customData.slSketch)
+            push("add", { id: sk.id, label: "", sketch: true,
+              type: sk.type, skeleton: moved });
           else
             push("add", { id: sk.id, label: (sk.label && sk.label.text) || sk.text || sk.id,
               type: sk.type, skeleton: moved });
