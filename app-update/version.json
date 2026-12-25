@@ -1,1 +1,1 @@
-{"version":"1.2.0","apkUrl":"https://studylab-board-assist1.rdsubham27.workers.dev/app-update/studylab-board.apk.b64","notes":"Design fix: no composer/toolbar overlap, welcome wordmark aligned, safe-area top/bottom.","sha256":"025d6de04795ae39892d3e4f0e2d488ec8039ec47ce7ecea1876d7aae11dab6d"}
+{"version":"1.3.0","apkUrl":"https://studylab-board-assist1.rdsubham27.workers.dev/app-update/studylab-board.apk.b64","notes":"Touch fix: board tools and drawing work with Assist open; pinch recovery.","sha256":"3a37cbc7784a0476cf82c9e59e33fc4603accec860aba0bdb001369b698adb11"}
