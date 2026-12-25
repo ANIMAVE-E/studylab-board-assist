@@ -75,3 +75,52 @@ const bad = D.compile('path broken green: no points here')
 assert(bad.errors.length >= 1, 'bad sketch line is an honest error for repair')
 console.log('PASS sketch extraction + bad-line error')
 console.log('board-sketch: all pass')
+
+// Dog sketch, no text labels: element ids (body/head/ear) are NOT board
+// text. Regression for 2026-12-25 "missing dog body (exact text)".
+const dog = D.compile([
+  'title: Dog',
+  'ellipse body brown fill tan at 480,400 420x220',
+  'circle head brown fill tan at 760,300 190x190',
+  'ellipse ear darkbrown fill brown at 720,240 70x130',
+  'ellipse snout brown fill cream at 845,340 110x80',
+  'circle eye black fill black at 790,280 r12',
+  'curve tail brown w6: 275,360 200,300 185,220',
+  'path leg1 brown w8: 360,500 360,620',
+  'path leg2 brown w8: 430,505 430,620',
+  'path leg3 brown w8: 560,505 560,620',
+  'path leg4 brown w8: 630,500 630,620',
+  'path ground green w4: 120,625 900,625'].join('\n'))
+assert.equal(dog.errors.length, 0, JSON.stringify(dog.errors))
+assert(D.decisionFromCompiled(dog).ok, 'dog decision ok without labels')
+let scene = [], teacher = new Set()
+const nb2 = D.createNativeBoard(
+  { getElements: () => scene,
+    getAppState: () => ({ width: 390, height: 844, zoom: { value: 1 } }),
+    appendSkeletons: sk => { scene = scene.concat(sk.map(e =>
+      ({...structuredClone(e), version: 1}))); sk.forEach(e => teacher.add(e.id)) },
+    updateScene: u => { if (u.elements) scene = structuredClone(u.elements) } },
+  { trustedSkeleton: true, getContext: () => ({ teacherIds: [...teacher] }) })
+const dogResult = nb2.applyCompiled(dog, { turnId: 'dog' })
+assert(dogResult.ok, 'dog applies: ' + JSON.stringify(dogResult.results?.filter(r => !r.ok)))
+assert(scene.some(e => e.id === 'body' && e.type === 'ellipse'), 'dog body on board')
+console.log(`PASS dog sketch no labels: ${scene.length} elements applied, no exact-text rejection`)
+
+// Elephant complex sketch compiles + applies in model order.
+const elephant = D.compile([
+  'ellipse body gray fill gray at 470,380 460x300',
+  'circle head gray fill gray at 770,330 220x220',
+  'ellipse ear gray fill pink at 720,330 130x180',
+  'curve trunk gray w10: 860,380 900,480 860,560',
+  'path tusk cream w5: 830,430 890,470',
+  'circle eye black fill black at 800,300 r11',
+  'path leg1 gray w12: 330,520 330,650',
+  'path leg2 gray w12: 430,530 430,650',
+  'path leg3 gray w12: 560,530 560,650',
+  'path leg4 gray w12: 640,520 640,650',
+  'curve tail gray w5: 245,340 210,450 230,540'].join('\n'))
+assert.equal(elephant.errors.length, 0, JSON.stringify(elephant.errors))
+assert.deepEqual(elephant.all.map(e => e.id),
+  ['body','head','ear','trunk','tusk','eye','leg1','leg2','leg3','leg4','tail'],
+  'model order preserved for live drawing')
+console.log('PASS elephant complex sketch, model order preserved')

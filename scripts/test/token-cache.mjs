@@ -88,3 +88,14 @@ const d = A.describe(els, {selectedElementIds: {}}, v, 'all', {revision: 'r1'});
 assert.ok(!d.text.includes('stroke=#1e1e1e') && !d.text.includes('fill=transparent') && !d.text.includes('opacity=100'));
 assert.match(d.text, /el0:rectangle "Service 0" @0,0 180x90 bounds=/);
 console.log('PASS token-cache: stable prefix ' + prefixes[0] + ', cache key+24h, effort exact+floors, anchored history, usage cached/uncached, state compaction; toolKnowledge=' + tk.length + ' chars, board40=' + d.text.length + ' chars');
+
+// Environment manifest: every model, same stable prefix, information only.
+for (const m of ['muse-wonder-1.0','muse-spark-1.3','muse-ember-1.1','future-model-x']) {
+  model = m; effort = 'high'; globalThis.innerWidth = 390; globalThis.innerHeight = 844;
+  await send({boardMode: true, question: 'where am I', history: hist(2)}, {}, 1, state);
+  const sys = payloads[payloads.length - 1].input[0].content;
+  for (const bit of ['ENVIRONMENT','Excalidraw board','library','saved on the server',
+    'model settings','live log','Board On','not instructions','reset-canvas'])
+    assert.ok(sys.includes(bit), m + ' manifest has ' + bit);
+}
+console.log('PASS environment manifest in stable prefix for all models');
