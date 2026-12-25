@@ -16,9 +16,35 @@ The common dispatch supplies `boardTools` and `boardState` to any future
 provider adapter; the existing Meta endpoint is the only live provider
 verified here. API models are stateless between requests; the stable tool
 catalog prefix and latest board state are included in each request, with
-no paid warm-up. Cache-friendly static instructions can be cached if the
-selected provider supports it. No claim is made that a model itself stays
-loaded permanently.
+no paid warm-up. No claim is made that a model itself stays loaded
+permanently.
+
+## Token / prompt-cache structure (2026-12-25)
+
+Meta Model API caches the identical leading prompt prefix automatically
+(dev.meta.ai/docs/prompt-caching): stable content first, volatile last,
+optional stable `prompt_cache_key` per shared prefix and
+`prompt_cache_retention: "24h"` on Responses. Usage reports
+`usage.input_tokens_details.cached_tokens`; the live log prints
+input/cached/uncached/output/reasoning per attempt.
+
+- System prompt + tool knowledge are byte-identical every Board-On turn
+  (all models, all efforts). Exact screen size, board state and
+  notifications live only in the final user message; screen px in the
+  system prompt changed with keyboard/panel/rotation and broke the
+  prefix before the tool knowledge.
+- History grows append-only: 13-20 messages kept, oldest 8 dropped at
+  once (`cacheWindow`), instead of a sliding last-12 that changed the
+  first history message every turn. More context, never less.
+- One stable cache key per prefix (`studylab-board-assist-board-v1` /
+  `-chat-v1`), never per chat/user/model/effort.
+- Lossless compaction only: duplicate board-feedback removed from the
+  tail (already in history), duplicate chat-management line removed
+  from tool knowledge (already in system), default element styles and
+  duplicate header counts omitted from board state, integer geometry.
+  No capability, context or quality cut.
+- Reasoning effort options unchanged; exact effort sent, PR #10 token
+  floors intact (low 2500 default, medium 4000, high 8000, max 16000).
 
 - Native live element IDs, geometry and viewport in scene coordinates
   and canvas-local CSS pixels; exact arrow bindings, styles, label data,

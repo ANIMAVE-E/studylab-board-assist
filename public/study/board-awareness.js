@@ -125,7 +125,7 @@
     var ids=s.replace(/^ids?\s*[: ]\s*/i,"").split(/[\s,]+/).filter(Boolean);
     return {kind:"ids",ids:ids.slice(0,40),page:1};
   }
-  function number(n){return Math.round(finite(n,0)*100)/100;}
+  function number(n){return Math.round(finite(n,0));}
   function rect(r){return [r.x,r.y,r.w,r.h].map(number).join(",");}
   function describe(elements, st, v, scope, options) {
     options=options||{}; st=st||{}; var sc=scopeOf(scope);
@@ -159,10 +159,10 @@
       if(e.customData&&e.customData.slLabelFor)s+=" labelFor="+e.customData.slLabelFor;
       if(e.frameId)s+=" frame="+e.frameId;
       if(e.groupIds&&e.groupIds.length)s+=" group="+e.groupIds.join("+");
-      if(e.strokeColor)s+=" stroke="+e.strokeColor;
-      if(e.backgroundColor)s+=" fill="+e.backgroundColor;
-      if(e.strokeStyle)s+=" style="+e.strokeStyle;
-      if(e.opacity!=null)s+=" opacity="+e.opacity;
+      if(e.strokeColor&&e.strokeColor!=="#1e1e1e")s+=" stroke="+e.strokeColor;
+      if(e.backgroundColor&&e.backgroundColor!=="transparent")s+=" fill="+e.backgroundColor;
+      if(e.strokeStyle&&e.strokeStyle!=="solid")s+=" style="+e.strokeStyle;
+      if(e.opacity!=null&&e.opacity!==100)s+=" opacity="+e.opacity;
       if(e.fileId)s+=" file="+e.fileId;
       if(e.link)s+=" link="+JSON.stringify(String(e.link).slice(0,240));
       if(e.type==="arrow"||e.type==="line"||detailed&&e.type==="freedraw") {
@@ -180,7 +180,7 @@
       "; page "+(idx+1)+"/"+pages.length+"; sent="+pg.length+"; coordinates=scene units, screen=canvas-local CSS px.\n"+
       "Viewport "+v.width+"x"+v.height+"; canvas page offset="+v.offsetLeft+","+v.offsetTop+"; usable="+rect(v.usable)+
       "; zoom="+v.zoom+" scroll="+v.scrollX+","+v.scrollY+"; visibleScene="+rect({x:v.usable.x/v.zoom-v.scrollX,y:v.usable.y/v.zoom-v.scrollY,w:v.usable.w/v.zoom,h:v.usable.h/v.zoom})+"\n"+
-      "Observation is live scene data, not a screenshot; IDs in other pages still exist. Optional inspect [[observe: page N]], [[observe: viewport]], [[observe: ids ID,ID]].";
+      "Optional inspect [[observe: page N]], [[observe: viewport]], [[observe: ids ID,ID]].";
     var warnings=geometryWarnings(records,24);
     if(warnings.length)header+="\nPotential geometry issues (native bounds/path, not visual guesses): "+warnings.join("; ");
     if(sc.kind==="ids"){var found=new Set(records.map(function(r){return r.e.id;}));var missing=sc.ids.filter(function(id){return !found.has(id);});if(missing.length)header+="\nUnknown ids: "+missing.join(", ");}
