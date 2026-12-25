@@ -710,6 +710,17 @@
   }
   function sketchElement(line) {
     var t = String(line || "").trim(), m;
+    if ((m = /^text\s+([A-Za-z][\w-]{0,23})\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*$/i.exec(t))) {
+      var fs0 = Math.max(12, Math.min(64, Number(m[5] || 24)));
+      var txt0 = clean(scrubPlain(m[2]), 980);
+      if (!txt0) return { error: "sketch text needs words: " + t.slice(0, 60) };
+      var lines0 = wrapLabel(txt0, 42, 40).lines;
+      return { el: { id: m[1], type: "text", x: Math.round(Number(m[3])), y: Math.round(Number(m[4])),
+        width: Math.ceil(Math.max.apply(null, lines0.map(function(l){return measure(l,fs0);}))) + 8,
+        height: Math.round(lines0.length * fs0 * 1.3), text: lines0.join("\n"),
+        fontSize: fs0, strokeColor: "#1e1e1e", opacity: 100, angle: 0,
+        customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
+    }
     if ((m = /^text\s+([A-Za-z][\w-]{0,23})\b([^:]*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*:\s*(.+)$/i.exec(t))) {
       var fs = Math.max(12, Math.min(64, Number(m[5] || 24)));
       var txt = clean(scrubPlain(m[6]), 120);
@@ -814,6 +825,16 @@
     // geometry). Mixed blocks: diagram compiles normally, sketch lands
     // as its own step below it.
     var rawLines = String(src == null ? "" : src).split("\n");
+    // text id[label] at x,y in a diagram block is a heading/annotation,
+    // not a sketch stroke: keep it in flow order and let paper layout
+    // place it readably (log 2026-12-25: headings failed to parse and
+    // sections stacked in a narrow vertical column).
+    var hasDiagram = rawLines.some(function(l){ var t=l.trim();
+      return t && !isSketchLine(t) && !/^(title|layout|step\d*)\s*:/i.test(t); });
+    if (hasDiagram) rawLines = rawLines.map(function(l){
+      var mm = /^(\s*text\s+[A-Za-z][\w-]{0,23}\s*\[[\s\S]*\])\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s+size\s*\d{1,2})?\s*$/i.exec(l);
+      return mm ? mm[1] : l; });
+    src = rawLines.join("\n");
     var sketchLines = rawLines.filter(isSketchLine);
     if (sketchLines.length) {
       var otherLines = rawLines.filter(function (l) { return !isSketchLine(l); });

@@ -1565,7 +1565,7 @@
     "DSL EXTRAS: text id[long explanation] writes a standalone annotation that can wrap up to 980 characters; use multiple text elements for longer content. title: X | layout: lr left-right, tb top-bottom, array row of cells, list linked list, tree hierarchy | group: a, b | front: a / back: a z-order. Kinds: client service server db cache queue note. " +
     "ACTIONS (action: <name> <arg>, executed+verified by client): open-library, open-find, close-sidebar, browse-libraries, insert-library <number|id|text>, add-library <url>, menu, preferences, shape-properties, canvas-background, command-palette, help, text-to-diagram, mermaid, charts, export-image, save-dialog, close-panels, save, export png|svg|json, open-file, load-scene <url>, insert-image <url>, web-embed <url>, clear-board, reset-canvas, undo, redo, select <ids>, select-all, deselect, delete-selected, duplicate-selected, find <text>, zoom-in, zoom-out, zoom-fit. " +
     "AI CURSOR: native board actions are applied and verified in order; the pointer previews each action. The host changes the board only for actual emitted drawing blocks or tool directives. Plain chat text ends the turn and does not change the board. An observation directive requests the next response with actual board tool results. " +
-    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Its 'User is looking at' line tells you what part of the board is on the user's screen right now: visible scene area, screen centre, zoom, which elements are on screen (fully/partly cut off, nearest centre first), what is at screen centre, and how many elements are off screen in each direction. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], or [[observe: library 2]] for additional detail. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
+    "BOARD AWARENESS: [Current board full state] is live native scene data with exact IDs, scene and screen coordinates, arrow endpoints, selection, viewport and tools. Its 'User is looking at' line tells you what part of the board is on the user's screen right now: visible scene area, screen centre, zoom, which elements are on screen (fully/partly cut off, nearest centre first), what is at screen centre, and how many elements are off screen in each direction. Large boards are paged; request [[observe: page 2]], [[observe: viewport]], [[observe: ids a,b]], [[observe: library 2]], [[observe: library index]], or [[observe: library search aws ec2]] for additional detail. Several observe markers in one reply are all served together in one round; library search finds icons by name/text across every page at once. You can inspect before or after a small batch: [[observe: viewport]] or another scope requests the actual board result before the next response. zoom: a,b fits a section; laser: a circles a real target. No screenshot is needed. " +
     "Each chat has its own separate board drawing; [Current board] in the user message is the live state of this chat's board (empty means blank canvas). Reuse an existing element id to edit/connect/erase it; a new short id creates a new element.";
   function mountBoard(initialData) {
     if (!window.name) window.name = "studylabBoard"; // browse return targets THIS tab
@@ -2162,7 +2162,7 @@
     // Explicit focus is supposed to show the board; close a full phone
     // overlay rather than shrinking to the few pixels behind it.
     // Mobile composer stays visible unless the learner collapses it.
-    var v=awarenessViewport(st0), t=A.fit(els,v,{maxZoom:1.1,minZoom:.1});
+    var v=awarenessViewport(st0), t=A.fit(els,v,{maxZoom:1.1,minZoom:opts.minZoom||.1});
     if(!t) return 0;
     S.lastZoom=ids.slice(); S.lastFitZoom=t.zoom; S.overview=!!opts.overview;
     S._lastAwarenessFit=t;
@@ -2769,6 +2769,51 @@
     var updText = "notifications/updates since your last turn: " + bits.join("; ");
     return updText.length > 3000 ? updText.slice(0, 3000) + " …(capped; library inventory is paged below)" : updText;
   }
+
+  function librarySearchText(lib, terms) {
+    var qs = String(terms || "").toLowerCase().split(/[^a-z0-9]+/).filter(function(t){return t.length>1;});
+    if (!qs.length) return "library search: no terms given";
+    var scored = [];
+    lib.forEach(function (it, i) {
+      var name = String((it && it.name) || "").toLowerCase();
+      var texts = (it.elements || []).map(elText).join(" ").toLowerCase();
+      var id = String((it && it.id) || "").toLowerCase(), score = 0;
+      qs.forEach(function (q) {
+        if (name === q) score += 10; else if (name.indexOf(q) >= 0) score += 6;
+        if (texts.indexOf(q) >= 0) score += 4;
+        if (id.indexOf(q) >= 0) score += 2;
+      });
+      if (score) scored.push({ i: i, score: score });
+    });
+    scored.sort(function(a,b){return b.score-a.score || a.i-b.i;});
+    var out = ["library search \"" + qs.join(" ") + "\": " + scored.length +
+      " match(es), showing " + Math.min(60, scored.length) +
+      " (place with action: insert-library <number>)"];
+    scored.slice(0, 60).forEach(function (r) { out.push(libraryItemSummary(lib[r.i], r.i)); });
+    if (!scored.length) out.push("No library item matches. Try [[observe: library index]] to see what is loaded.");
+    return out.join("\n");
+  }
+  function libraryIndexText(lib) {
+    var pages = Math.max(1, Math.ceil(lib.length / 60)), out = [];
+    var stop = { the:1, and:1, icon:1, icons:1, shape:1, shapes:1, library:1, item:1, element:1, group:1, text:1, rectangle:1 };
+    for (var pg = 0; pg < pages; pg++) {
+      var freq = {};
+      lib.slice(pg*60, pg*60+60).forEach(function (it) {
+        var words = (String(it.name || "") + " " + (it.elements || []).map(elText).join(" "))
+          .toLowerCase().split(/[^a-z0-9]+/);
+        var seen = {};
+        words.forEach(function (w) {
+          if (w.length < 3 || stop[w] || seen[w]) return; seen[w] = 1;
+          freq[w] = (freq[w] || 0) + 1;
+        });
+      });
+      var top = Object.keys(freq).sort(function(a,b){return freq[b]-freq[a];}).slice(0, 14);
+      out.push("library page " + (pg+1) + ": " + (top.join(",") || "(unnamed items)"));
+    }
+    return "library index (" + lib.length + " items, " + pages + " pages; " +
+      "search directly with [[observe: library search <words>]], or batch pages " +
+      "[[observe: library 2]] [[observe: library 3]] in one reply):\n" + out.join("\n");
+  }
   function boardFullStateText(scope) {
     // Everything the AI can see: appState (tool/toggles/menus/dialogs/
     // selection/camera), every element, files, and the whole library.
@@ -2810,22 +2855,55 @@
         (st.editingTextElement ? " editingText=" + st.editingTextElement.id : ""));
       var A=window.SLBoardAwareness;
       if (!A) return "board observation unavailable: native Board API not loaded";
+      var scopes = (Array.isArray(scope) ? scope : String(scope || "all").split(/\s+\+\s+/))
+        .map(function(x){return String(x).trim();}).filter(Boolean).slice(0, 12);
+      if (!scopes.length) scopes = ["all"];
+      var libScopes = scopes.filter(function(x){return /^library\b/i.test(x);});
+      var sceneScopes = scopes.filter(function(x){return !/^library\b/i.test(x);});
       var v;
       try { v=awarenessViewport(st); } catch(e) { v=A.viewport(st); }
-      var obs=A.describe(all,st,v,/^library\s+\d+$/i.test(scope||"")?"viewport":scope||"all",{revision:window.SLBoardDSL&&SLBoardDSL.sceneRevision?SLBoardDSL.sceneRevision(all):null});
-      lines.push(obs.text);
+      if (sceneScopes.length) {
+        sceneScopes.slice(0, 4).forEach(function (sc) {
+          var obs=A.describe(all,st,v,sc,{revision:window.SLBoardDSL&&SLBoardDSL.sceneRevision?SLBoardDSL.sceneRevision(all):null});
+          lines.push(obs.text);
+        });
+      } else {
+        // Library-only peek: do not resend the whole scene (log
+        // 2026-12-25: each page peek cost ~7k input tokens).
+        lines.push("library-only observation; board elements=" + els.length +
+          " (request [[observe: viewport]] for the visible scene)");
+      }
       var files = {};
       try { files = (rawApi() && rawApi().getFiles && rawApi().getFiles()) ||
         (S.scene && S.scene.files) || {}; } catch (e) {}
       lines.push("files=" + Object.keys(files).length +
         (Object.keys(files).length ? " [" + Object.keys(files).slice(0, 20).join(",") + "]" : ""));
-      var lib = Array.isArray(S.library) ? S.library : [], lp=/^library\s+(\d+)$/i.exec(scope||""), libPage=lp?Math.max(1,Number(lp[1])):1, libStart=(libPage-1)*60;
-      lines.push("libraryItems=" + lib.length+" page "+libPage+"/"+Math.max(1,Math.ceil(lib.length/60)));
-      lib.slice(libStart, libStart+60).forEach(function (it, i) {
-        lines.push(libraryItemSummary(it, libStart + i));
-      });
-      if (lib.length > libStart+60) lines.push("More library items: [[observe: library "+(libPage+1)+"]]");
-      return lines.join("\n");
+      var lib = Array.isArray(S.library) ? S.library : [];
+      var pages = Math.max(1, Math.ceil(lib.length / 60));
+      lines.push("libraryItems=" + lib.length + " pages=" + pages);
+      if (!libScopes.length) {
+        if (lib.length > 60) lines.push(libraryIndexText(lib));
+        lib.slice(0, 60).forEach(function (it, i) { lines.push(libraryItemSummary(it, i)); });
+        if (lib.length > 60) lines.push("More: [[observe: library search <words>]] or batch [[observe: library 2]] [[observe: library 3]]");
+      } else {
+        libScopes.forEach(function (sc) {
+          var sm = /^library\s+search\s+(.+)$/i.exec(sc);
+          if (sm) { lines.push(librarySearchText(lib, sm[1])); return; }
+          if (/^library\s+index$/i.test(sc)) { lines.push(libraryIndexText(lib)); return; }
+          var lp = /^library\s+(\d+)$/i.exec(sc);
+          var libPage = lp ? Math.min(pages, Math.max(1, Number(lp[1]))) : 1;
+          if (lp && Number(lp[1]) !== libPage)
+            lines.push("library page " + lp[1] + " does not exist; showing page " + libPage + " of " + pages);
+          var libStart = (libPage - 1) * 60;
+          lines.push("library page " + libPage + "/" + pages + ":");
+          lib.slice(libStart, libStart + 60).forEach(function (it, i) {
+            lines.push(libraryItemSummary(it, libStart + i));
+          });
+        });
+      }
+      var joined = lines.join("\n");
+      return joined.length > 42000 ? joined.slice(0, 42000) +
+        "\n(observation capped; request a narrower scope or library search)" : joined;
     } catch (e) { return "board state unreadable: " + (e && e.message || e); }
   }
   function actOk(line) { blog("board-action", line); return { ok: true, line: line }; }
@@ -2907,7 +2985,10 @@
     }
     if (free(anchorX, anchorY)) return { x: anchorX, y: anchorY };
     var cands = [];
-    boxes.forEach(function (b) {
+    boxes.slice().sort(function(a,b){
+      return (Math.abs(a.x1-anchorX)+Math.abs(a.y1-anchorY))-
+             (Math.abs(b.x1-anchorX)+Math.abs(b.y1-anchorY));
+    }).slice(0, 80).forEach(function (b) {
       cands.push({ x: b.x2 + 48, y: anchorY });
       cands.push({ x: b.x2 + 48, y: b.y1 });
       cands.push({ x: anchorX, y: b.y2 + 48 });
@@ -2936,6 +3017,7 @@
     if (/^\d+$/.test(q)) { idx = +q - 1; item = lib[idx]; }
     if (!item) lib.forEach(function (it, i) {
       if (!item && (String(it.id || "").toLowerCase() === q ||
+          String(it.name || "").toLowerCase().indexOf(q) >= 0 ||
           (it.elements || []).some(function (e) {
             return elText(e).toLowerCase().indexOf(q) >= 0; })))
         { item = it; idx = i; } });
@@ -2951,8 +3033,11 @@
     var minY = Math.min.apply(null, rawBounds.map(function (b) { return b.y1; }));
     var itemW = Math.max.apply(null, rawBounds.map(function (b) { return b.x2; })) - minX;
     var itemH = Math.max.apply(null, rawBounds.map(function (b) { return b.y2; })) - minY;
+    var zoomV = (st.zoom && st.zoom.value) || 1;
+    var centreX = -(st.scrollX || 0) + ((st.width || (typeof innerWidth!=="undefined"?innerWidth:800)) / 2) / zoomV;
+    var centreY = -(st.scrollY || 0) + ((st.height || (typeof innerHeight!=="undefined"?innerHeight:600)) / 2) / zoomV;
     var slot = freeInsertSlot(Math.max(itemW, 1), Math.max(itemH, 1),
-      -(st.scrollX || 0) + 160, -(st.scrollY || 0) + 160);
+      centreX - itemW / 2, centreY - itemH / 2);
     // Model-inserted library work is teacher-owned (registered like
     // appendSkeletons), so the model can later erase/move its own
     // icons instead of hitting a student-owned block.
@@ -5515,7 +5600,7 @@
       var queue = decision.actions.slice(), results = [], revision = decision.expectedRevision;
       // Teacher pace, scaled: a lesson draws stroke by stroke, a huge
       // scene draws faster instead of holding the board for minutes.
-      var speed = queue.length > 40 ? 3 : queue.length > 18 ? 2 : 1;
+      var speed = queue.length > 50 ? 5 : queue.length > 25 ? 3.5 : queue.length > 12 ? 2.2 : queue.length > 6 ? 1.4 : 1;
       if (typeof mobileComposer === "function" && mobileComposer() && S.panel) mobileCollapse(); // board visible while drawing
       var host = S.el.querySelector(".bd-board");
       var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -5588,7 +5673,7 @@
       async function glide(to, duration) {
         if (!tx.visual || !visualCurrent()) return;
         var from = tx.visual.point, dist = Math.hypot(to.x-from.x,to.y-from.y);
-        var ms = duration == null ? Math.max(240,Math.min(620,dist*1.35)) : duration;
+        var ms = (duration == null ? Math.max(240,Math.min(620,dist*1.35)) : duration) / speed;
         var frames = Math.max(4,Math.min(22,Math.ceil(ms/25)));
         for (var i=1;i<=frames && visualCurrent();i++) {
           var t=i/frames, e=t*t*(3-2*t);
@@ -5620,11 +5705,11 @@
         var clusters=window.SLBoardDSL.graphemes(String(text)), prefix="";
         var interval=Math.max(3,Math.min(50,2500/Math.max(1,clusters.length)))/speed;
         var start=Date.now(), boardRect=host.getBoundingClientRect();
-        await glide(origin,280);
+        await glide(origin,280); // glide() divides by speed
         // Every grapheme is appended individually; long annotations are
         // bounded so a model cannot hold the UI in animation indefinitely.
         for(var i=0;i<clusters.length && visualCurrent();i++) {
-          if (Date.now()-start>5000) { prefix=clusters.join(""); value.textContent=prefix; break; }
+          if (Date.now()-start>5000/speed) { prefix=clusters.join(""); value.textContent=prefix; break; }
           prefix+=clusters[i]; value.textContent=prefix;
           var r=caret.getBoundingClientRect && caret.getBoundingClientRect();
           if (r && r.width < Math.max(16,fs) && r.height > 0)
@@ -5731,11 +5816,11 @@
             marker.setAttribute("points",[wing1,head,wing2].map(function(pt){return pt.x+","+pt.y;}).join(" "));
             if(sk.strokeColor)marker.style.stroke=sk.strokeColor;
             path.parentNode.appendChild(marker);
-            await delay(90);
+            await delay(90/speed);
           }
         } else if(sk.type==="text") {
           await typeText(String(sk.text||""),origin,view,{fontSize:sk.fontSize||20,lineHeight:sk.lineHeight||1.25,width:sk.width,color:sk.strokeColor});
-        } else await delay(160);
+        } else await delay(160/speed);
         if(!visualCurrent()) clearNativeVisual(tx);
       }
       try {
@@ -5801,7 +5886,7 @@
           results.push(r);
           if (!r || !r.ok) break;
           revision = r.revision || nb.revision();
-          await delay(reduced ? 0 : 90);
+          await delay(reduced ? 0 : 90/speed);
         }
         return { ok: current() && !queue.length && results.every(function (r) { return r.ok; }),
           results: results, appliedIds: results.reduce(function (ids, r) {
@@ -6128,7 +6213,10 @@
     }
     // Legacy observation marker requests the same native board API.
     if (ctx.boardMode && !ctx.repaired) text=text.replace(/\[\[\s*board\s*\]\]/gi,"[[observe:all]]");
-    var look=ctx.boardMode&&text.match(/\[\[\s*observe\s*:\s*([^\]\n]{1,240})\]\]/i);
+    var lookScopes=ctx.boardMode?Array.from(text.matchAll(/\[\[\s*observe\s*:\s*([^\]\n]{1,240})\]\]/gi))
+      .map(function(m){return m[1].trim().replace(/\s+/g," ");})
+      .filter(function(x,i,a){return x&&a.indexOf(x)===i;}).slice(0,10):[];
+    var look=lookScopes.length?[null,lookScopes.join(" + ")]:null;
     // A model may inspect either before or after actions. No compulsory
     // observation round, only user-model requested tool feedback.
     function continueObservation(resultText) {
@@ -6142,15 +6230,34 @@
         blogDetail("board-observation-limit",{turn:ctx.qid,rounds:ctx.observationRounds||0});
         paintMsgs(); save(); releaseComposerQueue(); return true;
       }
-      var scope=look[1].trim(), question=String(ctx.q||ctx.displayQ||ctx.entryBody.question);
+      var visited=(ctx.observedScopes||[]).slice();
+      var fresh=lookScopes.filter(function(x){return visited.indexOf(x)<0;});
+      var repeatOnly=!fresh.length&&!resultText;
+      if(ctx.observeLoopBroken&&!resultText){look=null;return false;}
+      var observeOnly=resultText?0:(ctx.observeOnlyRounds||0)+1;
+      var scope=(fresh.length?fresh:lookScopes).join(" + ");
+      var loopNote="";
+      if(repeatOnly){loopNote=" You already inspected "+lookScopes.join(", ")+
+        " this turn and received it; it is not resent. Use what you received, search the library by keyword if needed, and finish the task now without requesting the same observation again.";
+        scope="library index";}
+      else if(observeOnly>4){loopNote=" Observation limit for this turn reached; finish the task now with what you have, without more observe markers.";
+        scope="viewport";}
+      var question=String(ctx.q||ctx.displayQ||ctx.entryBody.question);
+      var seenNote=visited.length?" Already inspected this turn: "+visited.join(", ")+".":"";
       var next=Object.assign({},ctx.entryBody,{boardObservationScope:scope,boardState:"",
-        question:question+"\n[Requested native board observation: "+scope+". "+
+        question:question+"\n[Requested native board observation: "+scope+"."+seenNote+loopNote+" "+
           (resultText?"Previous actions have already run. Result: "+String(resultText).slice(0,1200)+". Inspect the current board before deciding whether any further action is useful.":"Continue the user's task using this result.")+"]",
-        history:cacheWindow((ctx.entryBody.history||ctx.history).concat(resultText?[{role:"assistant",text:String(resultText).slice(0,1200),boardFeedback:ctx.live.boardFeedback||null}]:[]))});
+        history:cacheWindow((ctx.entryBody.history||ctx.history||[]).concat(
+          [{role:"assistant",text:(stripMarkers(text)||"Inspecting the board.").slice(0,600)+
+            " [observed: "+lookScopes.join(", ")+"]",
+            boardFeedback:ctx.live.boardFeedback||null}]))});
       S.busy=true;ctx.live.busy=true;
       setStatus("Inspecting the board…");paintMsgs();
+      var nextVisited=visited.concat(fresh);
       sendAsk(next,ctx.live,ctx.seq,ctx.mine).then(function(j2){
-        finishAsk(j2,Object.assign({},ctx,{entryBody:next,history:next.history,observationRounds:(ctx.observationRounds||0)+1}));
+        finishAsk(j2,Object.assign({},ctx,{entryBody:next,history:next.history,
+          observationRounds:(ctx.observationRounds||0)+1,observedScopes:nextVisited,
+          observeOnlyRounds:observeOnly,observeLoopBroken:!!(ctx.observeLoopBroken||repeatOnly||observeOnly>4)}));
       });
       return true;
     }
@@ -6245,13 +6352,14 @@
       setStatus(drawn ? (drawErr||toolRes.failures.length?"Board action incomplete.":hasGeometry?"Drawing on the board…":"Board action applied.") : "Drawing failed — tap Retry.");
       paintMsgs(); save(); paintPack(); paintAgenda();
       if (drawn && appliedIds.length) {
-        if(!f&&S.panel&&innerWidth>=900&&!(S.manualNavAt>ctx.live._sentAt)){
+        if(!f&&!(S.manualNavAt>ctx.live._sentAt)){
           var aa=window.SLBoardAwareness,vp=awarenessViewport(boardAppState());
           var clipped=aa&&aa.targetElements(sceneElements(),appliedIds).some(function(e){
             var r=aa.screenRect(aa.bounds(e),vp),u=vp.usable;
             return r.x<u.x||r.y<u.y||r.x+r.w>u.x+u.w||r.y+r.h>u.y+u.h;
           });
-          if(clipped)fitCamera(appliedIds,{instant:true});
+          var curZoom=(boardAppState()&&boardAppState().zoom&&boardAppState().zoom.value)||1;
+          if(clipped||curZoom<0.32)fitCamera(appliedIds,{instant:true,minZoom:innerWidth<900?0.32:0.18});
         }
         setStatus(drawErr||toolRes.failures.length?"Board action incomplete.":"Drawn on the board."); save();
         if(!continueObservation(ctx.live.t))releaseComposerQueue();
