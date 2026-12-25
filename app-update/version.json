@@ -1,7 +1,1 @@
-{
-  "version": "1.1.0",
-  "versionCode": 2,
-  "apkUrl": "https://studylab-board-assist1.rdsubham27.workers.dev/app-update/studylab-board.apk.b64",
-  "notes": "Study Lab Board 1.1.0: startup crash fix + in-app updates.",
-  "sha256": "eac86cddb46c2bec0d4bf5db1abe616a140d1ef53f02a61f57c85c6e34d2e9ad"
-}
+{"version":"1.2.0","apkUrl":"https://studylab-board-assist1.rdsubham27.workers.dev/app-update/studylab-board.apk.b64","notes":"Design fix: no composer/toolbar overlap, welcome wordmark aligned, safe-area top/bottom.","sha256":"025d6de04795ae39892d3e4f0e2d488ec8039ec47ce7ecea1876d7aae11dab6d"}
