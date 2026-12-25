@@ -143,8 +143,13 @@ by the client — prose alone never counts as doing:
    **Sketch primitives** (owner 2026-12-25): the board is not only
    for diagrams. When the user asks to draw/sketch a thing itself
    (a mango tree, a house, a face), the model sketches it like a
-   person drawing — shapes, strokes, colours — instead of handing
-   back a labelled diagram. Inside `[[draw]]`, coordinates on a
+   person drawing instead of handing back a labelled diagram. The
+   pencil/freedraw tool is the hand for realistic sketching:
+   `path`/`curve` compile to real freedraw pencil strokes (trunk
+   outlines + bark lines, tapering branch curves, leaf clusters as
+   overlapping curve scribbles, hatching for shade). Information
+   only, never a rule — shapes/ellipses/fills stay available and
+   the model chooses freely. Inside `[[draw]]`, coordinates on a
    1000x700 canvas: `path/curve/poly id #color w4 fill #color:
    x,y x,y ...` (curve = smooth hand stroke, poly = closed filled
    shape), `ellipse/circle/rect/diamond/triangle id #color fill

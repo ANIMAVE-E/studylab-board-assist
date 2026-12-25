@@ -124,3 +124,30 @@ assert.deepEqual(elephant.all.map(e => e.id),
   ['body','head','ear','trunk','tusk','eye','leg1','leg2','leg3','leg4','tail'],
   'model order preserved for live drawing')
 console.log('PASS elephant complex sketch, model order preserved')
+
+// Realistic tree, pencil-first (owner 2026-12-25 phone test: circles
+// used, tree failed). Mostly path/curve freedraw strokes, no ellipses.
+const rtree = D.compile([
+  'title: Tree',
+  'curve trunkL brown w5: 470,630 478,500 488,390 500,320',
+  'curve trunkR brown w5: 545,630 532,500 520,390 512,320',
+  'path bark darkbrown w2: 495,600 500,520 492,450 505,380',
+  'curve branch1 brown w4: 500,350 420,290 330,250 260,230',
+  'curve branch2 brown w4: 512,340 600,280 690,240 760,220',
+  'curve branch3 brown w3: 505,330 500,250 510,180',
+  'curve leaves1 darkgreen w3: 240,260 300,200 380,215 420,160 500,185 560,130 640,170 720,140 780,200 740,260 650,250 600,300 510,275 430,305 340,285 270,300 240,260',
+  'curve leaves2 green w2: 320,250 380,205 450,230 520,195 590,225 660,200 710,240',
+  'curve leaves3 lightgreen w2: 380,190 450,155 530,180 600,150 670,180',
+  'curve leaves4 darkgreen w2: 280,240 340,270 400,235 460,265 520,230 580,260 640,230 700,255 750,225',
+  'curve leaves5 green w2: 300,210 370,180 440,205 510,175 580,200 650,175 720,205',
+  'curve leaves6 darkgreen w2: 350,280 420,250 490,280 560,250 630,275 690,250',
+  'path roots brown w3: 470,630 420,645 545,630 600,648',
+  'path ground green w3: 150,650 860,650'].join('\n'))
+assert.equal(rtree.errors.length, 0, JSON.stringify(rtree.errors))
+const pencil = rtree.all.filter(e => e.type === 'freedraw')
+const ellipses = rtree.all.filter(e => e.type === 'ellipse')
+assert(pencil.length >= 10, `pencil strokes ${pencil.length}`)
+assert.equal(ellipses.length, 0, 'realistic tree needs no diagram circles')
+assert(pencil.every(e => e.points.length >= 2 && Array.isArray(e.pressures)))
+assert(D.decisionFromCompiled(rtree).ok)
+console.log(`PASS realistic tree pencil sketch: ${pencil.length} freedraw strokes, ${ellipses.length} ellipses`)
