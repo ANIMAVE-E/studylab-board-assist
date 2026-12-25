@@ -335,11 +335,13 @@ public class AssistPanel extends LinearLayout {
         queueLp.bottomMargin = dp(4);
         addView(queueCard, queueLp);
 
-        // ---- Tier 1: Main Composer Card (.bd-card: 16dp radius, 9dp padding, TL_BR #242E3F->#1A2434) ----
+        // ---- Tier 1: Main Composer Card (.bd-card: opaque gradient at zIndex 2f above tucked shelf) ----
         composerWrap = new FrameLayout(context);
-        composerWrap.setElevation(dp(8));
+        composerWrap.setElevation(dp(10));
+        composerWrap.setTranslationZ(dp(2));
         composerCard = card(context, 16);
         composerCard.setTag("composer");
+        composerCard.setAlpha(1f);
         composerCard.setPadding(dp(9), dp(9), dp(9), dp(9));
         composerTopRow = row(context);
         composerTopRow.setGravity(Gravity.TOP);
@@ -496,7 +498,8 @@ public class AssistPanel extends LinearLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout shelfRow = new FrameLayout(context);
-        shelfRow.setElevation(dp(4));
+        shelfRow.setElevation(dp(2));
+        shelfRow.setTranslationZ(0f);
         FrameLayout.LayoutParams sLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sLp.leftMargin = dp(22);  // 14dp card margin + 8dp shelf inset
@@ -517,12 +520,13 @@ public class AssistPanel extends LinearLayout {
         dots.setOnLongClickListener(v -> { togglePopover(dotsMenu); return true; });
         expandBtnRef = dots;
         FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(dp(20), dp(36), Gravity.END | Gravity.CENTER_VERTICAL);
+        dLp.topMargin = dp(4);
         dLp.rightMargin = dp(2);
         shelfRow.addView(dots, dLp);
 
         LayoutParams shelfLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shelfLp.topMargin = -dp(3); // Spec §2.4: tucked -3dp under .bd-card
+        shelfLp.topMargin = -dp(8); // tucks cleanly behind opaque composerCard bottom corners (zero seam stubs)
         addView(shelfRow, shelfLp);
 
         extraShelf = row(context);
@@ -1650,7 +1654,7 @@ public class AssistPanel extends LinearLayout {
         // [Gear 33x26]  [Globe 33x26]  ....................  [Meta ∞]
         LinearLayout bar = row(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(7), dp(6), dp(7));
+        bar.setPadding(dp(6), dp(12), dp(6), dp(7));
         bar.setTag("shelf");
         cards.add(bar);
 
@@ -3279,7 +3283,7 @@ public class AssistPanel extends LinearLayout {
                     android.graphics.drawable.LayerDrawable ld =
                             new android.graphics.drawable.LayerDrawable(
                                     new android.graphics.drawable.Drawable[]{g});
-                    ld.setLayerInset(0, 0, -dp(2), 0, 0);
+                    ld.setLayerInset(0, 0, -dp(4), 0, 0);
                     v.setBackground(ld);
                 }
                 case "history-card" -> v.setBackground(rounded(cMenu, cBorder, 14));

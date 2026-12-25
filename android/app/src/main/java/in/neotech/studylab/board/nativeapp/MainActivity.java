@@ -113,7 +113,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.trackpadInput=prefs.getBoolean("prefTrackpad",false);
     board.minimap=prefs.getBoolean("prefMinimap",false);
     board.showProps=prefs.getBoolean("prefShowProps",true);
-    if(prefs.contains("canvasBg"))board.canvasBackground=prefs.getInt("canvasBg",0xFF15171B);
+    if(prefs.contains("canvasBg"))board.canvasBackground=prefs.getInt("canvasBg",0xFF121212);
     board.strokeColor=prefs.getInt("defStroke",board.strokeColor);
     board.fillColor=prefs.getInt("defFill",board.fillColor);
     board.strokeWidth=prefs.getFloat("defStrokeW",board.strokeWidth);
@@ -255,9 +255,9 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     else for(Map.Entry<String,View> e:toolBtns.entrySet()){
       e.getValue().setBackground(null);
       toolIcons.get(e.getKey()).setColor(ink());} }
-  /** Spec §2.1 corner button: 38x38dp, 9dp radius, TL_BR #242E3F->#1B2331, 1dp #3B4558, #E5EAF3 18dp icon strictly on top. */
+  /** Tight corner button: 36x36dp, 9dp radius, TL_BR #242E3F->#1B2331, 1dp #3B4558, 16dp icon strictly on top. */
   FrameLayout cardCell(String name){
-    FrameLayout cell=iconCell(name,18,ink());
+    FrameLayout cell=iconCell(name,16,ink());
     IconView icon=iconOf(cell);
     View visual=new View(this); visual.setClickable(false);
     GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -265,7 +265,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     g.setCornerRadius(dp(9));
     g.setStroke(Math.max(1,dp(1)),uiEdge());
     visual.setBackground(g); visual.setElevation(dp(2));
-    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(38),dp(38)); vp.gravity=Gravity.CENTER;
+    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(36),dp(36)); vp.gravity=Gravity.CENTER;
     cell.addView(visual,0,vp);
     // Keep icon strictly above elevated visual background so it is NEVER covered as a blank square.
     icon.setOutlineProvider(null);
@@ -274,21 +274,21 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     return cell; }
   void buildChrome(){
     chrome.clear();
-    // Top-Left: Hamburger Main Menu (14dp start, 10dp top; 38dp visual centered in 44dp touch cell -> 11dp, 7dp)
+    // Top-Left: Hamburger Main Menu (36x36dp, 14dp start, 10dp top)
     FrameLayout menu=cardCell("menu"); menuBtn=menu;
-    FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(11),dp(7),0,0);
+    FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(36),dp(36));
+    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(14),dp(10),0,0);
     menu.setOnClickListener(v->showMainMenu()); frame.addView(menu,mp); chrome.add(menu);
 
-    // Top-Right: Sidebar / Library button (14dp end, 10dp top)
+    // Top-Right: Sidebar / Library button (36x36dp, 14dp end, 10dp top)
     FrameLayout lib=cardCell("library"); libBtn=lib;
     libVisual=lib.getChildAt(0); libIcon=(IconView)lib.getChildAt(1);
-    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(7),dp(11),0);
+    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(36),dp(36));
+    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(10),dp(14),0);
     lib.setOnClickListener(v->showLibrary()); frame.addView(lib,lp); chrome.add(lib);
 
-    // Collapsed AI Robot FAB (Spec §2.1: visible ONLY when composer is collapsed; top=10dp, end=53dp)
-    FrameLayout rfab=iconCell("robot",18,0xFFF3F5FB); robotFab=rfab;
+    // Collapsed AI Robot FAB (visible ONLY when composer is collapsed; top=10dp, end=56dp)
+    FrameLayout rfab=iconCell("robot",16,0xFFF3F5FB); robotFab=rfab;
     rfab.setContentDescription("Open AI Assist");
     View rvis=new View(this); rvis.setClickable(false);
     GradientDrawable rg=new GradientDrawable();
@@ -299,8 +299,8 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     rfab.addView(rvis,0,new FrameLayout.LayoutParams(dp(35),dp(35),Gravity.CENTER));
     IconView ric=(IconView)rfab.getChildAt(1);
     ric.setOutlineProvider(null); ric.setElevation(dp(4)); ric.bringToFront();
-    FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    rp.gravity=Gravity.TOP|Gravity.RIGHT; rp.setMargins(0,dp(7),dp(53),0);
+    FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(dp(36),dp(36));
+    rp.gravity=Gravity.TOP|Gravity.RIGHT; rp.setMargins(0,dp(10),dp(56),0);
     rfab.setOnClickListener(v->openAssist());
     rfab.setVisibility(View.GONE);
     frame.addView(rfab,rp); chrome.add(rfab);
@@ -539,7 +539,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
         .start();} }
   void applySystemBars(){
-    int bg=dark?0xFF15171B:0xFFF7F8FB; // --bd-canvas-neutral
+    int bg=dark?0xFF121212:0xFFF7F8FB; // deep matte dark canvas
     boolean lightBars=!dark;
     getWindow().setBackgroundDrawable(new ColorDrawable(bg));
     if(frame!=null){
@@ -668,7 +668,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     showDivider(c);
     menuRow(c,"theme",dark?"Light mode":"Dark mode",null,this::toggleTheme);
     heading(c,"CANVAS BACKGROUND",false);
-    int[] bgs=dark?new int[]{0xFF15171B,0xFF161718,0xFF13171C,0xFF181611,0xFF1B1517}
+    int[] bgs=dark?new int[]{0xFF121212,0xFF161718,0xFF13171C,0xFF181611,0xFF1B1517}
       :new int[]{0xFFFFFFFF,0xFFF8F9FA,0xFFF5FAFF,0xFFFFFCE8,0xFFFDF8F6};
     String[] bgNames={"Default","Subtle","Cool","Warm","Rose"};
     int curBg=board.canvasBackground!=null?board.canvasBackground:bgs[0];
@@ -1605,7 +1605,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     toggleRow(c,"shape","Background",!exportOpt.transparent,
       ()->{exportOpt.transparent=!exportOpt.transparent;persistExportOpt();},this::showExportMenu);
     toggleRow(c,"theme","Dark mode",exportOpt.background==null?dark:exportOpt.background!=0xFFFFFFFF,
-      ()->{exportOpt.background=(exportOpt.background!=null&&exportOpt.background==0xFFFFFFFF)?0xFF15171B:0xFFFFFFFF;persistExportOpt();},this::showExportMenu);
+      ()->{exportOpt.background=(exportOpt.background!=null&&exportOpt.background==0xFFFFFFFF)?0xFF121212:0xFFFFFFFF;persistExportOpt();},this::showExportMenu);
     toggleRow(c,"embed","Include drawing data",exportOpt.embedImages,
       ()->{exportOpt.embedImages=!exportOpt.embedImages;persistExportOpt();},this::showExportMenu);
     // Bottom actions: Download PNG/SVG (#A8A5FF) + Copy

@@ -149,9 +149,21 @@ public class BoardView extends View {
   private final List<float[]> laser=new ArrayList<>(); private long laserAt=0;
   private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint wp=new Paint(Paint.ANTI_ALIAS_FLAG); // welcome screen only
+  private final Typeface displayFont, handFont;
   public Map<String,Bitmap> images=new HashMap<>();
   static final int ACCENT=0xFF6965DB;
-  public BoardView(Context c){super(c);setFocusable(true);}
+  public BoardView(Context c){super(c);setFocusable(true);
+    displayFont=loadFont(c,"permanent_marker",Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
+    handFont=loadFont(c,"patrick_hand",Typeface.create("cursive",Typeface.NORMAL));}
+  private static Typeface loadFont(Context c,String name,Typeface fallback){
+    if(android.os.Build.VERSION.SDK_INT>=26){
+      try{
+        int id=c.getResources().getIdentifier(name,"font",c.getPackageName());
+        if(id!=0){Typeface tf=c.getResources().getFont(id);if(tf!=null)return tf;}
+      }catch(Exception ignored){}
+    }
+    return fallback;
+  }
 
   // ---- history / scene ------------------------------------------------------
   public void snapshot(){undoStack.push(Model.boardToJson(els));if(undoStack.size()>80)undoStack.removeLast();redoStack.clear();}
@@ -286,7 +298,7 @@ public class BoardView extends View {
   // ---- drawing ------------------------------------------------------------------
   @Override protected void onDraw(Canvas cv){
     reconcileSelection();
-    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF15171B:0xFFF7F8FB)); // --bd-canvas-neutral
+    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF121212:0xFFF7F8FB)); // deep matte dark canvas
     // Welcome is a fixed screen-space overlay (like Excalidraw's): it must not
     // pan/zoom with the camera, so draw it before the camera transform.
     if(els.isEmpty()&&current==null&&draftEl==null)drawWelcome(cv);
@@ -550,15 +562,15 @@ public class BoardView extends View {
   float[][] welcomeRowRects(float w,float h){
     float u=w/390f,ru=Math.min(u,h/620f),cy=h*0.40f;
     // Same wordmark measure as drawWelcome, to place rows identically.
-    wp.setTypeface(Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
+    wp.setTypeface(displayFont);
     wp.setLetterSpacing(0.02f);wp.setTextSize(100f);
-    float ts=Math.min(100f*(w*0.62f)/wp.measureText("EXCALIDRAW"),h*0.062f);
+    float ts=Math.min(100f*(w*0.60f)/wp.measureText("EXCALIDRAW"),h*0.062f);
     float wordW=wp.measureText("EXCALIDRAW")*(ts/100f);
-    float mark=ts*1.05f,gap=ts*0.24f;
+    float mark=ts*1.02f,gap=ts*0.24f;
     float left=(w-(mark+gap+wordW))/2f;
-    float subY=cy+ts*1.75f;
-    float rowX=Math.max(w*0.12f,left),openY=subY+34f*ru,helpY=openY+46f*ru;
-    float rowH=Math.max(44f*ru,36f),rowW=170f*ru;
+    float subY=cy+ts*1.58f;
+    float rowX=Math.max(w*0.12f,left),openY=subY+28f*ru,helpY=openY+36f*ru;
+    float rowH=Math.max(36f*ru,32f),rowW=160f*ru;
     return new float[][]{
       {rowX-10f*ru,openY-rowH*0.72f,rowX+rowW,openY+rowH*0.28f},
       {rowX-10f*ru,helpY-rowH*0.72f,rowX+rowW,helpY+rowH*0.28f}}; }
@@ -578,52 +590,39 @@ public class BoardView extends View {
     float cy=h*0.40f;                     // spec §2.2: ~40% from top
     int navy=dark?0xFFE4E2FF:0xFF190064;
     int muted=dark?0xFF82828A:0xFF8A8A93;
-    // --- wordmark: measure at a probe size, scale to exactly ~62% width ---
+    // --- wordmark: real chunky hand-drawn marker font (Permanent Marker) ---
     String word="EXCALIDRAW";
     wp.setStyle(Paint.Style.FILL);wp.setColor(navy);wp.setAlpha(255);
-    wp.setTypeface(Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
+    wp.setTypeface(displayFont);
     wp.setLetterSpacing(0.02f);wp.setTextAlign(Paint.Align.LEFT);
     wp.setTextSize(100f);
-    float ts=100f*(w*0.62f)/wp.measureText(word);
+    float ts=100f*(w*0.60f)/wp.measureText(word);
     ts=Math.min(ts,h*0.062f);             // landscape guard; portrait unaffected
     wp.setTextSize(ts);
     float wordW=wp.measureText(word);
-    float mark=ts*1.05f,gap=ts*0.24f;     // pencil-mark box + gap before word
+    float mark=ts*1.02f,gap=ts*0.24f;     // pencil-mark box + gap before word
     float left=(w-(mark+gap+wordW))/2f;   // whole lockup centred
     float baseline=cy+ts*0.36f;
     drawPencilMark(cv,left+mark/2f,cy,mark);
     wp.setColor(navy);wp.setAlpha(255);
-    float[] adv=new float[word.length()];float advSum=0;
-    for(int i=0;i<word.length();i++){adv[i]=wp.measureText(word,i,i+1);advSum+=adv[i];}
-    float advScale=advSum>0?wordW/advSum:1f;
-    float[] tilt={-1.2f,0.8f,-0.6f,1.0f,-0.8f,0.5f,-1.0f,0.7f,-0.5f,1.1f};
-    float[] lift={0f,-0.020f,0.015f,-0.010f,0.020f,-0.015f,0.010f,-0.020f,0.015f,-0.005f};
-    wp.setStyle(Paint.Style.FILL_AND_STROKE);wp.setStrokeWidth(ts*0.015f);
-    wp.setStrokeJoin(Paint.Join.ROUND);
-    float x=left+mark+gap;
-    for(int i=0;i<word.length();i++){
-      cv.save();cv.translate(x,baseline+lift[i]*ts);cv.rotate(tilt[i]);
-      cv.scale(1f,1.25f);
-      cv.drawText(word,i,i+1,0,0,wp);cv.restore();
-      x+=adv[i]*advScale;
-    }
     wp.setStyle(Paint.Style.FILL);wp.setStrokeWidth(0);
-    // --- subtitle: grey handwriting, centred under the lockup ---
-    wp.setTypeface(Typeface.create("cursive",Typeface.NORMAL));
-    wp.setLetterSpacing(0f);wp.setTextAlign(Paint.Align.CENTER);
-    wp.setColor(dark?0xFF78787D:0xFF9A9AA5);wp.setTextSize(ts*0.64f);
-    float subY=cy+ts*1.75f;
+    cv.drawText(word,left+mark+gap,baseline,wp);
+    // --- subtitle: real hand-drawn font (Patrick Hand), 20sp #78787D ---
+    wp.setTypeface(handFont);
+    wp.setLetterSpacing(0.01f);wp.setTextAlign(Paint.Align.CENTER);
+    wp.setColor(dark?0xFF78787D:0xFF9A9AA5);wp.setTextSize(20f*ru);
+    float subY=cy+ts*1.58f;
     cv.drawText("Study Lab board",w/2f,subY,wp);
-    // --- Open / Help rows: left-aligned to logo's left edge ---
+    // --- Open / Help rows: compact, left-aligned to logo's left edge ---
     wp.setTypeface(Typeface.DEFAULT);wp.setTextAlign(Paint.Align.LEFT);
-    wp.setColor(muted);wp.setTextSize(15f*ru);
-    float rowX=Math.max(w*0.12f,left),icon=18f*ru;
-    float openY=subY+34f*ru;
-    float helpY=openY+46f*ru;
+    wp.setColor(muted);wp.setTextSize(14f*ru);
+    float rowX=Math.max(w*0.12f,left),icon=17f*ru;
+    float openY=subY+28f*ru;
+    float helpY=openY+36f*ru;
     drawFolderIcon(cv,rowX,openY-icon*0.82f,icon,muted);
-    cv.drawText("Open",rowX+30f*ru,openY,wp);
+    cv.drawText("Open",rowX+28f*ru,openY,wp);
     drawHelpIcon(cv,rowX,helpY-icon*0.82f,icon,muted);
-    cv.drawText("Help",rowX+30f*ru,helpY,wp);
+    cv.drawText("Help",rowX+28f*ru,helpY,wp);
     wp.setLetterSpacing(0f);wp.setTextAlign(Paint.Align.LEFT);
   }
   /** Soft periwinkle/lavender Excalidraw pencil mark (#A8A5FF). */
@@ -655,7 +654,7 @@ public class BoardView extends View {
     facet.moveTo(-0.94f*k,-0.30f*k);facet.lineTo(0.42f*k,-0.30f*k);
     facet.lineTo(0.62f*k,-0.10f*k);facet.lineTo(-0.94f*k,-0.06f*k);
     facet.close();cv.drawPath(facet,wp);
-    wp.setColor(dark?0xFF15171B:0xFFF7F8FB); // punched dot matching canvas
+    wp.setColor(dark?0xFF121212:0xFFF7F8FB); // punched dot matching canvas
     cv.drawCircle(0.52f*k,0f,0.11f*k,wp);
     cv.restore();
   }
@@ -1138,7 +1137,7 @@ public class BoardView extends View {
   public Bitmap renderBitmap(int w,int h){Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas cv=new Canvas(bmp);
     float ox=camX,oy=camY,oz=zoom;camX=20;camY=20;zoom=1;draw(cv);camX=ox;camY=oy;zoom=oz;return bmp;}
   public String toSvg(){StringBuilder sb=new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1200\" height=\"800\">");
-    sb.append("<rect width=\"1200\" height=\"800\" fill=\"").append(dark?"#15171b":"#f7f8fb").append("\"/>");
+    sb.append("<rect width=\"1200\" height=\"800\" fill=\"").append(dark?"#121212":"#f7f8fb").append("\"/>");
     for(Model.El e:els){String st=String.format("#%06X",e.stroke&0xFFFFFF),fl=e.fill==0?"none":String.format("#%06X",e.fill&0xFFFFFF);
       float[] b=e.bounds(),c=e.center();
       StringBuilder tr=new StringBuilder();

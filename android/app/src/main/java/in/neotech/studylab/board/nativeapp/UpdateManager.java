@@ -15,7 +15,7 @@ public class UpdateManager {
    *  are pushed by replacing app-update/version.json + studylab-board.apk.b64. */
   public static final String RELEASES_URL =
       "https://studylab-board-assist1.rdsubham27.workers.dev/app-update/version.json";
-  public static final String CURRENT_VERSION = "1.22.0";
+  public static final String CURRENT_VERSION = "1.24.0";
 
   public static class Info {
     public final String version, apkUrl, notes, sha256;

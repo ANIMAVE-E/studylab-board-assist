@@ -367,7 +367,7 @@ public final class ProviderRouter {
         public Double topP;             // null = default
         public int maxTokens;           // 0 = effort-based default
         public boolean streaming = true;
-        public boolean webSearch;
+        public boolean webSearch = true;
         public String responseFormat = "text"; // text | json_object | json_schema
         public String jsonSchema = "";
         public String toolsJson = "";   // JSON array of tool objects
@@ -509,7 +509,7 @@ public final class ProviderRouter {
                 if (o.has("topP") && !o.isNull("topP")) s.topP = o.getDouble("topP");
                 s.maxTokens = o.optInt("maxTokens", 0);
                 s.streaming = o.optBoolean("streaming", true);
-                s.webSearch = o.optBoolean("webSearch", false);
+                s.webSearch = o.optBoolean("webSearch", true);
                 s.responseFormat = o.optString("responseFormat", "text");
                 s.jsonSchema = o.optString("jsonSchema", "");
                 s.toolsJson = o.optString("toolsJson", "");

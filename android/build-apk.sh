@@ -10,7 +10,7 @@ AJAR="$SDK/platforms/android-35/android.jar"
 OUT=build; rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/dex"
 "$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest app/src/main/AndroidManifest.xml \
-  --min-sdk-version 23 --target-sdk-version 35 --version-code 23 --version-name 1.22.0 "$OUT/res.zip"
+  --min-sdk-version 23 --target-sdk-version 35 --version-code 25 --version-name 1.24.0 "$OUT/res.zip"
 find app/src/main/java -name '*.java' > "$OUT/sources.txt"
 "$JAVA_HOME/bin/javac" -source 17 -target 17 -cp "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 # Guard: standalone means no WebView anywhere
