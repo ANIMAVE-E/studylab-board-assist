@@ -1,0 +1,9 @@
+*.apk
+*.aab
+*.b64
+build/
+debug.keystore
+*.keystore
+*.jks
+local.properties
+.env*

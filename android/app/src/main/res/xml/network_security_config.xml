@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All provider endpoints are HTTPS; no cleartext traffic anywhere. -->
+<network-security-config><base-config cleartextTrafficPermitted="false"/></network-security-config>

@@ -1,0 +1,6 @@
+# Assist + board icon exact audit (2026-12-25)
+Sources: Project One web snapshot + DESIGN-FREEZE screenshots (owner web, picker categories/API keys/orange stars), official excalidraw/excalidraw@c2afe49b icons, native code.
+Conflict noted: frozen web toolbar lavender/speech-bubble vs official white island/cursor. Board icons follow official Excalidraw per owner latest; Assist follows owner web/freeze.
+Fixed this pass: official per-icon stroke (1.25/1.5), 16dp board/menu icons, hollow cursor, square rect, circle ellipse, horizontal line, library divider x15, menu y6/18, curved undo/redo, eraser baseline removed, folded sticky, filled mermaid/bucket drop, stars #D65A31, tools menu ADD/DRAW/GENERATE no shortcut pills, wash radius 8.
+Assist fixed: picker 13/11 text, 11 headings, taller list, composer radius16/padding9/input14/min44, attach/mic/send 16 icons, send 34 circle disabled idle vs accent enabled, shelf icons 17, provider logos vector (gemini/claude/openai/meta same box).
+Left honest: no emulator/device screenshot in VM; Excalifont/Inter not bundled; properties panel text chips vs official icon buttons; welcome wordmark; library sidebar geometry; main-menu labels; context menu; attach is board-image not message attachment; mic auto-sends; dual chat stores. Not 100% until owner phone check.
