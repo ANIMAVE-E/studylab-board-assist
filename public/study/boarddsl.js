@@ -393,7 +393,7 @@
     var fontSize = 20;
     var chars = n.type === "diamond" ? [13, 16, 19, 22] : n.type === "ellipse" ? [14, 17, 20, 23]
       : n.type === "stickynote" ? [24, 28, 32] : [16, 20, 24, 28];
-    var wrapped = n.type==="rectangle"&&label.length>MAX_LABEL?wrapLabel(label,32,32):bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
+    var wrapped = n.type==="rectangle"&&label.length>90?wrapLabel(label,48,40):bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
     var textW = Math.max.apply(null, wrapped.lines.map(function (l) { return measure(l, fontSize); }));
     var textH = wrapped.lines.length * (fontSize + 6);
     var w, h;
@@ -404,7 +404,7 @@
     } else if (n.type === "stickynote") {
       w = Math.max(200, Math.min(420, textW + 44)); h = Math.max(88, textH + 44);
     } else {
-      w = Math.max(112, Math.min(n.type==="rectangle"&&label.length>MAX_LABEL?460:340, textW + 40)); h = Math.max(76, textH + 38);
+      w = Math.max(112, Math.min(n.type==="rectangle"&&label.length>90?680:340, textW + 40)); h = Math.max(76, textH + 38);
     }
     return { w: snap(w), h: snap(h), text: wrapped.text, fontSize: fontSize, truncated: wrapped.truncated };
   }
@@ -587,7 +587,7 @@
         var nm = /^(?:note|sticky)\s*:\s*(.+)$/i.exec(stmt);
         if (nm) { noteN++; cur.stmts.push({ node: { id: "note" + noteN, type: "stickynote", label: clean(scrubLeaks(nm[1]), MAX_NOTE), kind: "note", dashed: false, members: [] } }); return; }
         var tm = /^text\s*:\s*(.+)$/i.exec(stmt);
-        if (tm) { noteN++; cur.stmts.push({ node: { id: "text" + noteN, type: "text", label: clean(scrubLeaks(tm[1]), MAX_NOTE), kind: "", dashed: false, members: [] } }); return; }
+        if (tm) { noteN++; cur.stmts.push({ node: { id: "text" + noteN, type: "text", label: clean(scrubLeaks(tm[1]), MAX_TEXT), kind: "", dashed: false, members: [] } }); return; }
         var fm2 = /^frame\s*:\s*(.+)$/i.exec(stmt);
         if (fm2) { noteN++; cur.stmts.push({ node: { id: "frame" + noteN, type: "frame", label: clean(scrubLeaks(fm2[1]), MAX_LABEL), kind: "", dashed: false, members: [] } }); return; }
         cur.stmts.push({ text: stmt, line: ln + 1 });
@@ -723,11 +723,12 @@
     }
     if ((m = /^text\s+([A-Za-z][\w-]{0,23})\b([^:]*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*:\s*(.+)$/i.exec(t))) {
       var fs = Math.max(12, Math.min(64, Number(m[5] || 24)));
-      var txt = clean(scrubPlain(m[6]), 120);
+      var txt = clean(scrubPlain(m[6]), 980);
       if (!txt) return { error: "sketch text needs words: " + t.slice(0, 60) };
       var stt = parseSketchStyle(m[2]);
       return { el: { id: m[1], type: "text", x: Math.round(Number(m[3])), y: Math.round(Number(m[4])),
-        width: Math.ceil(measure(txt, fs)) + 8, height: Math.round(fs * 1.3), text: txt,
+        width: Math.ceil(Math.max.apply(null, wrapLabel(txt,42,40).lines.map(function(l){return measure(l,fs);}))) + 8,
+        height: Math.round(wrapLabel(txt,42,40).lines.length * fs * 1.3), text: wrapLabel(txt,42,40).lines.join("\n"),
         fontSize: fs, strokeColor: stt.stroke || "#1e1e1e", opacity: stt.opacity,
         angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
         groupIds: ["sl-sketch"] } };

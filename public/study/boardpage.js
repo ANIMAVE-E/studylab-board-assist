@@ -2162,7 +2162,11 @@
     // Explicit focus is supposed to show the board; close a full phone
     // overlay rather than shrinking to the few pixels behind it.
     // Mobile composer stays visible unless the learner collapses it.
-    var v=awarenessViewport(st0), t=A.fit(els,v,{maxZoom:1.1,minZoom:opts.minZoom||.1});
+    var v=awarenessViewport(st0), t=A.fit(els,v,{maxZoom:1.1,minZoom:opts.minZoom||(opts.overview?.1:.5)});
+    if(t&&!t.fits&&opts.focusIds&&opts.focusIds.length){
+      var fe=A.targetElements(sceneElements(),opts.focusIds);
+      if(fe.length){var ft=A.fit(fe,v,{maxZoom:1.1,minZoom:opts.minZoom||.5}); if(ft)t=ft;}
+    }
     if(!t) return 0;
     S.lastZoom=ids.slice(); S.lastFitZoom=t.zoom; S.overview=!!opts.overview;
     S._lastAwarenessFit=t;
@@ -2976,7 +2980,9 @@
   // work, nearest first; guaranteed fallback below everything.
   function freeInsertSlot(w, h, anchorX, anchorY) {
     var live = sceneElements().filter(function (e) {
-      return e && !e.isDeleted && !(e.customData && e.customData.slPulse); });
+      return e && !e.isDeleted && !(e.customData && e.customData.slPulse) &&
+        e.type !== "frame" && e.type !== "arrow" && e.type !== "line" &&
+        !(e.type === "text" && e.containerId); });
     var boxes = live.map(elBounds), pad = 32;
     function free(x, y) {
       return !boxes.some(function (b) {
@@ -3036,6 +3042,8 @@
     var zoomV = (st.zoom && st.zoom.value) || 1;
     var centreX = -(st.scrollX || 0) + ((st.width || (typeof innerWidth!=="undefined"?innerWidth:800)) / 2) / zoomV;
     var centreY = -(st.scrollY || 0) + ((st.height || (typeof innerHeight!=="undefined"?innerHeight:600)) / 2) / zoomV;
+    var libScale = Math.min(1, 240 / Math.max(itemW, itemH, 1));
+    itemW *= libScale; itemH *= libScale;
     var slot = freeInsertSlot(Math.max(itemW, 1), Math.max(itemH, 1),
       centreX - itemW / 2, centreY - itemH / 2);
     // Model-inserted library work is teacher-owned (registered like
@@ -3049,10 +3057,13 @@
     clones.forEach(function (e) {
       var oldId = e.id;
       e.id = idMap[oldId];
-      e.x = (Number.isFinite(e.x) ? e.x : minX) - minX + slot.x;
-      e.y = (Number.isFinite(e.y) ? e.y : minY) - minY + slot.y;
-      e.width = Number.isFinite(e.width) ? Math.abs(e.width) : 0;
-      e.height = Number.isFinite(e.height) ? Math.abs(e.height) : 0;
+      e.x = ((Number.isFinite(e.x) ? e.x : minX) - minX) * libScale + slot.x;
+      e.y = ((Number.isFinite(e.y) ? e.y : minY) - minY) * libScale + slot.y;
+      e.width = Number.isFinite(e.width) ? Math.abs(e.width) * libScale : 0;
+      e.height = Number.isFinite(e.height) ? Math.abs(e.height) * libScale : 0;
+      if (Array.isArray(e.points)) e.points = e.points.map(function(pt){
+        return Array.isArray(pt) ? [pt[0]*libScale, pt[1]*libScale] : pt; });
+      if (Number.isFinite(e.fontSize)) e.fontSize = Math.max(10, e.fontSize * libScale);
       // Normalize every field Excalidraw dereferences; library items
       // in the wild omit boundElements/groupIds/bindings or point
       // them at elements not in the item (crash: reading
@@ -5851,8 +5862,8 @@
           // Wait for the native acknowledgment of the SAME actionId, bounded.
           // Do not re-submit a delayed append or commit after learner Stop.
           for (var ack = 0; r && !r.ok && r.error && r.error.code === "inspect_failed" &&
-              nb.confirmAction && ack < 10 && current(); ack++) {
-            await delay(100);
+              nb.confirmAction && ack < 24 && current(); ack++) {
+            await delay(ack < 6 ? 16 : ack < 12 ? 32 : 64);
             if (!current()) break;
             var confirmed = nb.confirmAction(action.actionId);
             if (!confirmed) break;
