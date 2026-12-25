@@ -72,4 +72,18 @@ assert(src.includes('boardObservationScope:scope'));
 assert(src.includes('No screenshot is needed'));
 assert(src.includes('S.turnGen===turn&&S.mountGen===mount'));
 assert(src.includes('SIMPLE CHAT (2026-12-24)'));assert(src.includes('body.teacherLoop = false'));
+// Viewport awareness: what part of the board the user is looking at.
+const lookScene=[box('centre',180,270,80,60,{text:'Centre box'}),box('edge',400,300,120,60),
+  box('far-left',-900,300),box('far-below',180,2000),box('sel-off',180,-900)];
+const look=A.describe(lookScene,{selectedElementIds:{'sel-off':true}},mobile,'all');
+assert.match(look.text,/User is looking at: visible scene area x=16,y=70 size 411x450/);
+assert.match(look.text,/screen centre at scene 222,295, zoom 100%/);
+assert.match(look.text,/2 of 5 elements are on screen \(1 fully, 1 partly cut off\); 3 off screen \(left 1, above 1, below 1\)/);
+assert.match(look.text,/At screen centre: centre:rectangle "Centre box"/);
+assert.match(look.text,/On screen now, nearest centre first: centre:rectangle "Centre box"; edge:rectangle \(partly cut off\)/);
+assert.match(look.text,/Selected: sel-off \(off screen\)/);
+const emptyLook=A.describe([box('far',5000,5000)],{},mobile,'viewport');
+assert.match(emptyLook.text,/0 of 1 elements are on screen/);
+assert.match(emptyLook.text,/At screen centre: empty canvas/);
+assert.match(emptyLook.text,/Nothing is drawn in the visible area/);
 console.log('PASS native observation, full paged coverage, exact IDs, geometry, two viewport sizes, offset laser, group camera, action-only DSL, simple chat remains');

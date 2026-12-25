@@ -127,6 +127,52 @@
   }
   function number(n){return Math.round(finite(n,0));}
   function rect(r){return [r.x,r.y,r.w,r.h].map(number).join(",");}
+  // What part of the board is on the user's screen right now: information
+  // only (visible area, centre, zoom, on/off-screen elements and where the
+  // off-screen ones are), so the model knows what the user is looking at.
+  function lookingAt(records, v, selected) {
+    selected=selected||{};
+    var u=v.usable, cx=u.x+u.w/2, cy=u.y+u.h/2;
+    var visScene={x:u.x/v.zoom-v.scrollX,y:u.y/v.zoom-v.scrollY,w:u.w/v.zoom,h:u.h/v.zoom};
+    var centre={x:visScene.x+visScene.w/2,y:visScene.y+visScene.h/2};
+    var on=[], fully=0, partly=0, off={left:0,right:0,above:0,below:0}, atCentre=null;
+    (records||[]).forEach(function(r){
+      var s=r.screen, mx=s.x+s.w/2, my=s.y+s.h/2;
+      if(r.visible){
+        var full=s.x>=u.x&&s.y>=u.y&&s.x+s.w<=u.x+u.w&&s.y+s.h<=u.y+u.h;
+        if(full)fully++;else partly++;
+        on.push({r:r,full:full,d:Math.hypot(mx-cx,my-cy)});
+        if(cx>=s.x&&cx<=s.x+s.w&&cy>=s.y&&cy<=s.y+s.h&&!atCentre)atCentre=r;
+      }else{
+        if(mx<u.x)off.left++;else if(mx>u.x+u.w)off.right++;
+        if(my<u.y)off.above++;else if(my>u.y+u.h)off.below++;
+      }
+    });
+    on.sort(function(a,b){return a.d-b.d;});
+    var shown=on.slice(0,20).map(function(o){
+      var t=o.r.text?(" "+JSON.stringify(o.r.text.slice(0,40))):"";
+      return o.r.e.id+":"+o.r.e.type+t+(o.full?"":" (partly cut off)")+(selected[o.r.e.id]?" SELECTED":"");
+    });
+    var offTotal=(records||[]).length-on.length;
+    var dirs=["left","right","above","below"].filter(function(k){return off[k];})
+      .map(function(k){return k+" "+off[k];}).join(", ");
+    var sel=Object.keys(selected).filter(function(id){return selected[id];});
+    var selNote=sel.length?(" Selected: "+sel.map(function(id){
+      var r=(records||[]).find(function(x){return x.e.id===id;});
+      return id+(r?(r.visible?" (on screen)":" (off screen)"):"");
+    }).join(", ")+"."):"";
+    return "User is looking at: visible scene area x="+number(visScene.x)+",y="+number(visScene.y)+
+      " size "+number(visScene.w)+"x"+number(visScene.h)+" scene units, screen centre at scene "+
+      number(centre.x)+","+number(centre.y)+", zoom "+Math.round(v.zoom*100)+"% on a usable screen of "+
+      number(u.w)+"x"+number(u.h)+"px (panel/chrome already excluded). "+
+      on.length+" of "+(records||[]).length+" elements are on screen ("+fully+" fully, "+partly+
+      " partly cut off); "+offTotal+" off screen"+(dirs?" ("+dirs+")":"")+". "+
+      "At screen centre: "+(atCentre?atCentre.e.id+":"+atCentre.e.type+
+        (atCentre.text?" "+JSON.stringify(atCentre.text.slice(0,40)):""):"empty canvas")+". "+
+      (on.length?("On screen now, nearest centre first: "+shown.join("; ")+
+        (on.length>shown.length?"; +"+(on.length-shown.length)+" more on screen":"")+".")
+        :"Nothing is drawn in the visible area.")+selNote;
+  }
   function describe(elements, st, v, scope, options) {
     options=options||{}; st=st||{}; var sc=scopeOf(scope);
     var live=(elements||[]).filter(alive), selected=st.selectedElementIds||{};
@@ -180,6 +226,7 @@
       "; page "+(idx+1)+"/"+pages.length+"; sent="+pg.length+"; coordinates=scene units, screen=canvas-local CSS px.\n"+
       "Viewport "+v.width+"x"+v.height+"; canvas page offset="+v.offsetLeft+","+v.offsetTop+"; usable="+rect(v.usable)+
       "; zoom="+v.zoom+" scroll="+v.scrollX+","+v.scrollY+"; visibleScene="+rect({x:v.usable.x/v.zoom-v.scrollX,y:v.usable.y/v.zoom-v.scrollY,w:v.usable.w/v.zoom,h:v.usable.h/v.zoom})+"\n"+
+      lookingAt(records,v,selected)+"\n"+
       "Optional inspect [[observe: page N]], [[observe: viewport]], [[observe: ids ID,ID]].";
     var warnings=geometryWarnings(records,24);
     if(warnings.length)header+="\nPotential geometry issues (native bounds/path, not visual guesses): "+warnings.join("; ");
@@ -190,7 +237,7 @@
     var r=screenRect(b,v), p=finite(pad,10);
     return {cx:r.x+r.w/2+v.offsetLeft-v.hostLeft,cy:r.y+r.h/2+v.offsetTop-v.hostTop,rx:Math.max(10,r.w/2+p),ry:Math.max(10,r.h/2+p)};
   }
-  var api={bounds:bounds,viewport:viewport,screenRect:screenRect,targetElements:targetElements,fit:fit,describe:describe,scopeOf:scopeOf,laserRing:laserRing,intersects:intersects,geometryWarnings:geometryWarnings};
+  var api={bounds:bounds,viewport:viewport,screenRect:screenRect,targetElements:targetElements,fit:fit,describe:describe,lookingAt:lookingAt,scopeOf:scopeOf,laserRing:laserRing,intersects:intersects,geometryWarnings:geometryWarnings};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   root.SLBoardAwareness=api;
 })(typeof window!=="undefined"?window:globalThis);
