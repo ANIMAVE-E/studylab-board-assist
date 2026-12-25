@@ -156,7 +156,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     lastKnownElIds=currentElIds();
     board.post(()->{board.centreAt100();refreshZoom();}); // app open: 100%
     connector=new ConnectorBridge(this,keys,handler,this);
-    buildChrome(); setContentView(frame); applySystemBars(); applyZenView();
+    buildChrome(); setContentView(frame); applySystemBars(); openAssist(); applyZenView();
     lastSeenLibChangeTs=System.currentTimeMillis();
     handler.postDelayed(watcher,4000); // idle library watcher (suggestion cloud)
     if(getIntent()!=null)handleIntent(getIntent());
@@ -164,7 +164,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     if(System.currentTimeMillis()-lastUpd>24L*3600*1000)checkForUpdates(false);
   }
   boolean mobileToolbarOpen=false;
-  boolean assistDocked=false; // false = full-screen Assist mode, true = compact half-sheet over live board
+  boolean assistDocked=false;
   /** Persist prefs + apply zen (hide chrome) / view (dim tools) immediately. */
   void onPrefsChanged(){
     SharedPreferences.Editor ed=getSharedPreferences("board",MODE_PRIVATE).edit()
@@ -181,16 +181,15 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.invalidate();
     applyZenView(); }
   void applyZenView(){
-    boolean assistFull=assist!=null&&assist.getParent()!=null&&!assistDocked;
-    boolean assistAny=assist!=null&&assist.getParent()!=null;
     for(View v:chrome){
-      if(board.zenMode||assistFull){v.setVisibility(View.GONE);continue;}
-      if(v==starsBtn&&assistAny){v.setVisibility(View.GONE);}
-      else if((v==zoomPill||v==undoRedo||v==helpBtn)&&assistAny){v.setVisibility(View.GONE);}
-      else{v.setVisibility(View.VISIBLE);}
+      if(board.zenMode){v.setVisibility(View.GONE);continue;}
+      if(v==menuBtn||v==libBtn){v.setVisibility(View.VISIBLE);}
+      else if(v==toolbarWrap||v==zoomPill||v==undoRedo){
+        v.setVisibility(mobileToolbarOpen?View.VISIBLE:View.GONE);}
+      else{v.setVisibility(View.GONE);} // exact photo: no floating sparkles FAB or bottom-right ? on idle
     }
     if(zenExit!=null)zenExit.setVisibility(board.zenMode?View.VISIBLE:View.GONE);
-    if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode&&!assistFull?View.VISIBLE:View.GONE);
+    if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode?View.VISIBLE:View.GONE);
     if(toolbar!=null){toolbar.setAlpha(board.viewMode?0.45f:1f);
       for(int i=0;i<toolbar.getChildCount();i++)toolbar.getChildAt(i).setEnabled(!board.viewMode);}
     refreshUndo(); }
@@ -222,38 +221,35 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     else for(Map.Entry<String,View> e:toolBtns.entrySet()){
       e.getValue().setBackground(null);
       toolIcons.get(e.getKey()).setColor(ink());} }
-  /** 44dp touch cell with a 40dp rounded-square visual card (radius 10dp). */
+  /** Exact photo corner button: 38x38dp rounded square (r=10dp), #1E222E fill, 1dp #343A4D border, #DDE1EC icon. */
   FrameLayout cardCell(String name){
-    FrameLayout cell=iconCell(name,18,ink());
+    FrameLayout cell=iconCell(name,18,dark?0xFFDDE1EC:0xFF1B1B1F);
     View visual=new View(this); visual.setClickable(false);
-    visual.setBackground(card(menuBg(),10)); visual.setElevation(dp(4));
-    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(40),dp(40)); vp.gravity=Gravity.CENTER;
+    GradientDrawable g=new GradientDrawable();
+    g.setColor(dark?0xFF1E222E:0xFFFFFFFF);
+    g.setCornerRadius(dp(10));
+    g.setStroke(Math.max(1,dp(1)),dark?0xFF343A4D:0xFFDCE0EA);
+    visual.setBackground(g); visual.setElevation(dp(3));
+    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(38),dp(38)); vp.gravity=Gravity.CENTER;
     cell.addView(visual,0,vp); return cell; }
   void buildChrome(){
     chrome.clear();
-    // Top-Left: Hamburger Main Menu (40x40 rounded square)
+    // Top-Left: Hamburger Main Menu (14dp start, 12dp top)
     FrameLayout menu=cardCell("menu"); menuBtn=menu;
     FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(10),dp(10),0,0);
+    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(11),dp(9),0,0);
     menu.setOnClickListener(v->showMainMenu()); frame.addView(menu,mp); chrome.add(menu);
 
-    // Top-Right #1: Library button (40x40 rounded square)
+    // Top-Right: Sidebar / Library button (14dp end, 12dp top)
     FrameLayout lib=cardCell("library"); libBtn=lib;
     FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(10),dp(10),0);
+    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(9),dp(11),0);
     lib.setOnClickListener(v->showLibrary()); frame.addView(lib,lp); chrome.add(lib);
 
-    // Top-Right #2 (directly below Library): AI Assist Launcher FAB — WHITE rounded square (44x44, r=13dp) + terracotta sparkles (#D65A31)
+    // Hidden placeholder starsBtn (kept non-null for existing animations/references)
     FrameLayout stars=new FrameLayout(this); starsBtn=stars;
-    stars.setContentDescription("AI Assist"); stars.setFocusable(true);
-    GradientDrawable fabBg=new GradientDrawable(); fabBg.setColor(0xFFFFFFFF);
-    fabBg.setCornerRadius(dp(13)); fabBg.setStroke(dp(1),0xFFE4DCCF);
-    stars.setBackground(fabBg); stars.setElevation(dp(8));
-    IconView starIcon=new IconView(this,"stars",0xFFD65A31); starIcon.setClickable(false);
-    stars.addView(starIcon,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
-    FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    sp.gravity=Gravity.TOP|Gravity.RIGHT; sp.setMargins(0,dp(62),dp(10),0);
-    stars.setOnClickListener(v->toggleAssist()); frame.addView(stars,sp); chrome.add(stars);
+    stars.setVisibility(View.GONE);
+    frame.addView(stars,new FrameLayout.LayoutParams(1,1)); chrome.add(stars);
 
     // Top-Center: Horizontally scrollable pill toolbar with ALL 13 tools (MD spec §4.1 exact order)
     toolbarWrap=new HorizontalScrollView(this);
@@ -307,11 +303,11 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     more.setOnClickListener(v->showToolsMenu());
     toolbar.addView(more,new LinearLayout.LayoutParams(dp(40),dp(40)));
     toolbarWrap.addView(toolbar,new HorizontalScrollView.LayoutParams(-2,-1));
-    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(44));
-    tp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; tp.setMargins(dp(60),dp(10),dp(60),0);
+    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(46));
+    tp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL; tp.setMargins(dp(12),0,dp(12),dp(196));
     frame.addView(toolbarWrap,tp); chrome.add(toolbarWrap);
 
-    // Bottom-Left Capsule Pair (MD spec §3.1 & §4.5)
+    // Floating Canvas Utilities (visible when ... toggles drawing mode)
     // Capsule 1: Zoom trigger (100%) + Minimap toggle
     LinearLayout zp=new LinearLayout(this); zp.setOrientation(LinearLayout.HORIZONTAL);
     zp.setGravity(Gravity.CENTER_VERTICAL); zp.setBackground(card(menuBg(),999));
@@ -329,7 +325,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     zp.addView(zoomLabel,new LinearLayout.LayoutParams(-2,dp(36)));
     zp.addView(mmBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
     FrameLayout.LayoutParams zpp=new FrameLayout.LayoutParams(-2,dp(40));
-    zpp.gravity=Gravity.BOTTOM|Gravity.LEFT; zpp.setMargins(dp(12),0,0,dp(12));
+    zpp.gravity=Gravity.BOTTOM|Gravity.LEFT; zpp.setMargins(dp(12),0,0,dp(250));
     frame.addView(zp,zpp); zoomPill=zp; chrome.add(zp); refreshZoom();
 
     // Capsule 2: Undo + Redo beside Capsule 1
@@ -341,7 +337,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     ur.addView(undoBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
     ur.addView(redoBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
     FrameLayout.LayoutParams up=new FrameLayout.LayoutParams(-2,dp(40));
-    up.gravity=Gravity.BOTTOM|Gravity.LEFT; up.setMargins(dp(118),0,0,dp(12));
+    up.gravity=Gravity.BOTTOM|Gravity.RIGHT; up.setMargins(0,0,dp(12),dp(250));
     frame.addView(ur,up); chrome.add(ur); undoRedo=ur;
 
     // Bottom-Right: Floating Help (?) button (40x40 rounded square)
@@ -484,9 +480,8 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
         .start();} }
   void applySystemBars(){
-    boolean assistFull=assist!=null&&assist.getParent()!=null&&!assistDocked;
-    int bg=assistFull?0xFFF6F2E9:(dark?0xFF121212:0xFFFFFFFF);
-    boolean lightBars=assistFull||!dark;
+    int bg=dark?0xFF121212:0xFFFFFFFF;
+    boolean lightBars=!dark;
     if(frame!=null){frame.setOnApplyWindowInsetsListener((v,insets)->{
       int l,t,r,b;
       if(android.os.Build.VERSION.SDK_INT>=30){
@@ -1717,15 +1712,9 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       assist.setHostHooks(new AssistPanel.HostHooks(){
         public boolean onCloseRequested(){closeAssist();return true;}
         public boolean onToolbarToggleRequested(boolean show){
-          // chevron v docks Assist as a half-height sheet over the live board
-          assistDocked=show;
-          if(assist!=null&&assist.getParent()!=null){
-            int halfH=Math.round(frame.getHeight()*0.54f);
-            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,assistDocked?halfH:-1);
-            lp.gravity=Gravity.BOTTOM;
-            assist.setLayoutParams(lp);
-            applyZenView(); applySystemBars();
-          }
+          // ... dots outside under-shelf toggles the 13-tool bar + zoom/undo capsules above composer
+          mobileToolbarOpen=show;
+          applyZenView();
           return true; }
         public boolean onAttachTextFileRequested(){
           Intent i=new Intent(Intent.ACTION_GET_CONTENT);
@@ -1743,10 +1732,10 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     syncBoardToAssistChat();
     if(assist.getParent()==null)addAssist(); }
   void addAssist(){
-    assistDocked=false;
-    FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-1);
+    FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2);
     ap.gravity=Gravity.BOTTOM;
-    assist.setElevation(dp(12));
+    ap.setMargins(0,0,0,dp(10));
+    assist.setElevation(dp(10));
     frame.addView(assist,ap);applyZenView();applySystemBars();
     if(!board.reducedMotion()){assist.setAlpha(0f);assist.setTranslationY(dp(24));
       assist.animate().alpha(1f).translationY(0).setDuration(260)

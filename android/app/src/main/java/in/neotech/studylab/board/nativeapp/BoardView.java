@@ -572,37 +572,35 @@ public class BoardView extends View {
     float w=cv.getWidth(),h=cv.getHeight(); if(w<=0||h<=0)return;
     float u=w/390f;                       // design unit of the reference
     float ru=Math.min(u,h/620f);          // row unit: stops rows ballooning in landscape
-    float cy=h*0.38f;                     // vertical centre of the wordmark
-    int navy=dark?0xFFE2DFFF:0xFF190064; // official --color-logo-text
-    int muted=dark?0xFF9A9AA5:0xFF8A8A93;
+    float cy=h*0.42f;                     // exact photo vertical centre of wordmark
+    int navy=dark?0xFFE4E2FF:0xFF190064;
+    int muted=dark?0xFF82828A:0xFF8A8A93;
     // --- wordmark: measure at a probe size, scale to exactly ~62% width ---
     String word="EXCALIDRAW";
     wp.setStyle(Paint.Style.FILL);wp.setColor(navy);wp.setAlpha(255);
     wp.setTypeface(Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
-    wp.setLetterSpacing(0.015f);wp.setTextAlign(Paint.Align.LEFT);
+    wp.setLetterSpacing(0.02f);wp.setTextAlign(Paint.Align.LEFT);
     wp.setTextSize(100f);
     float ts=100f*(w*0.62f)/wp.measureText(word);
     ts=Math.min(ts,h*0.062f);             // landscape guard; portrait unaffected
     wp.setTextSize(ts);
     float wordW=wp.measureText(word);
-    float mark=ts*1.05f,gap=ts*0.22f;     // pencil-mark box + gap before word
+    float mark=ts*1.05f,gap=ts*0.24f;     // pencil-mark box + gap before word
     float left=(w-(mark+gap+wordW))/2f;   // whole lockup centred
     float baseline=cy+ts*0.36f;
     drawPencilMark(cv,left+mark/2f,cy,mark);
-    wp.setColor(navy);wp.setAlpha(255); // pencil mark leaves paint at bg colour (wordmark was invisible on phone)
-    // Hand-lettered feel: each glyph gets a tiny fixed tilt / baseline shift.
-    // Advances are rescaled so the word still spans exactly wordW.
+    wp.setColor(navy);wp.setAlpha(255);
     float[] adv=new float[word.length()];float advSum=0;
     for(int i=0;i<word.length();i++){adv[i]=wp.measureText(word,i,i+1);advSum+=adv[i];}
     float advScale=advSum>0?wordW/advSum:1f;
     float[] tilt={-1.2f,0.8f,-0.6f,1.0f,-0.8f,0.5f,-1.0f,0.7f,-0.5f,1.1f};
     float[] lift={0f,-0.020f,0.015f,-0.010f,0.020f,-0.015f,0.010f,-0.020f,0.015f,-0.005f};
     wp.setStyle(Paint.Style.FILL_AND_STROKE);wp.setStrokeWidth(ts*0.015f);
-    wp.setStrokeJoin(Paint.Join.ROUND);   // chunky, rounded lettering
+    wp.setStrokeJoin(Paint.Join.ROUND);
     float x=left+mark+gap;
     for(int i=0;i<word.length();i++){
       cv.save();cv.translate(x,baseline+lift[i]*ts);cv.rotate(tilt[i]);
-      cv.scale(1f,1.25f); // tall, chunky cap height like the reference
+      cv.scale(1f,1.25f);
       cv.drawText(word,i,i+1,0,0,wp);cv.restore();
       x+=adv[i]*advScale;
     }
@@ -610,39 +608,37 @@ public class BoardView extends View {
     // --- subtitle: grey handwriting, centred under the lockup ---
     wp.setTypeface(Typeface.create("cursive",Typeface.NORMAL));
     wp.setLetterSpacing(0f);wp.setTextAlign(Paint.Align.CENTER);
-    wp.setColor(dark?0xFF8E8E99:0xFF9A9AA5);wp.setTextSize(ts*0.62f);
+    wp.setColor(dark?0xFF78787D:0xFF9A9AA5);wp.setTextSize(ts*0.64f);
     float subY=cy+ts*1.75f;
     cv.drawText("Study Lab board",w/2f,subY,wp);
-    // --- Open / Help rows: muted, left-aligned at x~18% ---
+    // --- Open / Help rows: left-aligned to logo's left edge ---
     wp.setTypeface(Typeface.DEFAULT);wp.setTextAlign(Paint.Align.LEFT);
     wp.setColor(muted);wp.setTextSize(16f*ru);
-    float rowX=w*0.18f,icon=18f*ru;
-    float openY=Math.max(h*0.524f,subY+34f*ru);
-    float helpY=openY+50f*ru;
+    float rowX=Math.max(w*0.12f,left),icon=18f*ru;
+    float openY=Math.max(h*0.56f,subY+46f*ru);
+    float helpY=openY+52f*ru;
     drawFolderIcon(cv,rowX,openY-icon*0.82f,icon,muted);
-    cv.drawText("Open",rowX+28f*ru,openY,wp);
+    cv.drawText("Open",rowX+30f*ru,openY,wp);
     drawHelpIcon(cv,rowX,helpY-icon*0.82f,icon,muted);
-    cv.drawText("Help",rowX+28f*ru,helpY,wp);
+    cv.drawText("Help",rowX+30f*ru,helpY,wp);
     wp.setLetterSpacing(0f);wp.setTextAlign(Paint.Align.LEFT);
   }
-  /** Purple Excalidraw pencil mark: a diagonal pencil crossing a broken X. */
+  /** Soft periwinkle/lavender Excalidraw pencil mark (#A8A5FF). */
   void drawPencilMark(Canvas cv,float cx,float cy,float s){
-    float k=s/2f; // half-size; geometry below is in -1..1 units
+    float k=s/2f;
     wp.setStyle(Paint.Style.FILL);wp.setAlpha(255);
-    // Back stroke of the X (NW leaf + SE segment), lighter purple.
-    wp.setColor(0xFF8B89E8);
+    wp.setColor(dark?0xFFA8A5FF:0xFF8B89E8);
     Path leaf=new Path();
     leaf.moveTo(cx-0.92f*k,cy-0.92f*k);
     leaf.quadTo(cx-0.30f*k,cy-0.88f*k,cx-0.34f*k,cy-0.30f*k);
     leaf.quadTo(cx-0.36f*k,cy-0.10f*k,cx-0.52f*k,cy-0.16f*k);
     leaf.quadTo(cx-0.86f*k,cy-0.34f*k,cx-0.92f*k,cy-0.92f*k);
     leaf.close();cv.drawPath(leaf,wp);
-    cv.save();cv.translate(cx,cy);cv.rotate(45f); // SE segment of the X
+    cv.save();cv.translate(cx,cy);cv.rotate(45f);
     cv.drawRoundRect(0.22f*k,-0.27f*k,0.88f*k,0.27f*k,0.10f*k,0.10f*k,wp);
     cv.restore();
-    // Pencil on top, axis SW->NE, tip at NE with the white dot.
     cv.save();cv.translate(cx,cy);cv.rotate(-45f);
-    wp.setColor(0xFF6965DB);
+    wp.setColor(dark?0xFF9C97FA:0xFF6965DB);
     Path pencil=new Path();
     pencil.moveTo(-0.94f*k,-0.30f*k);
     pencil.lineTo(0.42f*k,-0.30f*k);

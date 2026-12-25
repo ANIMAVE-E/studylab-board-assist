@@ -238,49 +238,50 @@ public class AssistPanel extends LinearLayout {
         loadState();
         initVerifiedKeys();
         setOrientation(VERTICAL);
-        setBackgroundColor(0xFFF6F2E9); // MD spec §2.1 Warm Editorial Paper
-        setClickable(true);
+        setBackgroundColor(0x00000000); // transparent over pure #121212 canvas
+        setClickable(false);
         setPadding(0, 0, 0, 0);
 
         headerRow = buildHeader(context);
-        headerRow.setVisibility(VISIBLE);
-        addView(headerRow, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View headerDiv = new View(context);
-        headerDiv.setBackgroundColor(0xFFE4DCCF); // --border-soft
-        addView(headerDiv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
-
+        headerRow.setVisibility(GONE);
         modeRow = buildEditorialNavBar(context);
-        addView(modeRow, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View navDiv = new View(context);
-        navDiv.setBackgroundColor(0xFFD3C9B9); // --border
-        addView(navDiv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        modeRow.setVisibility(GONE);
 
-        // Flexible center chat stream fills space between nav bar and pinned bottom composer
-        FrameLayout centerWrap = new FrameLayout(context);
+        // Expandable dark-glass chat thread sheet (opens when tapping the top-right glossy orb)
+        LinearLayout chatSheet = new LinearLayout(context);
+        chatSheet.setOrientation(VERTICAL);
+        chatSheet.setTag("dark-popover");
+        cards.add(chatSheet);
+        chatSheet.addView(headerRow, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         messages = new LinearLayout(context);
         messages.setOrientation(VERTICAL);
-        messages.setPadding(dp(12), dp(12), dp(12), dp(12));
-        messagesScroll = new ScrollView(context);
+        messages.setPadding(dp(12), dp(8), dp(12), dp(8));
+        messagesScroll = new CappedScrollView(context,
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f));
         messagesScroll.setVerticalScrollBarEnabled(false);
         messagesScroll.setTag("stream");
         messagesScroll.addView(messages, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         messagesScroll.setVisibility(GONE);
-        centerWrap.addView(messagesScroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        chatSheet.addView(messagesScroll, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        emptyLabel = text("Ask anything. Simple AI chat.", 20, true);
+        emptyLabel = text("Ask anything. Simple AI chat.", 16, true);
         emptyLabel.setGravity(Gravity.CENTER);
-        emptyLabel.setPadding(dp(24), dp(24), dp(24), dp(24));
-        emptyLabel.setTextColor(0xFF141312);
-        emptyLabel.setVisibility(VISIBLE);
-        centerWrap.addView(emptyLabel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-
-        addView(centerWrap, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        emptyLabel.setPadding(dp(20), dp(36), dp(20), dp(36));
+        emptyLabel.setTextColor(0xFFF1F5F9);
+        emptyLabel.setVisibility(GONE);
+        chatSheet.addView(emptyLabel, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        chatSheet.setVisibility(GONE);
+        LayoutParams sheetLp = new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sheetLp.leftMargin = dp(14);
+        sheetLp.rightMargin = dp(14);
+        sheetLp.bottomMargin = dp(8);
+        addView(chatSheet, sheetLp);
+        // keep chatSheet ref on modeRow? No, add field via messagesScroll parent check in syncMessagesVisibility
 
         statusLabel = text("", 12, false);
         statusLabel.setGravity(Gravity.CENTER);
@@ -308,7 +309,9 @@ public class AssistPanel extends LinearLayout {
         pickerCard = buildPicker(context);
         pickerScroll = (ScrollView) pickerCard.getChildAt(1);
         pickerCard.setVisibility(GONE);
-        addView(pickerCard, cardParams());
+        LayoutParams pickerLp = cardParams();
+        pickerLp.leftMargin = dp(14); pickerLp.rightMargin = dp(14); pickerLp.bottomMargin = dp(8);
+        addView(pickerCard, pickerLp);
 
         settingsCard = buildSettings(context);
         settingsTitle = settingsTitleRef;
@@ -318,7 +321,9 @@ public class AssistPanel extends LinearLayout {
         advancedPage = advancedPageRef; logPage = logPageRef;
         storagePage = storagePageRef; keysPage = keysPageRef;
         settingsCard.setVisibility(GONE);
-        addView(settingsCard, cardParams());
+        LayoutParams settingsLp = cardParams();
+        settingsLp.leftMargin = dp(14); settingsLp.rightMargin = dp(14); settingsLp.bottomMargin = dp(8);
+        addView(settingsCard, settingsLp);
 
         queueCard = card(context, 8);
         queueCard.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -332,21 +337,22 @@ public class AssistPanel extends LinearLayout {
         queueLp.bottomMargin = dp(2);
         addView(queueCard, queueLp);
 
-        // ---- Composer card: radius 16, padding 9, gap 7 (exact live web .bd-card) ----
+        // ---- Tier 1: Front Floating Composer Card (22dp radius, luminous #6F7798 border, min 126dp) ----
         composerWrap = new FrameLayout(context);
-        composerCard = card(context, 16);
+        composerWrap.setElevation(dp(8));
+        composerCard = card(context, 22);
         composerCard.setTag("composer");
-        composerCard.setPadding(dp(9), dp(9), dp(9), dp(9));
-        composerCard.setElevation(dp(2));
+        composerCard.setMinimumHeight(dp(126));
+        composerCard.setPadding(dp(12), dp(14), dp(12), dp(12));
         composerTopRow = row(context);
-        composerTopRow.setGravity(Gravity.CENTER_VERTICAL);
+        composerTopRow.setGravity(Gravity.TOP);
         composerBottomRow = row(context);
         composerBottomRow.setGravity(Gravity.CENTER_VERTICAL);
         composerBottomRow.setVisibility(VISIBLE);
 
-        clipBtn = circleBtn(context, "attach", "Add context or commands", 32, 16, true);
+        clipBtn = circleBtn(context, "attach", "Add context or commands", 40, 18, true);
         clipBtn.setOnClickListener(v -> togglePopover(plusMenu));
-        micBtn = circleBtn(context, "mic", "Voice input — tap and speak", 32, 17, false);
+        micBtn = circleBtn(context, "mic", "Voice input — tap and speak", 40, 21, false);
         micIcon = (IconView) ((FrameLayout) micBtn).getChildAt(0);
         micBtn.setOnClickListener(v -> toggleMic());
 
@@ -354,7 +360,7 @@ public class AssistPanel extends LinearLayout {
         qb.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         qb.setGravity(Gravity.CENTER);
         qb.setPadding(dp(8), dp(4), dp(8), dp(4));
-        qb.setMinimumHeight(dp(34));
+        qb.setMinimumHeight(dp(36));
         qb.setTag("hoverbtn");
         cards.add(qb);
         primaryTexts.add(qb);
@@ -370,19 +376,19 @@ public class AssistPanel extends LinearLayout {
         send.setClickable(true);
         send.setFocusable(true);
         sendRing = new RingView(context);
-        send.addView(sendRing, new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER));
+        send.addView(sendRing, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
         sendIcon = new IconView(context, "send", 0);
-        send.addView(sendIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        send.addView(sendIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         send.setOnClickListener(v -> { if (busy) stop(); else sendComposer(); });
         sendBtn = send;
 
         composer = new EditText(context);
         composer.setHint("Ask anything");
-        composer.setTextSize(14);
+        composer.setTextSize(17);
         composer.setBackground(null);
-        composer.setPadding(dp(5), dp(6), dp(18), dp(6));
-        composer.setMinHeight(dp(44));
-        composer.setMaxHeight(dp(132));
+        composer.setPadding(dp(6), dp(4), dp(24), dp(8));
+        composer.setMinHeight(dp(56));
+        composer.setMaxHeight(dp(156));
         composer.setGravity(Gravity.TOP | Gravity.START);
         composer.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -423,15 +429,17 @@ public class AssistPanel extends LinearLayout {
 
         layoutComposerControls(true);
         composerCard.addView(composerTopRow, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LayoutParams bottomLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bottomLp.topMargin = dp(7);
+        bottomLp.topMargin = dp(8);
         composerCard.addView(composerBottomRow, bottomLp);
         GestureDetector doubleTap = new GestureDetector(context,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onDoubleTap(MotionEvent e) {
-                        setMinimised(true);
+                        historyExpanded = !historyExpanded;
+                        syncMessagesVisibility();
+                        applyTheme();
                         return true;
                     }
                 });
@@ -444,35 +452,34 @@ public class AssistPanel extends LinearLayout {
         FrameLayout.LayoutParams traceLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         composerWrap.addView(trace, traceLp);
+        // Glossy 3D orb handle (12x12dp, inset 10dp top/right inside Tier 1)
         FrameLayout orb = new FrameLayout(context);
-        orb.setContentDescription("Show chat history");
+        orb.setContentDescription("Expand chat thread");
         orb.setClickable(true);
         orb.setFocusable(true);
         orbDot = new View(context);
-        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP | Gravity.END);
-        dotLp.topMargin = dp(5);
-        dotLp.rightMargin = dp(5);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP | Gravity.END);
+        dotLp.topMargin = dp(10);
+        dotLp.rightMargin = dp(10);
         orb.addView(orbDot, dotLp);
         orb.setOnClickListener(v -> {
             historyExpanded = !historyExpanded;
-            addLog("tap", "History orb " + (historyExpanded ? "open" : "closed"));
+            addLog("tap", "Glossy orb " + (historyExpanded ? "open" : "closed"));
             syncMessagesVisibility();
             applyTheme();
-            if (historyExpanded) animateIn(messages.getChildCount() > 0 ? messagesScroll : emptyLabel, dp(8));
         });
         orbBtn = orb;
-        orb.setVisibility(GONE); // MD spec §3.2: center chat stream is always visible
-        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(dp(32), dp(32));
+        orb.setVisibility(VISIBLE);
+        FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(dp(36), dp(36));
         orbLp.gravity = Gravity.TOP | Gravity.END;
-        orbLp.rightMargin = dp(1);
-        orbLp.topMargin = dp(1);
         composerWrap.addView(orb, orbLp);
         LayoutParams wrapLp = cardParams();
-        wrapLp.leftMargin = dp(12);
-        wrapLp.rightMargin = dp(12);
-        wrapLp.topMargin = dp(4);
+        wrapLp.leftMargin = dp(14);
+        wrapLp.rightMargin = dp(14);
+        wrapLp.topMargin = dp(0);
         addView(composerWrap, wrapLp);
 
+        // ---- Tier 2: Tucked Under-Shelf Bar (flush -1dp under Tier 1, #1A202D, 46dp high) + outside ... dots ----
         shelf = buildShelf(context);
         gearBtn = gearBtnRef;
         globeBtn = globeBtnRef;
@@ -485,16 +492,34 @@ public class AssistPanel extends LinearLayout {
         shelfScroll.setHorizontalScrollBarEnabled(false);
         shelfScroll.setFillViewport(true);
         shelfScroll.addView(shelf, new android.widget.HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        FrameLayout shelfRow = new FrameLayout(context);
-        shelfRow.addView(shelfScroll, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        LinearLayout shelfRow = row(context);
+        shelfRow.setGravity(Gravity.CENTER_VERTICAL);
+        shelfRow.setElevation(dp(4));
+        LayoutParams sLp = new LayoutParams(0, dp(46), 1f);
+        sLp.leftMargin = dp(24);
+        shelfRow.addView(shelfScroll, sLp);
+
+        FrameLayout dots = shelfIconBtn(context, "dots", "Toggle board drawing toolbar");
+        dots.setTag("dots");
+        cards.add(dots);
+        dots.setOnClickListener(v -> {
+            toolbarShown = !toolbarShown;
+            boolean handled = hooks != null && hooks.onToolbarToggleRequested(toolbarShown);
+            if (!handled) togglePopover(dotsMenu);
+            applyTheme();
+        });
+        dots.setOnLongClickListener(v -> { togglePopover(dotsMenu); return true; });
+        expandBtnRef = dots;
+        LayoutParams dLp = new LayoutParams(dp(28), dp(40));
+        dLp.leftMargin = dp(4);
+        dLp.rightMargin = dp(6);
+        shelfRow.addView(dots, dLp);
+
         LayoutParams shelfLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shelfLp.leftMargin = dp(18);
-        shelfLp.rightMargin = dp(18);
-        shelfLp.topMargin = -dp(2);
-        shelfLp.bottomMargin = dp(10);
+        shelfLp.topMargin = -dp(1); // zero seam flush under Tier 1
         addView(shelfRow, shelfLp);
 
         extraShelf = row(context);
@@ -964,10 +989,14 @@ public class AssistPanel extends LinearLayout {
         int count = messages.getChildCount();
         for (int i = 0; i < count; i++)
             messages.getChildAt(i).setVisibility(VISIBLE);
-        boolean show = !minimised && !popoverOpen && count > 0;
+        boolean showSheet = !minimised && !popoverOpen && historyExpanded;
+        if (messagesScroll.getParent() instanceof View) {
+            ((View) messagesScroll.getParent()).setVisibility(showSheet ? VISIBLE : GONE);
+        }
+        if (headerRow != null) headerRow.setVisibility(showSheet ? VISIBLE : GONE);
+        boolean show = showSheet && count > 0;
         messagesScroll.setVisibility(show ? VISIBLE : GONE);
-        emptyLabel.setVisibility(!minimised && !popoverOpen && count == 0
-                ? VISIBLE : GONE);
+        emptyLabel.setVisibility(showSheet && count == 0 ? VISIBLE : GONE);
     }
 
     private void renderMessage(String who, String text, boolean animate, boolean error) {
@@ -1201,7 +1230,6 @@ public class AssistPanel extends LinearLayout {
     // ------------------------------------------------------------- composer
 
     private void layoutComposerControls(boolean expanded) {
-        // Exact live mobile .bd-card: top row = "Ask anything", bottom row = [clip] ... [mic] [send]
         composerExpanded = true;
         composerTopRow.removeAllViews();
         composerBottomRow.removeAllViews();
@@ -1209,7 +1237,7 @@ public class AssistPanel extends LinearLayout {
         LayoutParams inputLp = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         composerTopRow.addView(composer, inputLp);
-        LayoutParams clipLp = new LayoutParams(dp(32), dp(32));
+        LayoutParams clipLp = new LayoutParams(dp(40), dp(40));
         clipLp.gravity = Gravity.CENTER_VERTICAL;
         composerBottomRow.addView(clipBtn, clipLp);
         View sp = new View(getContext());
@@ -1220,11 +1248,11 @@ public class AssistPanel extends LinearLayout {
     private void addRightControls(LinearLayout rowLayout) {
         rowLayout.addView(queueBtn, new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LayoutParams micLp = new LayoutParams(dp(32), dp(32));
+        LayoutParams micLp = new LayoutParams(dp(40), dp(40));
         micLp.gravity = Gravity.CENTER_VERTICAL;
         rowLayout.addView(micBtn, micLp);
-        LayoutParams sendLp = new LayoutParams(dp(34), dp(34));
-        sendLp.leftMargin = dp(5);
+        LayoutParams sendLp = new LayoutParams(dp(40), dp(40));
+        sendLp.leftMargin = dp(8);
         rowLayout.addView(sendBtn, sendLp);
     }
 
@@ -1245,12 +1273,12 @@ public class AssistPanel extends LinearLayout {
 
     private void applySendColours(boolean hasText) {
         boolean active = busy || hasText;
-        int fill = active ? 0xFF7559B5 : cSendDisabled;
+        int fill = active ? 0xFFA8A5FF : 0xFF384054;
         sendBtn.setBackground(rounded(fill, 0, 999));
-        sendIcon.setColor(active ? 0xFFFFFFFF : cSendIconOff);
+        sendIcon.setColor(active ? 0xFF14161F : 0xFF98A2B8);
         sendRing.fraction = contextPercent() / 100f;
         sendRing.color = 0xFFA8A5FF;
-        sendRing.track = cBorder;
+        sendRing.track = 0x00000000;
         sendRing.invalidate();
     }
 
@@ -1534,17 +1562,88 @@ public class AssistPanel extends LinearLayout {
     // ----------------------------------------------------------------- shelf
 
 
-    // ------------------------------------------------- editorial header + nav rail (MD spec §3.2 & §5.1)
+    // ------------------------------------------------- dark-glass chat sheet header (shown on orb tap)
     private boolean assistDockedFlag = false;
     private TextView shelfContextLabel;
+    private IconView gearIconRef, globeIconRef;
     private LinearLayout buildHeader(Context c) {
         LinearLayout bar = row(c);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(0xFFFFFFFF);
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        // Left: Menu / Sidebar toggle opens Chats / Model Settings / Live Log drawer
-        FrameLayout menuBtn = smallIconBtnFrame(c, "menu", "Open chats and settings");
-        menuBtn.setOnClickListener(v -> {
+        bar.setBackgroundColor(0x00000000);
+        bar.setPadding(dp(12), dp(8), dp(6), dp(6));
+        headerTitle = text("Board On — AI can draw with all board tools.", 12, true);
+        headerTitle.setTextColor(0xFFACB8CB);
+        headerTitle.setSingleLine(true);
+        headerTitle.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(headerTitle, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        headerSub = text("", 10, false);
+        headerSub.setVisibility(GONE);
+        // Mode switcher (compact AI/Kaju)
+        bar.addView(buildModeToggle(c));
+        FrameLayout closeBtn = smallIconBtnFrame(c, "close", "Collapse chat thread");
+        ((IconView) closeBtn.getChildAt(0)).setColor(0xFFACB8CB);
+        closeBtn.setOnClickListener(v -> {
+            historyExpanded = false;
+            syncMessagesVisibility();
+            applyTheme();
+        });
+        bar.addView(closeBtn, new LayoutParams(dp(36), dp(36)));
+        return bar;
+    }
+
+    private LinearLayout buildEditorialNavBar(Context c) {
+        LinearLayout bar = row(c);
+        bar.setVisibility(GONE);
+        return bar;
+    }
+
+    /** Small square AI/Kaju toggle inside expanded chat sheet header. */
+    private LinearLayout buildModeToggle(Context c) {
+        LinearLayout bar = row(c);
+        bar.setBackground(rounded(0xFF262D3E, 0xFF3A4358, 8));
+        bar.setPadding(dp(2), dp(2), dp(2), dp(2));
+        bar.setContentDescription("Switch AI Assist or Talk to Kaju");
+        aiModeBtn = modeCell(c, "robot", "AI Assist");
+        aiModeIcon = (IconView) aiModeBtn.getChildAt(0);
+        aiModeBtn.setOnClickListener(v -> setTalkKaju(false));
+        kajuModeBtn = modeCell(c, "kaju", "Talk to Kaju");
+        kajuModeIcon = (IconView) kajuModeBtn.getChildAt(0);
+        kajuModeBtn.setOnClickListener(v -> setTalkKaju(true));
+        bar.addView(aiModeBtn, new LayoutParams(dp(26), dp(26)));
+        LayoutParams klp = new LayoutParams(dp(26), dp(26));
+        klp.leftMargin = dp(2);
+        bar.addView(kajuModeBtn, klp);
+        LayoutParams lp = new LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(4);
+        bar.setLayoutParams(lp);
+        return bar;
+    }
+    private FrameLayout modeCell(Context c, String icon, String desc) {
+        FrameLayout cell = new FrameLayout(c);
+        cell.setContentDescription(desc);
+        cell.setClickable(true);
+        cell.setFocusable(true);
+        IconView iv = new IconView(c, icon, 0);
+        cell.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        return cell;
+    }
+
+    private LinearLayout buildShelf(Context c) {
+        // Exact photo Tier 2 tucked under-shelf (#1A202D, 46dp high):
+        // [Gear ⚙]  [Globe 🌐]  ....................  [Meta ∞]
+        LinearLayout bar = row(c);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(14), dp(0), dp(14), dp(0));
+        bar.setTag("shelf");
+        cards.add(bar);
+
+        // 1. Gear / Settings icon (opens dark-slate 3-tab Chats | Model Settings | Live Log sheet)
+        FrameLayout gear = shelfIconBtn(c, "gear", "Settings, chats, and live log");
+        gearIconRef = (IconView) gear.getChildAt(0);
+        gearIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        gear.setOnClickListener(v -> {
+            addLog("tap", "Settings gear");
             if (settingsCard.getVisibility() == VISIBLE) hidePopovers();
             else {
                 hidePopovers();
@@ -1555,193 +1654,57 @@ public class AssistPanel extends LinearLayout {
             }
             applyTheme();
         });
-        bar.addView(menuBtn, new LayoutParams(dp(40), dp(40)));
-        // Center: Dynamic status banner ("Board On — AI can draw..." / "Board Off — plain chat only.")
-        headerTitle = text("Board On — AI can draw with all board tools.", 12, true);
-        headerTitle.setTextColor(0xFF2B2825);
-        headerTitle.setSingleLine(true);
-        headerTitle.setEllipsize(TextUtils.TruncateAt.END);
-        headerTitle.setPadding(dp(4), 0, dp(4), 0);
-        bar.addView(headerTitle, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        headerSub = text("", 10, false);
-        headerSub.setVisibility(GONE);
-        // Right: Collapse/Dock chevron (v) + Close (x)
-        FrameLayout dockBtn = smallIconBtnFrame(c, "chevron", "Dock compact sheet");
-        dockBtn.setOnClickListener(v -> {
-            assistDockedFlag = !assistDockedFlag;
-            if (hooks != null) hooks.onToolbarToggleRequested(assistDockedFlag);
-            ((IconView) dockBtn.getChildAt(0)).name = assistDockedFlag ? "chevron-up" : "chevron";
-            dockBtn.getChildAt(0).invalidate();
-        });
-        bar.addView(dockBtn, new LayoutParams(dp(40), dp(40)));
-        FrameLayout closeBtn = smallIconBtnFrame(c, "close", "Close AI Assist");
-        closeBtn.setOnClickListener(v -> closePanel());
-        bar.addView(closeBtn, new LayoutParams(dp(40), dp(40)));
-        return bar;
-    }
+        gearBtnRef = gear;
+        bar.addView(gear, new LayoutParams(dp(36), dp(42)));
 
-    private LinearLayout buildEditorialNavBar(Context c) {
-        LinearLayout bar = row(c);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(0xFFF6F2E9); // --bg warm paper
-        bar.setPadding(dp(10), dp(6), dp(10), dp(6));
-        IconView brand = new IconView(c, "stars", 0xFFD65A31); // terracotta sparkles
-        bar.addView(brand, new LayoutParams(dp(20), dp(20)));
-        LinearLayout chatsPill = navPill(c, "Chats", true, v -> {
-            if (settingsCard.getVisibility() == VISIBLE && "chats".equals(settingsPage)) hidePopovers();
-            else {
-                hidePopovers();
-                settingsCard.setVisibility(VISIBLE);
-                showSettingsPage("chats");
-                animateIn(settingsCard, dp(12));
-                syncMessagesVisibility();
-            }
+        // 2. Globe / Web Search icon (#B4A7FF lavender when ON, #B8C0D2 when OFF)
+        FrameLayout globe = shelfIconBtn(c, "globe", "Web search on or off");
+        globeIconRef = (IconView) globe.getChildAt(0);
+        globeIconRef.setLayoutParams(new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        globe.setSelected(settings.webSearch);
+        globe.setOnClickListener(v -> {
+            settings.webSearch = !settings.webSearch;
+            globe.setSelected(settings.webSearch);
+            saveSettings(); syncSettingsChecks();
+            addLog("info", "Web search " + (settings.webSearch ? "on" : "off"));
+            showStatus("Web search " + (settings.webSearch ? "on" : "off"));
             applyTheme();
         });
-        LinearLayout newPill = navPill(c, "New", false, v -> newChat());
-        LinearLayout boardPill = navPill(c, "Board", false, v -> closePanel());
-        LayoutParams p1 = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
-        p1.leftMargin = dp(10);
-        bar.addView(chatsPill, p1);
-        LayoutParams p2 = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
-        p2.leftMargin = dp(6);
-        bar.addView(newPill, p2);
-        LayoutParams p3 = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
-        p3.leftMargin = dp(6);
-        bar.addView(boardPill, p3);
+        globeBtnRef = globe;
+        LayoutParams glp = new LayoutParams(dp(36), dp(42));
+        glp.leftMargin = dp(8);
+        bar.addView(globe, glp);
+
         bar.addView(spacer(c));
-        bar.addView(buildModeToggle(c)); // keeps AI / Kaju switching handy
-        return bar;
-    }
 
-    private LinearLayout navPill(Context c, String label, boolean active, OnClickListener onClick) {
-        LinearLayout p = row(c);
-        p.setGravity(Gravity.CENTER);
-        p.setPadding(dp(12), dp(4), dp(12), dp(4));
-        p.setBackground(rounded(active ? 0xFFF7E6DC : 0x00000000, active ? 0xFFD65A31 : 0, 8));
-        TextView tv = text(label, 12, active);
-        tv.setTextColor(active ? 0xFFB5461F : 0xFF5E5850);
-        p.addView(tv);
-        p.setClickable(true);
-        p.setFocusable(true);
-        p.setOnClickListener(onClick);
-        return p;
-    }
-
-    /** Small square AI/Kaju toggle, header top-right: robot = Assist,
-     *  Kaju crystal avatar = Talk to Kaju. */
-    private LinearLayout buildModeToggle(Context c) {
-        LinearLayout bar = row(c);
-        bar.setBackground(rounded(0xFFEEE9E0, 0xFFD3C9B9, 8));
-        bar.setPadding(dp(2), dp(2), dp(2), dp(2));
-        bar.setContentDescription("Switch AI Assist or Talk to Kaju");
-        aiModeBtn = modeCell(c, "robot", "AI Assist");
-        aiModeIcon = (IconView) aiModeBtn.getChildAt(0);
-        aiModeBtn.setOnClickListener(v -> setTalkKaju(false));
-        kajuModeBtn = modeCell(c, "kaju", "Talk to Kaju");
-        kajuModeIcon = (IconView) kajuModeBtn.getChildAt(0);
-        kajuModeBtn.setOnClickListener(v -> setTalkKaju(true));
-        bar.addView(aiModeBtn, new LayoutParams(dp(28), dp(28)));
-        LayoutParams klp = new LayoutParams(dp(28), dp(28));
-        klp.leftMargin = dp(2);
-        bar.addView(kajuModeBtn, klp);
-        return bar;
-    }
-    private FrameLayout modeCell(Context c, String icon, String desc) {
-        FrameLayout cell = new FrameLayout(c);
-        cell.setContentDescription(desc);
-        cell.setClickable(true);
-        cell.setFocusable(true);
-        IconView iv = new IconView(c, icon, 0);
-        cell.addView(iv, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        return cell;
-    }
-
-    private LinearLayout buildShelf(Context c) {
-        // MD spec §5.3 exact 5 controls on Dark Slate #1B2331 shelf:
-        // [Board] [Board On/Off pill] [muse-spark-1.3 v] [~0%] [Low v]
-        LinearLayout bar = row(c);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(6), dp(8), dp(6));
-        bar.setTag("shelf");
-        cards.add(bar);
-
-        // 1. "Board" label chip
-        TextView boardLbl = text("Board", 11, false);
-        boardLbl.setTextColor(0xFFACB8CB);
-        boardLbl.setPadding(dp(4), dp(2), dp(6), dp(2));
-        bar.addView(boardLbl);
-
-        // 2. "Board On / Board Off" toggle pill (active lavender highlight when On)
-        LinearLayout toggle = row(c);
-        toggle.setGravity(Gravity.CENTER_VERTICAL);
-        toggle.setPadding(dp(8), dp(4), dp(8), dp(4));
-        toggle.setContentDescription("Toggle board on or off");
-        toggle.setClickable(true);
-        toggle.setFocusable(true);
-        TextView label = text("Board On", 11, true);
-        toggle.addView(label);
-        boardToggleRef = label;
-        toggle.setOnClickListener(v -> setBoardOn(!boardOn));
-        bar.addView(toggle);
-
-        // 3. Model Picker Chip (muse-spark-1.3 v)
+        // 3. Meta Infinity logo (opens dark-slate Meta popover: Board On/Off + Models + Effort + Context %)
         LinearLayout modelChipLocal = row(c);
-        modelChipLocal.setGravity(Gravity.CENTER_VERTICAL);
-        modelChipLocal.setPadding(dp(8), dp(4), dp(6), dp(4));
-        modelChipLocal.setContentDescription("Choose model");
+        modelChipLocal.setGravity(Gravity.CENTER);
+        modelChipLocal.setPadding(dp(8), dp(4), dp(8), dp(4));
+        modelChipLocal.setContentDescription("Meta model, effort, and board mode");
         modelChipLocal.setClickable(true);
         modelChipLocal.setFocusable(true);
-        metaIconRef = new IconView(c, "meta", 0xFFACB8CB);
-        modelChipLocal.addView(metaIconRef, new LayoutParams(dp(13), dp(13)));
-        TextView name = text("muse-spark-1.3 ▾", 11, false);
-        name.setTextColor(0xFFF1F5F9);
-        LayoutParams nlp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.leftMargin = dp(4);
-        modelChipLocal.addView(name, nlp);
+        metaIconRef = new IconView(c, "meta", 0xFFE4E8F2);
+        modelChipLocal.addView(metaIconRef, new LayoutParams(dp(24), dp(24)));
+        TextView name = text("", 11, false);
+        name.setVisibility(GONE); // exact photo: clean infinity mark only
         modelNameRef = name;
+        modelChipLocal.addView(name);
         modelChipLocal.setOnClickListener(v -> {
-            addLog("tap", "Model picker");
+            addLog("tap", "Meta infinity");
             if (pickerCard.getVisibility() == VISIBLE) hidePopovers();
             else showPicker();
         });
         modelChipRef = modelChipLocal;
-        LayoutParams mlp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.leftMargin = dp(6);
-        bar.addView(modelChipLocal, mlp);
+        bar.addView(modelChipLocal, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
 
-        // 4. Context Usage Meter (~0%)
+        // Hidden label refs kept valid for applyTheme()/sync calls
+        boardToggleRef = text("Board On", 11, true);
+        boardToggleRef.setVisibility(GONE);
         shelfContextLabel = text("~0%", 11, false);
-        shelfContextLabel.setTextColor(0xFFACB8CB);
-        shelfContextLabel.setPadding(dp(6), dp(2), dp(6), dp(2));
-        bar.addView(shelfContextLabel);
-
-        // 5. Reasoning Effort Picker Chip (Low v)
-        LinearLayout effortChip = row(c);
-        effortChip.setGravity(Gravity.CENTER_VERTICAL);
-        effortChip.setPadding(dp(8), dp(4), dp(8), dp(4));
-        effortChip.setContentDescription("Reasoning effort");
-        effortChip.setClickable(true);
-        effortChip.setFocusable(true);
-        shelfEffortLabel = text("Low ▾", 11, false);
-        shelfEffortLabel.setTextColor(0xFFF1F5F9);
-        effortChip.addView(shelfEffortLabel);
-        effortChip.setOnClickListener(v -> {
-            if (busy) { showStatus("Effort is locked while replying"); return; }
-            togglePopover(effortMenu);
-        });
-        bar.addView(effortChip);
-
-        // Keep hidden gear/globe refs non-null for existing internal callers
-        FrameLayout gear = shelfIconBtn(c, "gear", "Settings");
-        gear.setVisibility(GONE);
-        gearBtnRef = gear;
-        bar.addView(gear);
-        FrameLayout globe = shelfIconBtn(c, "globe", "Web search");
-        globe.setSelected(settings.webSearch);
-        globe.setVisibility(GONE);
-        globeBtnRef = globe;
-        bar.addView(globe);
+        shelfContextLabel.setVisibility(GONE);
+        shelfEffortLabel = text("Low", 11, false);
+        shelfEffortLabel.setVisibility(GONE);
 
         return bar;
     }
@@ -1823,9 +1786,21 @@ public class AssistPanel extends LinearLayout {
         LinearLayout head = row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(10), dp(4), dp(4), dp(4));
-        TextView title = text("Model", 13, true);
+        TextView title = text("Meta · Board", 13, true);
         primaryTexts.add(title);
         head.addView(title, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView boardPill = text(boardOn ? "Board On" : "Board Off", 11, true);
+        boardPill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        boardPill.setBackground(rounded(boardOn ? 0xFFA8A5FF : 0xFF283244, 0, 999));
+        boardPill.setTextColor(boardOn ? 0xFF14161F : 0xFFACB8CB);
+        boardPill.setClickable(true);
+        boardPill.setOnClickListener(v -> {
+            setBoardOn(!boardOn);
+            boardPill.setText(boardOn ? "Board On" : "Board Off");
+            boardPill.setBackground(rounded(boardOn ? 0xFFA8A5FF : 0xFF283244, 0, 999));
+            boardPill.setTextColor(boardOn ? 0xFF14161F : 0xFFACB8CB);
+        });
+        head.addView(boardPill);
         View close = smallIconBtn(c, "close", "Close model picker");
         close.setOnClickListener(v -> hidePopovers());
         head.addView(close);
@@ -2128,6 +2103,31 @@ public class AssistPanel extends LinearLayout {
         head.addView(close);
         card.addView(head);
 
+        // MD spec §4.6: 3-tab bar (Chats | Model Settings | Live Log)
+        LinearLayout tabsRow = row(c);
+        tabsRow.setPadding(dp(2), dp(2), dp(2), dp(2));
+        tabsRow.setBackground(rounded(0xFF141821, 0xFF30384C, 10));
+        String[][] tabs = {{"Chats", "chats"}, {"Model Settings", "model"}, {"Live Log", "log"}};
+        settingsTabs = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final String pg = tabs[i][1];
+            TextView tv = text(tabs[i][0], 11, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(6), dp(8), dp(6), dp(8));
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            tv.setOnClickListener(v -> showSettingsPage(pg));
+            settingsTabs[i] = tv;
+            LayoutParams tlp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) tlp.leftMargin = dp(2);
+            tabsRow.addView(tv, tlp);
+        }
+        LayoutParams tabsLp = new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsLp.topMargin = dp(4);
+        tabsLp.bottomMargin = dp(6);
+        card.addView(tabsRow, tabsLp);
+
         LinearLayout pages = new LinearLayout(c);
         pages.setOrientation(VERTICAL);
         gridPageRef = buildGridPage(c);
@@ -2139,7 +2139,7 @@ public class AssistPanel extends LinearLayout {
         keysPageRef = buildKeysPage(c);
         for (LinearLayout page : new LinearLayout[]{gridPageRef, chatsPageRef,
                 modelPageRef, advancedPageRef, logPageRef, storagePageRef, keysPageRef}) {
-            page.setVisibility(page == gridPageRef ? VISIBLE : GONE);
+            page.setVisibility(page == chatsPageRef ? VISIBLE : GONE);
             pages.addView(page);
         }
         ScrollView scroll = new CappedScrollView(c,
@@ -2152,8 +2152,18 @@ public class AssistPanel extends LinearLayout {
         return card;
     }
 
+    private TextView[] settingsTabs;
+
     void showSettingsPage(String page) {
         settingsPage = page;
+        if (settingsTabs != null) {
+            String[] tabIds = {"chats", "model", "log"};
+            for (int i = 0; i < settingsTabs.length; i++) {
+                boolean active = tabIds[i].equals(page);
+                settingsTabs[i].setBackground(active ? rounded(0xFFA8A5FF, 0, 8) : null);
+                settingsTabs[i].setTextColor(active ? 0xFF14161F : 0xFFACB8CB);
+            }
+        }
         gridPage.setVisibility(page.equals("grid") ? VISIBLE : GONE);
         chatsPage.setVisibility(page.equals("chats") ? VISIBLE : GONE);
         modelPage.setVisibility(page.equals("model") ? VISIBLE : GONE);
@@ -3193,50 +3203,73 @@ public class AssistPanel extends LinearLayout {
     // ----------------------------------------------------------------- theme
 
     private void applyTheme() {
-        // MD spec §2.1 Warm Editorial Light shell + §2.2 Dark Slate #1B2331 shelf & popovers
-        cCard = 0xFFFFFFFF; cCard2 = 0xFFFFFFFF; cBorder = 0xFFD3C9B9;
-        cFocus = 0xFFD65A31; cText = 0xFF141312; cMuted = 0xFF5E5850;
-        cPlaceholder = 0xFF5E5850; cSelected = 0xFFF7E6DC;
-        cAccent = 0xFFA8A5FF; cAccentText = 0xFFB5461F;
-        cSegment = 0xFFEEE9E0; cShelf = 0xFF1B2331; cMenu = 0xFFFFFFFF;
-        cHover = 0x12141313; cSendDisabled = 0xFFEEE9E0; cSendIconOff = 0xFF5E5850;
+        // Exact mobile dark-glass palette from photo-20261225-235041-al8v2i.jpg & MD spec §2.1
+        if (dark) {
+            cCard = 0xFF222736; cCard2 = 0xFF1F2433; cBorder = 0xFF30384C;
+            cFocus = 0xFF7C84A8; cText = 0xFFF1F5F9; cMuted = 0xFF98A2B8;
+            cPlaceholder = 0xFF8E97AA; cSelected = 0x33A8A5FF;
+            cAccent = 0xFFA8A5FF; cAccentText = 0xFFE4E2FF;
+            cSegment = 0xFF171C28; cShelf = 0xFF1A202D; cMenu = 0xFF1B2331;
+            cHover = 0x18FFFFFF; cSendDisabled = 0xFF384054; cSendIconOff = 0xFF98A2B8;
+        } else {
+            cCard = 0xFFFFFFFF; cCard2 = 0xFFF5F7FC; cBorder = 0xFFC8D0DF;
+            cFocus = 0xFF7355AD; cText = 0xFF1E2430; cMuted = 0xFF5A6578;
+            cPlaceholder = 0xFF6E7A8E; cSelected = 0xFFE7DEFB;
+            cAccent = 0xFF7355AD; cAccentText = 0xFF4A337A;
+            cSegment = 0xFFEEF1F7; cShelf = 0xFFE6EAF3; cMenu = 0xFFFFFFFF;
+            cHover = 0x12000000; cSendDisabled = 0xFFD6DCE8; cSendIconOff = 0xFF64758C;
+        }
         for (View v : cards) {
             String tag = String.valueOf(v.getTag());
             switch (tag) {
                 case "segment" -> v.setBackground(rounded(cSegment, 0, 10));
                 case "segment-square" -> v.setBackground(rounded(cSegment, cBorder, 9));
-                case "attach" -> v.setBackground(rounded(0x00000000, cBorder, 999));
+                case "attach" -> v.setBackground(rounded(
+                        dark ? 0xFF262C3D : 0xFFEEF1F7,
+                        dark ? 0xFF3E465E : cBorder, 999));
                 case "composer" -> {
-                    GradientDrawable g = new GradientDrawable();
-                    g.setColor(0xFFFFFFFF);
-                    g.setCornerRadius(dp(16));
-                    int border = composer != null && composer.hasFocus() ? 0xFFB9AFA0 : 0xFFD3C9B9;
+                    GradientDrawable g = new GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{dark ? 0xFF252B3B : cCard, dark ? 0xFF202534 : cCard2});
+                    g.setCornerRadius(dp(22));
+                    int border = composer != null && composer.hasFocus()
+                            ? (dark ? 0xFF838BB0 : cFocus)
+                            : (dark ? 0xFF6F7798 : cBorder);
                     g.setStroke(Math.max(1, dp(1)), border);
                     v.setBackground(g);
                 }
                 case "shelf" -> {
-                    GradientDrawable g = rounded(0xFF1B2331, 0xFF1B2331, 0);
+                    GradientDrawable g = rounded(cShelf, dark ? 0xFF30384C : cBorder, 0);
                     g.setCornerRadii(new float[]{0, 0, 0, 0,
-                            dp(12), dp(12), dp(12), dp(12)});
+                            dp(15), dp(15), dp(15), dp(15)});
                     v.setBackground(g);
                 }
-                case "dark-popover" -> v.setBackground(rounded(0xFF1B2331, 0xFF2D3748, 12));
-                case "menu" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 12));
-                case "history" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 16));
-                case "pill" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 999));
-                case "pillbtn" -> v.setBackground(rounded(0xFFEEE9E0, cBorder, 10));
+                case "dark-popover" -> v.setBackground(rounded(
+                        dark ? 0xFF1B2331 : 0xFFFFFFFF,
+                        dark ? 0xFF323A4E : cBorder, 14));
+                case "menu" -> v.setBackground(rounded(cMenu, dark ? 0xFF323A4E : cBorder, 14));
+                case "history" -> v.setBackground(rounded(cMenu, cBorder, 16));
+                case "pill" -> v.setBackground(rounded(cMenu, cBorder, 999));
+                case "pillbtn" -> v.setBackground(rounded(cHover, cBorder, 10));
                 case "hoverbtn" -> v.setBackground(rounded(cHover, 0, 8));
-                case "accentbtn" -> v.setBackground(rounded(0xFFB9481F, 0, 10));
-                case "selected" -> v.setBackground(rounded(0xFFF7E6DC, 0, 10));
-                case "avatar" -> v.setBackground(rounded(0xFFF7E6DC, 0, 999));
-                case "assistant" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 12));
-                case "dots" -> v.setBackground(null);
-                case "gear-pill" -> v.setBackground(rounded(0xFFF7E6DC, 0, 11));
-                case "field" -> v.setBackground(rounded(0xFFEEE9E0, cBorder, 7));
-                case "divider" -> v.setBackgroundColor(0xFF2D3748);
-                case "r8" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 8));
-                case "r16" -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 16));
-                default -> v.setBackground(rounded(0xFFFFFFFF, cBorder, 16));
+                case "accentbtn" -> v.setBackground(rounded(cAccent, 0, 10));
+                case "selected" -> v.setBackground(rounded(cSelected, 0, 10));
+                case "avatar" -> v.setBackground(rounded(cSelected, 0, 999));
+                case "assistant" -> v.setBackground(rounded(cMenu, cBorder, 12));
+                case "dots" -> {
+                    v.setBackground(null);
+                    if (v instanceof FrameLayout && ((FrameLayout) v).getChildCount() > 0
+                            && ((FrameLayout) v).getChildAt(0) instanceof IconView) {
+                        ((IconView) ((FrameLayout) v).getChildAt(0))
+                                .setColor(toolbarShown ? cAccent : (dark ? 0xFF9DA6B8 : cMuted));
+                    }
+                }
+                case "gear-pill" -> v.setBackground(rounded(cSelected, 0, 11));
+                case "field" -> v.setBackground(rounded(cSegment, cBorder, 7));
+                case "divider" -> v.setBackgroundColor(cBorder);
+                case "r8" -> v.setBackground(rounded(cMenu, cBorder, 8));
+                case "r16" -> v.setBackground(rounded(cCard, cBorder, 16));
+                default -> v.setBackground(rounded(cCard, cBorder, 16));
             }
         }
         primaryTexts.removeIf(t -> t.getParent() == null);
@@ -3251,53 +3284,66 @@ public class AssistPanel extends LinearLayout {
             String tag = String.valueOf(i.getTag());
             if (tag.startsWith("effort-check:")) {
                 boolean sel = tag.substring(13).equals(effort);
-                i.setColor(0xFFA8A5FF);
+                i.setColor(cAccent);
                 i.setVisibility(sel ? VISIBLE : INVISIBLE);
             } else i.setColor(cText);
         }
         for (IconView i : mutedIcons) i.setColor(cMuted);
+        // Exact icon colors on Tier 1 + Tier 2
+        if (clipBtn instanceof FrameLayout && ((FrameLayout) clipBtn).getChildCount() > 0) {
+            View ic = ((FrameLayout) clipBtn).getChildAt(0);
+            if (ic instanceof IconView) ((IconView) ic).setColor(dark ? 0xFFBCC4D6 : cMuted);
+        }
+        if (micIcon != null) micIcon.setColor(listening ? 0xFFC84B4B : (dark ? 0xFFC8D0E0 : cMuted));
+        if (gearIconRef != null) gearIconRef.setColor(dark ? 0xFFB8C0D2 : cMuted);
+        if (globeIconRef != null)
+            globeIconRef.setColor(settings.webSearch ? (dark ? 0xFFB4A7FF : 0xFF7355AD)
+                    : (dark ? 0xFFB8C0D2 : cMuted));
+        if (metaIconRef != null) metaIconRef.setColor(dark ? 0xFFE4E8F2 : cText);
+        // Glossy 3D orb handle (top-right inside Tier 1)
+        if (orbDot != null) {
+            GradientDrawable orb = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF9AA5BE, 0xFF39445A, 0xFF1F2636});
+            orb.setShape(GradientDrawable.OVAL);
+            orb.setStroke(Math.max(1, dp(1)), historyExpanded ? 0xFFA8A5FF : 0xFF8D98B4);
+            orbDot.setBackground(orb);
+        }
+        if (orbBtn != null) orbBtn.setBackground(null);
         for (EditText f : fields) {
             f.setTextColor(cText);
             f.setHintTextColor(cPlaceholder);
         }
-        // Dark slate popover rows (model picker + reasoning effort)
+        // Dark slate popover rows (Meta model picker + reasoning effort)
         for (Row r : rows) {
             boolean sel = r.route.equals(route) && r.model.equals(model);
             r.view.setBackground(sel ? rounded(0x33A8A5FF, 0x66A8A5FF, 8) : null);
             r.view.setSelected(sel);
-            r.name.setTextColor(sel ? 0xFFE9E7FF : 0xFFF1F5F9);
-            if (r.sub != null) r.sub.setTextColor(0xFFACB8CB);
-            r.check.setColor(0xFFA8A5FF);
+            r.name.setTextColor(sel ? 0xFFE9E7FF : cText);
+            if (r.sub != null) r.sub.setTextColor(cMuted);
+            r.check.setColor(cAccent);
             r.check.setVisibility(sel ? VISIBLE : INVISIBLE);
         }
         for (TextView b : effortBtns) {
             boolean sel = effort.equals(String.valueOf(b.getTag()));
             b.setBackground(sel ? rounded(0x33A8A5FF, 0, 8) : null);
-            b.setTextColor(sel ? 0xFFA8A5FF : 0xFFF1F5F9);
+            b.setTextColor(sel ? cAccent : cText);
             b.setSelected(sel);
             b.setTypeface(sel ? Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     : Typeface.DEFAULT);
         }
-        // Dynamic top status banner (MD spec §3.2 & §5.3)
         if (headerTitle != null) {
             headerTitle.setText(boardOn
                     ? "Board On — AI can draw with all board tools."
                     : "Board Off — plain chat only.");
-            headerTitle.setTextColor(0xFF2B2825);
+            headerTitle.setTextColor(dark ? 0xFFACB8CB : cMuted);
         }
         if (modelBanner != null) modelBanner.setText(routeLabel());
         if (effortLabel != null)
             for (int i = 0; i < EFFORTS.length; i++)
                 if (EFFORTS[i].equals(effort)) effortLabel.setText(EFFORT_LABELS[i]);
-        // Dark slate shelf pill: Board On = lavender/purple active highlight
         if (boardToggle != null) {
             boardToggle.setText(boardOn ? "Board On" : "Board Off");
-            boardToggle.setTextColor(boardOn ? 0xFF141312 : 0xFFACB8CB);
-            boardToggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            if (boardToggle.getParent() instanceof View) {
-                ((View) boardToggle.getParent()).setBackground(
-                        rounded(boardOn ? 0xFFA8A5FF : 0xFF283244, 0, 999));
-            }
         }
         if (dotsBoardLabel != null)
             dotsBoardLabel.setText(boardOn ? "Board On" : "Board Off");
@@ -3309,29 +3355,14 @@ public class AssistPanel extends LinearLayout {
             dotsContextLabel.setText("Context " + contextPercent() + "%");
         if (boardPillLabel != null)
             boardPillLabel.setText(boardOn ? "Board On" : "Board Off");
-        // Show model name chip on dark shelf per MD spec §5.3
-        if (modelName != null) {
-            modelName.setVisibility(VISIBLE);
-            modelName.setText(model + " ▾");
-            modelName.setTextColor(0xFFF1F5F9);
-        }
+        if (modelName != null) modelName.setVisibility(GONE);
         if (modelChip != null) modelChip.setVisibility(VISIBLE);
-        if (shelfContextLabel != null)
-            shelfContextLabel.setText("~" + contextPercent() + "%");
-        if (shelfEffortLabel != null)
-            for (int i = 0; i < EFFORTS.length; i++)
-                if (EFFORTS[i].equals(effort)) {
-                    shelfEffortLabel.setText(EFFORT_LABELS[i] + " ▾");
-                    shelfEffortLabel.setTextColor(0xFFF1F5F9);
-                }
-        setBackgroundColor(0xFFF6F2E9); // Warm Editorial Paper shell
+        setBackgroundColor(0x00000000); // transparent over pure #121212 canvas
         if (aiModeBtn != null && kajuModeBtn != null) {
-            aiModeBtn.setBackground(talkKaju ? null : rounded(0xFFD65A31, 0, 6));
+            aiModeBtn.setBackground(talkKaju ? null : rounded(0xFFA8A5FF, 0, 6));
             aiModeBtn.setSelected(!talkKaju);
-            if (aiModeIcon != null) aiModeIcon.setColor(talkKaju ? cMuted
-                    : (dark ? 0xFF17122A : 0xFFFFFFFF));
-            kajuModeBtn.setBackground(talkKaju
-                    ? rounded(0xFFF6E3D8, 0, 7) : null);
+            if (aiModeIcon != null) aiModeIcon.setColor(talkKaju ? cMuted : 0xFF14161F);
+            kajuModeBtn.setBackground(talkKaju ? rounded(0x33D65A31, 0, 6) : null);
             kajuModeBtn.setSelected(talkKaju);
             if (kajuModeIcon != null) kajuModeIcon.invalidate();
         }
