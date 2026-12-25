@@ -19,10 +19,12 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
   final Runnable connectorStateDebounce=
     ()->postConnectorState(null,"idle",null,null,null,null);
   LibraryStore.BoardStore store;
-  LinearLayout toolbar; FrameLayout frame, overlay; View undoBtn, redoBtn, starsBtn;
+  LinearLayout toolbar; HorizontalScrollView toolbarWrap;
+  FrameLayout frame, overlay; View undoBtn, redoBtn, starsBtn, helpBtn, libBtn, menuBtn;
+  IconView lockIcon;
   final List<View> chrome=new ArrayList<>(); // hidden in zen mode
   View zoomPill, zenExit, viewBadge, undoRedo; TextView zoomLabel;
-  boolean dark=false; String route="META_CLOUDFLARE", model="muse-spark-1.3", effort="low";
+  boolean dark=true; String route="META_CLOUDFLARE", model="muse-spark-1.3", effort="low";
   final Map<String,View> toolBtns=new HashMap<>();
   final Map<String,IconView> toolIcons=new HashMap<>();
   static final int REQ_IMAGE=41, REQ_OPEN=42, REQ_SPEECH=43, REQ_AUDIO=44, REQ_SAVE=45, REQ_ATTACH=46;
@@ -90,12 +92,12 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     keys=new SecureKeys(this); library=new LibraryStore(this);
     store=new LibraryStore.BoardStore(this);
     SharedPreferences prefs=getSharedPreferences("board",MODE_PRIVATE);
-    dark=prefs.getBoolean("dark",false); route=prefs.getString("route",route); model=prefs.getString("model",model); effort=prefs.getString("effort",effort);
+    dark=prefs.getBoolean("dark",true); route=prefs.getString("route",route); model=prefs.getString("model",model); effort=prefs.getString("effort",effort);
     exportOpt.scale=prefs.getFloat("expScale",1f); exportOpt.padding=prefs.getFloat("expPad",20f);
     exportOpt.transparent=prefs.getBoolean("expTrans",false); exportOpt.embedImages=prefs.getBoolean("expEmbed",true);
     if(prefs.contains("expBg"))exportOpt.background=prefs.getInt("expBg",0);
     frame=new FrameLayout(this); board=new BoardView(this); board.dark=dark;
-    // restore view preferences (grid/snap/lasso/zen/view/angle-snap) before first draw
+    // restore view preferences before first draw
     board.grid=prefs.getBoolean("prefGrid",false);
     board.snapEnabled=prefs.getBoolean("prefSnap",true);
     board.objectSnap=prefs.getBoolean("prefObjSnap",true);
@@ -103,6 +105,15 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.zenMode=prefs.getBoolean("prefZen",false);
     board.viewMode=prefs.getBoolean("prefView",false);
     board.angleSnap=prefs.getBoolean("prefAngleSnap",true);
+    board.toolLock=prefs.getBoolean("prefToolLock",true);
+    board.arrowBinding=prefs.getBoolean("prefArrowBind",true);
+    board.snapMidpoints=prefs.getBoolean("prefSnapMid",true);
+    board.toolbarHints=prefs.getBoolean("prefHints",true);
+    board.boxContain=prefs.getBoolean("prefBoxContain",false);
+    board.trackpadInput=prefs.getBoolean("prefTrackpad",false);
+    board.minimap=prefs.getBoolean("prefMinimap",false);
+    board.showProps=prefs.getBoolean("prefShowProps",true);
+    if(prefs.contains("canvasBg"))board.canvasBackground=prefs.getInt("canvasBg",0xFF121212);
     board.strokeColor=prefs.getInt("defStroke",board.strokeColor);
     board.fillColor=prefs.getInt("defFill",board.fillColor);
     board.strokeWidth=prefs.getFloat("defStrokeW",board.strokeWidth);
@@ -145,7 +156,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     lastKnownElIds=currentElIds();
     board.post(()->{board.centreAt100();refreshZoom();}); // app open: 100%
     connector=new ConnectorBridge(this,keys,handler,this);
-    buildChrome(); setContentView(frame); applySystemBars(); openAssist(); applyZenView();
+    buildChrome(); setContentView(frame); applySystemBars(); applyZenView();
     lastSeenLibChangeTs=System.currentTimeMillis();
     handler.postDelayed(watcher,4000); // idle library watcher (suggestion cloud)
     if(getIntent()!=null)handleIntent(getIntent());
@@ -153,25 +164,33 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     if(System.currentTimeMillis()-lastUpd>24L*3600*1000)checkForUpdates(false);
   }
   boolean mobileToolbarOpen=false;
+  boolean assistDocked=false; // false = full-screen Assist mode, true = compact half-sheet over live board
   /** Persist prefs + apply zen (hide chrome) / view (dim tools) immediately. */
   void onPrefsChanged(){
-    getSharedPreferences("board",MODE_PRIVATE).edit()
+    SharedPreferences.Editor ed=getSharedPreferences("board",MODE_PRIVATE).edit()
       .putBoolean("prefGrid",board.grid).putBoolean("prefSnap",board.snapEnabled)
       .putBoolean("prefObjSnap",board.objectSnap).putBoolean("prefLasso",board.lassoMode)
       .putBoolean("prefZen",board.zenMode).putBoolean("prefView",board.viewMode)
-      .putBoolean("prefAngleSnap",board.angleSnap).apply();
+      .putBoolean("prefAngleSnap",board.angleSnap).putBoolean("prefToolLock",board.toolLock)
+      .putBoolean("prefArrowBind",board.arrowBinding).putBoolean("prefSnapMid",board.snapMidpoints)
+      .putBoolean("prefHints",board.toolbarHints).putBoolean("prefBoxContain",board.boxContain)
+      .putBoolean("prefTrackpad",board.trackpadInput).putBoolean("prefMinimap",board.minimap)
+      .putBoolean("prefShowProps",board.showProps);
+    if(board.canvasBackground!=null)ed.putInt("canvasBg",board.canvasBackground);else ed.remove("canvasBg");
+    ed.apply();
+    board.invalidate();
     applyZenView(); }
   void applyZenView(){
-    boolean assistOpen=assist!=null&&assist.getParent()!=null;
+    boolean assistFull=assist!=null&&assist.getParent()!=null&&!assistDocked;
+    boolean assistAny=assist!=null&&assist.getParent()!=null;
     for(View v:chrome){
-      if(v==starsBtn){v.setVisibility(!board.zenMode&&!assistOpen?View.VISIBLE:View.GONE);}
-      else if(v==zoomPill){v.setVisibility(!board.zenMode&&!assistOpen?View.VISIBLE:View.GONE);}
-      else if(v==toolbar||v==undoRedo){
-        v.setVisibility(!board.zenMode&&(!assistOpen||mobileToolbarOpen)?View.VISIBLE:View.GONE);}
-      else{v.setVisibility(board.zenMode?View.GONE:View.VISIBLE);}
+      if(board.zenMode||assistFull){v.setVisibility(View.GONE);continue;}
+      if(v==starsBtn&&assistAny){v.setVisibility(View.GONE);}
+      else if((v==zoomPill||v==undoRedo||v==helpBtn)&&assistAny){v.setVisibility(View.GONE);}
+      else{v.setVisibility(View.VISIBLE);}
     }
     if(zenExit!=null)zenExit.setVisibility(board.zenMode?View.VISIBLE:View.GONE);
-    if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode?View.VISIBLE:View.GONE);
+    if(viewBadge!=null)viewBadge.setVisibility(board.viewMode&&!board.zenMode&&!assistFull?View.VISIBLE:View.GONE);
     if(toolbar!=null){toolbar.setAlpha(board.viewMode?0.45f:1f);
       for(int i=0;i<toolbar.getChildCount();i++)toolbar.getChildAt(i).setEnabled(!board.viewMode);}
     refreshUndo(); }
@@ -203,56 +222,139 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     else for(Map.Entry<String,View> e:toolBtns.entrySet()){
       e.getValue().setBackground(null);
       toolIcons.get(e.getKey()).setColor(ink());} }
-  /** 44dp touch cell with the frozen 32dp visual card centred in it (freeze: card 12,12-44,44). */
+  /** 44dp touch cell with a 40dp rounded-square visual card (radius 10dp). */
   FrameLayout cardCell(String name){
-    FrameLayout cell=iconCell(name,16,ink());
+    FrameLayout cell=iconCell(name,18,ink());
     View visual=new View(this); visual.setClickable(false);
-    visual.setBackground(cardGrad(9)); visual.setElevation(dp(2));
-    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(32),dp(32)); vp.gravity=Gravity.CENTER;
+    visual.setBackground(card(menuBg(),10)); visual.setElevation(dp(4));
+    FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(dp(40),dp(40)); vp.gravity=Gravity.CENTER;
     cell.addView(visual,0,vp); return cell; }
   void buildChrome(){
     chrome.clear();
-    // Freeze-measured at 390x844: top cards 32dp at margin 12, centres y=28;
-    // stars centre x=321, library centre x=362. Touch cells are 44dp.
-    FrameLayout menu=cardCell("menu");
-    FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44));mp.setMargins(dp(6),dp(6),0,0);
+    // Top-Left: Hamburger Main Menu (40x40 rounded square)
+    FrameLayout menu=cardCell("menu"); menuBtn=menu;
+    FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44));
+    mp.gravity=Gravity.TOP|Gravity.LEFT; mp.setMargins(dp(10),dp(10),0,0);
     menu.setOnClickListener(v->showMainMenu()); frame.addView(menu,mp); chrome.add(menu);
-    FrameLayout stars=(FrameLayout)iconCell("stars",20,0xFFD65A31); starsBtn=stars;
-    FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(44),dp(44));sp.gravity=Gravity.TOP|Gravity.RIGHT;sp.setMargins(0,dp(6),dp(47),0);
-    stars.setOnClickListener(v->toggleAssist()); frame.addView(stars,sp); chrome.add(stars); // stars only: orange, no bg/border/label
-    FrameLayout lib=cardCell("library"); // added after stars so its touch cell wins the overlap
-    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));lp.gravity=Gravity.TOP|Gravity.RIGHT;lp.setMargins(0,dp(6),dp(6),0);
+
+    // Top-Right #1: Library button (40x40 rounded square)
+    FrameLayout lib=cardCell("library"); libBtn=lib;
+    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));
+    lp.gravity=Gravity.TOP|Gravity.RIGHT; lp.setMargins(0,dp(10),dp(10),0);
     lib.setOnClickListener(v->showLibrary()); frame.addView(lib,lp); chrome.add(lib);
-    // undo/redo: exact live mobile measurements (32x32 buttons, 6dp gap, ~10dp above toolbar)
-    LinearLayout ur=new LinearLayout(this); ur.setOrientation(LinearLayout.HORIZONTAL);
-    undoBtn=iconCell("undo",16,muted()); redoBtn=iconCell("redo",16,muted());
-    undoBtn.setOnClickListener(v->board.undo()); redoBtn.setOnClickListener(v->board.redo());
-    ur.addView(undoBtn,new LinearLayout.LayoutParams(dp(32),dp(32)));
-    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(32),dp(32)); rp.leftMargin=dp(6);
-    ur.addView(redoBtn,rp);
-    FrameLayout.LayoutParams up=new FrameLayout.LayoutParams(-2,-2);up.gravity=Gravity.BOTTOM|Gravity.RIGHT;up.setMargins(0,0,dp(14),dp(66));
-    frame.addView(ur,up); chrome.add(ur); undoRedo=ur;
-    // zoom pill top-right, same size/style as Kaju connection pill:
-    // horizontal [− 100% +], tap % for fit/levels
+
+    // Top-Right #2 (directly below Library): AI Assist Launcher FAB — WHITE rounded square (44x44, r=13dp) + terracotta sparkles (#D65A31)
+    FrameLayout stars=new FrameLayout(this); starsBtn=stars;
+    stars.setContentDescription("AI Assist"); stars.setFocusable(true);
+    GradientDrawable fabBg=new GradientDrawable(); fabBg.setColor(0xFFFFFFFF);
+    fabBg.setCornerRadius(dp(13)); fabBg.setStroke(dp(1),0xFFE4DCCF);
+    stars.setBackground(fabBg); stars.setElevation(dp(8));
+    IconView starIcon=new IconView(this,"stars",0xFFD65A31); starIcon.setClickable(false);
+    stars.addView(starIcon,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+    FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(44),dp(44));
+    sp.gravity=Gravity.TOP|Gravity.RIGHT; sp.setMargins(0,dp(62),dp(10),0);
+    stars.setOnClickListener(v->toggleAssist()); frame.addView(stars,sp); chrome.add(stars);
+
+    // Top-Center: Horizontally scrollable pill toolbar with ALL 13 tools (MD spec §4.1 exact order)
+    toolbarWrap=new HorizontalScrollView(this);
+    toolbarWrap.setHorizontalScrollBarEnabled(false);
+    toolbarWrap.setBackground(card(menuBg(),999));
+    toolbarWrap.setElevation(dp(6));
+    toolbar=new LinearLayout(this); toolbar.setOrientation(LinearLayout.HORIZONTAL);
+    toolbar.setGravity(Gravity.CENTER_VERTICAL);
+    toolbar.setPadding(dp(4),dp(2),dp(4),dp(2));
+    toolbar.setContentDescription("Board tools"); toolbar.setClickable(true);
+    // 1. Tool lock (padlock)
+    FrameLayout lockCell=iconCell(board.toolLock?"lock":"unlock",17,board.toolLock?0xFF1B1B1F:ink());
+    lockIcon=iconOf(lockCell);
+    View lockBg=new View(this); lockBg.setClickable(false);
+    lockBg.setBackground(board.toolLock?fill(uiAccent(),999):null);
+    lockCell.addView(lockBg,0,new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER));
+    lockCell.setContentDescription("Tool lock");
+    lockCell.setOnClickListener(v->{
+      board.toolLock=!board.toolLock; onPrefsChanged();
+      lockIcon.name=board.toolLock?"lock":"unlock";
+      lockIcon.setColor(board.toolLock?0xFF141312:ink());
+      lockBg.setBackground(board.toolLock?fill(uiAccent(),999):null);
+      toast(board.toolLock?"Tool lock ON":"Tool lock OFF");});
+    toolbar.addView(lockCell,new LinearLayout.LayoutParams(dp(40),dp(40)));
+    // Thin vertical divider
+    View div1=new View(this); div1.setBackgroundColor(uiEdge());
+    LinearLayout.LayoutParams d1p=new LinearLayout.LayoutParams(dp(1),dp(22));
+    d1p.setMargins(dp(2),0,dp(2),0); toolbar.addView(div1,d1p);
+    // 2–10. Hand, Selection, Rectangle, Diamond, Ellipse, Arrow, Line, Draw, Text
+    addTool("hand",BoardView.Tool.HAND); addTool("select",BoardView.Tool.SELECT);
+    addTool("rect",BoardView.Tool.RECT); addTool("diamond",BoardView.Tool.DIAMOND);
+    addTool("ellipse",BoardView.Tool.ELLIPSE); addTool("arrow",BoardView.Tool.ARROW);
+    addTool("line",BoardView.Tool.LINE); addTool("pencil",BoardView.Tool.PENCIL);
+    addTool("text",BoardView.Tool.TEXT);
+    // 11. Sticky note
+    FrameLayout stickyCell=iconCell("sticky",17,ink());
+    stickyCell.setContentDescription("Sticky note");
+    stickyCell.setOnClickListener(v->{Model.El e=new Model.El(Model.Type.STICKY,120,220,170,140);
+      e.fill=0xFFFFEC99;e.stroke=0xFF1E1E1E;board.addEls(Collections.singletonList(e));
+      board.setSelection(Collections.singletonList(e));promptText(e,false);});
+    toolbar.addView(stickyCell,new LinearLayout.LayoutParams(dp(40),dp(40)));
+    // 12. Eraser
+    addTool("eraser",BoardView.Tool.ERASER);
+    // Thin vertical divider
+    View div2=new View(this); div2.setBackgroundColor(uiEdge());
+    LinearLayout.LayoutParams d2p=new LinearLayout.LayoutParams(dp(1),dp(22));
+    d2p.setMargins(dp(2),0,dp(2),0); toolbar.addView(div2,d2p);
+    // 13. More tools (⋮)
+    FrameLayout more=iconCell("more",17,ink());
+    more.setContentDescription("More tools");
+    more.setOnClickListener(v->showToolsMenu());
+    toolbar.addView(more,new LinearLayout.LayoutParams(dp(40),dp(40)));
+    toolbarWrap.addView(toolbar,new HorizontalScrollView.LayoutParams(-2,-1));
+    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(44));
+    tp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; tp.setMargins(dp(60),dp(10),dp(60),0);
+    frame.addView(toolbarWrap,tp); chrome.add(toolbarWrap);
+
+    // Bottom-Left Capsule Pair (MD spec §3.1 & §4.5)
+    // Capsule 1: Zoom trigger (100%) + Minimap toggle
     LinearLayout zp=new LinearLayout(this); zp.setOrientation(LinearLayout.HORIZONTAL);
-    zp.setGravity(Gravity.CENTER_VERTICAL); zp.setBackground(card(menuBg(),16));
-    zp.setElevation(dp(6)); zp.setPadding(dp(6),dp(4),dp(6),dp(4));
-    zp.setContentDescription("Zoom controls"); zp.setClickable(true);
-    TextView minus=zoomBtn("−","Zoom out"); minus.setOnClickListener(v->zoomBy(1/1.25f));
+    zp.setGravity(Gravity.CENTER_VERTICAL); zp.setBackground(card(menuBg(),999));
+    zp.setElevation(dp(6)); zp.setPadding(dp(4),dp(2),dp(4),dp(2));
     zoomLabel=new TextView(this); zoomLabel.setTextSize(12); zoomLabel.setTextColor(ink());
-    zoomLabel.setGravity(Gravity.CENTER); zoomLabel.setContentDescription("Zoom level. Tap for zoom options");
+    zoomLabel.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+    zoomLabel.setGravity(Gravity.CENTER); zoomLabel.setPadding(dp(10),0,dp(6),0);
+    zoomLabel.setContentDescription("Zoom level. Tap for zoom options");
     zoomLabel.setOnClickListener(v->showZoomMenu());
-    TextView plus=zoomBtn("+","Zoom in"); plus.setOnClickListener(v->zoomBy(1.25f));
-    zp.addView(minus,new LinearLayout.LayoutParams(dp(28),dp(28)));
-    zp.addView(zoomLabel,new LinearLayout.LayoutParams(dp(44),dp(28)));
-    zp.addView(plus,new LinearLayout.LayoutParams(dp(28),dp(28)));
-    FrameLayout.LayoutParams zpp=new FrameLayout.LayoutParams(-2,-2);
-    zpp.gravity=Gravity.TOP|Gravity.RIGHT; zpp.setMargins(0,dp(54),dp(8),0);
+    FrameLayout mmBtn=iconCell("minimap",17,board.minimap?uiAccent():muted());
+    mmBtn.setContentDescription("Toggle minimap");
+    mmBtn.setOnClickListener(v->{board.minimap=!board.minimap;onPrefsChanged();
+      iconOf(mmBtn).setColor(board.minimap?uiAccent():muted());
+      toast(board.minimap?"Minimap on":"Minimap off");});
+    zp.addView(zoomLabel,new LinearLayout.LayoutParams(-2,dp(36)));
+    zp.addView(mmBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
+    FrameLayout.LayoutParams zpp=new FrameLayout.LayoutParams(-2,dp(40));
+    zpp.gravity=Gravity.BOTTOM|Gravity.LEFT; zpp.setMargins(dp(12),0,0,dp(12));
     frame.addView(zp,zpp); zoomPill=zp; chrome.add(zp); refreshZoom();
+
+    // Capsule 2: Undo + Redo beside Capsule 1
+    LinearLayout ur=new LinearLayout(this); ur.setOrientation(LinearLayout.HORIZONTAL);
+    ur.setGravity(Gravity.CENTER_VERTICAL); ur.setBackground(card(menuBg(),999));
+    ur.setElevation(dp(6)); ur.setPadding(dp(2),dp(2),dp(2),dp(2));
+    undoBtn=iconCell("undo",16,ink()); redoBtn=iconCell("redo",16,ink());
+    undoBtn.setOnClickListener(v->board.undo()); redoBtn.setOnClickListener(v->board.redo());
+    ur.addView(undoBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
+    ur.addView(redoBtn,new LinearLayout.LayoutParams(dp(36),dp(36)));
+    FrameLayout.LayoutParams up=new FrameLayout.LayoutParams(-2,dp(40));
+    up.gravity=Gravity.BOTTOM|Gravity.LEFT; up.setMargins(dp(118),0,0,dp(12));
+    frame.addView(ur,up); chrome.add(ur); undoRedo=ur;
+
+    // Bottom-Right: Floating Help (?) button (40x40 rounded square)
+    FrameLayout help=cardCell("help"); helpBtn=help;
+    help.setContentDescription("Help");
+    FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(dp(44),dp(44));
+    hp.gravity=Gravity.BOTTOM|Gravity.RIGHT; hp.setMargins(0,0,dp(10),dp(10));
+    help.setOnClickListener(v->showHelp()); frame.addView(help,hp); chrome.add(help);
+
     // zen exit: single small close cell top-right, only in zen mode
     FrameLayout zx=cardCell("close"); zenExit=zx;
     FrameLayout.LayoutParams zxp=new FrameLayout.LayoutParams(dp(44),dp(44));
-    zxp.gravity=Gravity.TOP|Gravity.RIGHT; zxp.setMargins(0,dp(6),dp(6),0);
+    zxp.gravity=Gravity.TOP|Gravity.RIGHT; zxp.setMargins(0,dp(10),dp(10),0);
     zx.setOnClickListener(v->{board.setZenMode(false);toast("Zen mode off");});
     zx.setVisibility(View.GONE); frame.addView(zx,zxp);
     // view-mode badge top-centre; tap exits view mode
@@ -261,7 +363,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     vb.setElevation(dp(6)); vb.setContentDescription("View mode on. Tap to exit view mode");
     vb.setOnClickListener(v->{board.setViewMode(false);toast("View mode off — editing on");});
     FrameLayout.LayoutParams vbp=new FrameLayout.LayoutParams(-2,-2);
-    vbp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; vbp.setMargins(0,dp(12),0,0);
+    vbp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL; vbp.setMargins(0,dp(62),0,0);
     vb.setVisibility(View.GONE); frame.addView(vb,vbp); viewBadge=vb;
     // connector banner: visible "Kaju connected" + Stop while bridge is on
     LinearLayout cb=new LinearLayout(this); cb.setOrientation(LinearLayout.HORIZONTAL);
@@ -280,27 +382,9 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     cb.setContentDescription("Kaju connector. Tap for settings");
     cb.setOnClickListener(v->showConnectorSettings());
     FrameLayout.LayoutParams cbp=new FrameLayout.LayoutParams(-2,-2);
-    cbp.gravity=Gravity.TOP|Gravity.LEFT; cbp.setMargins(dp(8),dp(54),0,0);
+    cbp.gravity=Gravity.TOP|Gravity.LEFT; cbp.setMargins(dp(10),dp(62),0,0);
     cb.setVisibility(View.GONE); frame.addView(cb,cbp); connectorBanner=cb;
     refreshConnectorBanner();
-    // Bottom toolbar matches web mobile .App-toolbar (radius 13, height 46, side margin 14).
-    toolbar=new LinearLayout(this); toolbar.setOrientation(LinearLayout.HORIZONTAL); toolbar.setGravity(Gravity.CENTER);
-    toolbar.setBackground(cardGrad(13)); toolbar.setPadding(dp(5),0,dp(5),0);
-    toolbar.setElevation(dp(6)); toolbar.setContentDescription("Board tools");
-    toolbar.setClickable(true); // gaps between tools don't draw on the board
-    addTool("hand",BoardView.Tool.HAND); addTool("select",BoardView.Tool.SELECT);
-    addTool("pencil",BoardView.Tool.PENCIL); addTool("eraser",BoardView.Tool.ERASER);
-    addTool("rect",BoardView.Tool.RECT); addTool("arrow",BoardView.Tool.ARROW);
-    addTool("text",BoardView.Tool.TEXT);
-    FrameLayout more=iconCell("more",16,muted());
-    View moreVisual=new View(this); moreVisual.setClickable(false);
-    moreVisual.setBackground(card(uiShelf(),9));
-    FrameLayout.LayoutParams mvp=new FrameLayout.LayoutParams(dp(36),dp(36)); mvp.gravity=Gravity.CENTER;
-    more.addView(moreVisual,0,mvp);
-    more.setOnClickListener(v->showToolsMenu());
-    toolbar.addView(more,new LinearLayout.LayoutParams(0,dp(46),1f));
-    FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,dp(46));tp.gravity=Gravity.BOTTOM;tp.setMargins(dp(14),0,dp(14),dp(10));
-    frame.addView(toolbar,tp); chrome.add(toolbar);
     selectTool("select",BoardView.Tool.SELECT); lastUndo=null; refreshUndo();
   }
   TextView zoomBtn(String s,String desc){TextView t=new TextView(this);t.setText(s);t.setTextSize(15);
@@ -314,12 +398,15 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.animateCamera(ncx,ncy,nz,220,this::refreshZoom); refreshZoom();}
   void showZoomMenu(){
     LinearLayout c=menuContent(); heading(c,"ZOOM — "+Math.round(board.zoom*100)+"%",true);
+    menuRow(c,"plus","Zoom in",null,()->zoomBy(1.25f));
+    menuRow(c,"close","Zoom out",null,()->zoomBy(1/1.25f));
+    View div=new View(this); div.setBackgroundColor(uiEdge());
+    LinearLayout.LayoutParams dp1=new LinearLayout.LayoutParams(-1,dp(1)); dp1.setMargins(dp(10),dp(4),dp(10),dp(4));
+    c.addView(div,dp1);
     menuRow(c,"rect","Zoom to fit",null,()->{board.zoomToFit();refreshZoom();});
     menuRow(c,"rect","Zoom to selection",null,()->zoomToSelection());
-    for(int pct:new int[]{50,100,150,200,400}){final int p=pct;
-      menuRow(c,"shape",p+"%",board.zoom==p/100f?"✓":null,()->zoomTo(p/100f));}
-    menuRow(c,"hand","Reset zoom (100%, centred)",null,()->{board.resetZoom();refreshZoom();});
-    showOverlay(c,248,Gravity.TOP|Gravity.RIGHT,0,96,8,0,46*8+41); }
+    menuRow(c,"hand","Reset zoom",Math.round(board.zoom*100)+"%",()->{board.resetZoom();refreshZoom();});
+    showOverlay(c,228,Gravity.BOTTOM|Gravity.LEFT,12,0,0,60,48*5+60); }
   void zoomToSelection(){List<Model.El> sel=board.getSelection();
     if(sel.isEmpty()){toast("Select something first");return;}
     float[] b=Model.selectionBounds(sel); if(b==null)return;
@@ -329,28 +416,28 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     board.camY=board.getHeight()/2f-(b[1]+b[3])/2f*board.zoom;
     board.invalidate(); refreshZoom(); }
   void addTool(String name,BoardView.Tool tool){
-    FrameLayout cell=iconCell(name,16,ink());
-    IconView icon=iconOf(cell); // capture before wash insert shifts child indices (startup crash fix)
+    FrameLayout cell=iconCell(name,17,ink());
+    IconView icon=iconOf(cell);
     FrameLayout inner=new FrameLayout(this); inner.setClickable(false);
-    FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(36),dp(36)); ip.gravity=Gravity.CENTER;
-    cell.addView(inner,0,ip); // 36dp selected wash, as frozen, inside the 44dp touch cell
+    FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(34),dp(34)); ip.gravity=Gravity.CENTER;
+    cell.addView(inner,0,ip);
     toolBtns.put(name,inner); toolIcons.put(name,icon); cell.setTag(name);
     cell.setClickable(true);
     cell.setOnClickListener(v->{selectTool(name,tool);
-      if(tool==BoardView.Tool.SELECT&&!board.getSelection().isEmpty())showProperties();});
-    cell.setOnLongClickListener(v->{ // official ToolPopover on long-press
-        if(tool==BoardView.Tool.RECT)showShapePopover(name);
-        else if(tool==BoardView.Tool.ARROW)showLinearPopover(name);
-        else if(tool==BoardView.Tool.PENCIL)showPencilPopover(name);
+      if(board.showProps&&(tool==BoardView.Tool.RECT||tool==BoardView.Tool.DIAMOND||tool==BoardView.Tool.ELLIPSE
+        ||tool==BoardView.Tool.ARROW||tool==BoardView.Tool.LINE||tool==BoardView.Tool.PENCIL
+        ||(tool==BoardView.Tool.SELECT&&!board.getSelection().isEmpty())))showProperties();});
+    cell.setOnLongClickListener(v->{
+        if(tool==BoardView.Tool.PENCIL)showPencilPopover(name);
         else showProperties(); return true;});
-    toolbar.addView(cell,new LinearLayout.LayoutParams(0,dp(44),1f));
+    toolbar.addView(cell,new LinearLayout.LayoutParams(dp(40),dp(40)));
   }
   void showShapePopover(String cellName){
     LinearLayout c=menuContent(); heading(c,"SHAPE",true);
     menuRow(c,"rect","Rectangle","R",()->{selectTool(cellName,BoardView.Tool.RECT);toolIcons.get(cellName).name="rect";toolIcons.get(cellName).invalidate();});
     menuRow(c,"diamond","Diamond","D",()->{selectTool(cellName,BoardView.Tool.DIAMOND);toolIcons.get(cellName).name="diamond";toolIcons.get(cellName).invalidate();});
     menuRow(c,"ellipse","Ellipse","O",()->{selectTool(cellName,BoardView.Tool.ELLIPSE);toolIcons.get(cellName).name="ellipse";toolIcons.get(cellName).invalidate();});
-    showOverlay(c,248,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,0,0,0,58,46*3+41); }
+    showOverlay(c,248,Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,62,0,0,48*3+41); }
   void showPencilPopover(String cellName){
     LinearLayout c=menuContent(); heading(c,"PENCIL TYPE",true);
     for(String[] pen:Model.PENCILS){
@@ -361,45 +448,45 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
           .putString("pencilType",id).apply();
         selectTool(cellName,BoardView.Tool.PENCIL);
         toast(pen[1]+" selected — draw on the board");}); }
-    showOverlay(c,272,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,0,0,0,58,46*7+41); }
+    showOverlay(c,272,Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,62,0,0,48*7+41); }
   void showLinearPopover(String cellName){
     LinearLayout c=menuContent(); heading(c,"ARROW / LINE",true);
     menuRow(c,"arrow","Arrow","A",()->{selectTool(cellName,BoardView.Tool.ARROW);toolIcons.get(cellName).name="arrow";toolIcons.get(cellName).invalidate();});
     menuRow(c,"line","Line","L",()->{selectTool(cellName,BoardView.Tool.LINE);toolIcons.get(cellName).name="line";toolIcons.get(cellName).invalidate();});
-    showOverlay(c,248,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,0,0,0,58,46*2+41); }
+    showOverlay(c,248,Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,62,0,0,48*2+41); }
   void selectTool(String name,BoardView.Tool tool){board.tool=tool;
-    int wash=dark?0x2BAA8ED7:0xFFE7DEFB; // --bd-ui-active
-    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,9);washCacheColor=wash;}
+    int wash=dark?0xFFA8A5FF:0xFFE0DFFF; // MD spec §2.3 active #A8A5FF
+    if(washCache==null||washCacheColor!=wash){washCache=fill(wash,999);washCacheColor=wash;}
     for(Map.Entry<String,View> e:toolBtns.entrySet()){
       boolean on=e.getKey().equals(name);
       e.getValue().setBackground(on?washCache:null);
-      toolIcons.get(e.getKey()).setColor(on?uiAccent():muted());}
+      toolIcons.get(e.getKey()).setColor(on?(dark?0xFF141312:0xFF4440BF):ink());}
     for(int i=0;i<toolbar.getChildCount();i++){View c=toolbar.getChildAt(i);
       if(c.getTag()!=null)c.setSelected(c.getTag().equals(name));}}
   void refreshUndo(){if(undoBtn==null)return; boolean u=board.canUndo()&&!board.viewMode,r=board.canRedo()&&!board.viewMode;
     if(lastUndo==null||lastUndo!=u){undoBtn.setAlpha(u?1f:0.35f);undoBtn.setEnabled(u);lastUndo=u;}
     if(lastRedo==null||lastRedo!=r){redoBtn.setAlpha(r?1f:0.35f);redoBtn.setEnabled(r);lastRedo=r;}}
-  boolean isBottomChrome(View v){return v==toolbar||v==zoomPill||v==undoRedo;}
-  /** Sync board chrome with Assist open/closed and mobile toolbar expanded/collapsed. */
+  boolean isBottomChrome(View v){return v==zoomPill||v==undoRedo||v==helpBtn;}
+  /** Sync board chrome with Assist open/closed and docked/full mode. */
   void setBottomChromeForAssist(boolean assistOpen){
-    applyZenView(); }
+    applyZenView(); applySystemBars(); }
   void closeAssist(){
-    if(assist==null||assist.getParent()==null){applyZenView();return;}
+    if(assist==null||assist.getParent()==null){applyZenView();applySystemBars();return;}
     final View panel=assist;
-    if(board.reducedMotion()){frame.removeView(panel);applyZenView();return;}
-    panel.animate().alpha(0f).translationY(dp(24)).setDuration(260)
+    assistDocked=false;
+    if(board.reducedMotion()){frame.removeView(panel);applyZenView();applySystemBars();return;}
+    panel.animate().alpha(0f).translationY(dp(24)).setDuration(240)
       .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
       .withEndAction(()->{frame.removeView(panel);
-        panel.setAlpha(1f);panel.setTranslationY(0);applyZenView();}).start();
+        panel.setAlpha(1f);panel.setTranslationY(0);applyZenView();applySystemBars();}).start();
     if(starsBtn!=null){starsBtn.setScaleX(0.5f);starsBtn.setScaleY(0.5f);
-      starsBtn.animate().scaleX(1f).scaleY(1f).setDuration(380)
+      starsBtn.animate().scaleX(1f).scaleY(1f).setDuration(300)
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))
         .start();} }
-  void applySystemBars(){int bg=dark?0xFF15171B:0xFFF7F8FB; // --bd-canvas-neutral
-    // Safe area: targetSdk 35 is edge-to-edge on Android 15, so without
-    // insets the top cards sit under the status bar and the toolbar under
-    // the gesture bar (owner screenshot 2026-12-25). Pad the root frame by
-    // the system-bar insets; board + chrome + Assist all live inside it.
+  void applySystemBars(){
+    boolean assistFull=assist!=null&&assist.getParent()!=null&&!assistDocked;
+    int bg=assistFull?0xFFF6F2E9:(dark?0xFF121212:0xFFFFFFFF);
+    boolean lightBars=assistFull||!dark;
     if(frame!=null){frame.setOnApplyWindowInsetsListener((v,insets)->{
       int l,t,r,b;
       if(android.os.Build.VERSION.SDK_INT>=30){
@@ -407,8 +494,6 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
           android.view.WindowInsets.Type.systemBars());
         android.graphics.Insets ime=insets.getInsets(
           android.view.WindowInsets.Type.ime());
-        // Keyboard: pad by IME height so bottom chat/composer resizes
-        // above the keyboard instead of being covered by it.
         l=sb.left;t=sb.top;r=sb.right;b=Math.max(sb.bottom,ime.bottom);
       }else{l=insets.getSystemWindowInsetLeft();t=insets.getSystemWindowInsetTop();
         r=insets.getSystemWindowInsetRight();b=insets.getSystemWindowInsetBottom();}
@@ -416,9 +501,9 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       frame.requestApplyInsets();}
     getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg);
     View decor=getWindow().getDecorView(); int flags=decor.getSystemUiVisibility();
-    if(dark)flags&=~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    if(!lightBars)flags&=~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-    decor.setSystemUiVisibility(flags);}
+    decor.setSystemUiVisibility(flags); return;}
   // ---------- overlay menu cards (same language everywhere, no AlertDialog list look) ----------
   void dismissOverlay(){if(overlay!=null){frame.removeView(overlay);overlay=null;}}
   /** Full-screen transparent scrim (tap outside dismisses) + elevated card, radius 14, padding 8, scrolls if tall. */
@@ -492,27 +577,97 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     g.setShape(GradientDrawable.OVAL); g.setColor(color==0?menuBg():color);
     g.setStroke(dp(1),dark?0xFF4A5A74:0xFFCED4DA); v.setBackground(g); return v;}
   // ---------- menus ----------
+  void showDivider(LinearLayout c){
+    View d=new View(this); d.setBackgroundColor(uiEdge());
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
+    lp.setMargins(dp(10),dp(4),dp(10),dp(4)); c.addView(d,lp); }
   void showMainMenu(){
-    LinearLayout c=menuContent(); heading(c,"STUDY LAB BOARD",true);
-    menuRow(c,"folder","Open…",null,this::openFile);
-    menuRow(c,"check","Save board",null,()->{handler.removeCallbacks(saveScene);saveScene.run();
-      toast("Saved on this device");});
-    menuRow(c,"share","Export / Share…",null,this::showExportMenu);
-    menuRow(c,"library","Library",null,this::showLibrary);
-    menuRow(c,"stars","Chats & boards",store.chatCount()+"",this::showChatsBoards);
-    heading(c,"CANVAS",false);
-    menuRow(c,"select","Find on board…",null,this::promptFind);
-    menuRow(c,"select","Select all",null,()->{selectTool("select",BoardView.Tool.SELECT);
-      board.selectAll();toast(board.getSelection().size()+" selected");});
-    menuRow(c,"rect","Zoom to fit",Math.round(board.zoom*100)+"%",()->{board.zoomToFit();refreshZoom();});
+    LinearLayout c=menuContent();
+    menuRow(c,"folder","Open",null,this::openFile);
+    menuRow(c,"download","Save to...",null,this::showSaveDialog);
+    menuRow(c,"share","Export image...",null,this::showExportMenu);
+    showDivider(c);
+    menuRow(c,"search","Command palette",null,this::showCommandPalette);
+    menuRow(c,"search","Find on canvas",null,this::promptFind);
+    menuRow(c,"help","Help",null,this::showHelp);
+    menuRow(c,"trash","Reset the canvas",null,this::confirmReset);
+    showDivider(c);
+    menuRow(c,"theme",dark?"Light mode":"Dark mode",null,this::toggleTheme);
+    heading(c,"CANVAS BACKGROUND",false);
+    int[] bgs=dark?new int[]{0xFF121212,0xFF161718,0xFF13171C,0xFF181611,0xFF1B1517}
+      :new int[]{0xFFFFFFFF,0xFFF8F9FA,0xFFF5FAFF,0xFFFFFCE8,0xFFFDF8F6};
+    String[] bgNames={"Default","Subtle","Cool","Warm","Rose"};
+    int curBg=board.canvasBackground!=null?board.canvasBackground:bgs[0];
+    swatchRowWithPicker(c,bgs,bgNames,curBg,col->{board.canvasBackground=col;onPrefsChanged();showMainMenu();});
+    menuRow(c,"gear","Preferences",">",this::showPreferences);
+    showDivider(c);
     menuRow(c,"stars","Connect Kaju",
       connector!=null&&connector.isEnabled()?"On":"Off",this::showConnectorSettings);
-    menuRow(c,"gear","Preferences…",null,this::showPreferences);
-    menuRow(c,"theme",(dark?"Light":"Dark")+" theme",null,this::toggleTheme);
-    menuRow(c,"trash","Reset canvas…",null,this::confirmReset);
-    menuRow(c,"help","Help / offline tools",null,this::showHelp);
+    menuRow(c,"stars","Chats & boards",store.chatCount()+"",this::showChatsBoards);
     menuRow(c,"send","Check for updates","v"+UpdateManager.CURRENT_VERSION,()->checkForUpdates(true));
-    showOverlay(c,248,Gravity.TOP|Gravity.LEFT,12,52,0,0,41+15*46+30); }
+    showOverlay(c,268,Gravity.TOP|Gravity.LEFT,10,58,0,0,760); }
+  void showCommandPalette(){
+    LinearLayout c=menuContent(); heading(c,"COMMAND PALETTE",true);
+    EditText q=new EditText(this); q.setHint("Type a command…"); q.setTextSize(14);
+    q.setTextColor(ink()); q.setHintTextColor(muted()); q.setSingleLine(true);
+    q.setBackground(card(dark?0xFF1B1B21:0xFFF2F2F7,9)); q.setPadding(dp(12),dp(8),dp(12),dp(8));
+    LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-1,-2); qlp.setMargins(dp(8),dp(4),dp(8),dp(6));
+    c.addView(q,qlp);
+    LinearLayout list=new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); c.addView(list);
+    String[][] cmds={
+      {"Open","folder"}, {"Save to...","download"}, {"Export image...","share"},
+      {"Find on canvas","search"}, {"Zoom to fit","rect"}, {"Reset zoom","hand"},
+      {"Select all","select"}, {"Toggle grid","frame"}, {"Toggle minimap","minimap"},
+      {"Dark / Light mode","theme"}, {"Library","library"}, {"AI Assist","stars"},
+      {"Text to diagram","diagram"}, {"Mermaid to Excalidraw","mermaid"}, {"Reset canvas","trash"}
+    };
+    Runnable[] actions={
+      this::openFile, this::showSaveDialog, this::showExportMenu,
+      this::promptFind, ()->{board.zoomToFit();refreshZoom();}, ()->{board.resetZoom();refreshZoom();},
+      ()->{selectTool("select",BoardView.Tool.SELECT);board.selectAll();toast(board.getSelection().size()+" selected");},
+      ()->{board.setGrid(!board.grid);onPrefsChanged();}, ()->{board.minimap=!board.minimap;onPrefsChanged();},
+      this::toggleTheme, this::showLibrary, this::toggleAssist,
+      ()->promptGenerate(false), ()->promptGenerate(true), this::confirmReset
+    };
+    Runnable populate=()->{
+      list.removeAllViews(); String f=q.getText().toString().trim().toLowerCase(Locale.ROOT);
+      for(int i=0;i<cmds.length;i++){
+        if(!f.isEmpty()&&!cmds[i][0].toLowerCase(Locale.ROOT).contains(f))continue;
+        menuRow(list,cmds[i][1],cmds[i][0],null,actions[i]);
+      }};
+    populate.run();
+    q.addTextChangedListener(new TextWatcher(){
+      public void beforeTextChanged(CharSequence s,int a,int b,int d){}
+      public void onTextChanged(CharSequence s,int a,int b,int d){populate.run();}
+      public void afterTextChanged(Editable s){}});
+    showOverlay(c,290,Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,70,0,0,520); }
+  void showSaveDialog(){
+    LinearLayout c=menuContent();
+    heading(c,"SAVE TO...",true);
+    TextView title=new TextView(this); title.setText("Save to disk"); title.setTextSize(17);
+    title.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD)); title.setTextColor(ink());
+    title.setPadding(dp(10),dp(6),dp(10),dp(2)); c.addView(title);
+    TextView sub=new TextView(this);
+    sub.setText("Export the scene data to a file from which you can import later.");
+    sub.setTextSize(13); sub.setTextColor(muted()); sub.setPadding(dp(10),dp(0),dp(10),dp(10)); c.addView(sub);
+    TextView lbl=new TextView(this); lbl.setText("File name:"); lbl.setTextSize(12); lbl.setTextColor(muted());
+    lbl.setPadding(dp(10),dp(2),dp(10),dp(4)); c.addView(lbl);
+    EditText nameIn=new EditText(this); nameIn.setText("Study Lab board"); nameIn.setTextSize(14);
+    nameIn.setTextColor(ink()); nameIn.setSingleLine(true);
+    nameIn.setBackground(card(dark?0xFF1B1B21:0xFFF2F2F7,9)); nameIn.setPadding(dp(12),dp(10),dp(12),dp(10));
+    LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(-1,-2); nlp.setMargins(dp(10),0,dp(10),dp(12));
+    c.addView(nameIn,nlp);
+    TextView cta=new TextView(this); cta.setText("Save to file"); cta.setTextSize(14);
+    cta.setTypeface(Typeface.DEFAULT_BOLD); cta.setTextColor(0xFFFFFFFF); cta.setGravity(Gravity.CENTER);
+    cta.setBackground(fill(0xFF2F8F63,10)); cta.setPadding(dp(14),dp(12),dp(14),dp(12));
+    cta.setOnClickListener(v->{dismissOverlay();
+      String fn=nameIn.getText().toString().trim(); if(fn.isEmpty())fn="Study Lab board";
+      if(!fn.endsWith(".excalidraw"))fn+=".excalidraw";
+      saveToDevice(fn,Exporter.MIME_EXCALIDRAW,
+        Exporter.sceneToJson(board,exportOpt).getBytes(java.nio.charset.StandardCharsets.UTF_8));});
+    LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2); clp.setMargins(dp(10),0,dp(10),dp(8));
+    c.addView(cta,clp);
+    showOverlay(c,300,Gravity.CENTER,0,0,0,0,300); }
 
   // ---------- in-app update (GitHub Releases; offline-safe) ----------
   void checkForUpdates(boolean manual){
@@ -561,34 +716,37 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
   }
   void showPreferences(){
     LinearLayout c=menuContent(); heading(c,"PREFERENCES",true);
-    toggleRow(c,"frame","Grid",board.grid,()->board.setGrid(!board.grid),this::showPreferences);
-    toggleRow(c,"shape","Snap to objects",board.objectSnap,
-      ()->board.setObjectSnap(!board.objectSnap),this::showPreferences);
-    toggleRow(c,"shape","Snap to grid",board.snapEnabled,
-      ()->board.setSnapEnabled(!board.snapEnabled),this::showPreferences);
-    toggleRow(c,"select","Lasso selection",board.lassoMode,
-      ()->board.setLassoMode(!board.lassoMode),this::showPreferences);
+    heading(c,"SELECT ON",false);
+    chipRow(c,new String[]{"Wrap","Overlap"},board.boxContain?0:1,new Runnable[]{
+      ()->{board.boxContain=true;onPrefsChanged();showPreferences();},
+      ()->{board.boxContain=false;onPrefsChanged();showPreferences();}});
+    heading(c,"INPUT",false);
+    chipRow(c,new String[]{"Trackpad","Mouse"},board.trackpadInput?0:1,new Runnable[]{
+      ()->{board.trackpadInput=true;onPrefsChanged();showPreferences();},
+      ()->{board.trackpadInput=false;onPrefsChanged();showPreferences();}});
+    showDivider(c);
+    toggleRow(c,"lock","Tool lock",board.toolLock,()->{board.toolLock=!board.toolLock;onPrefsChanged();},this::showPreferences);
+    toggleRow(c,"shape","Snap to objects",board.objectSnap,()->board.setObjectSnap(!board.objectSnap),this::showPreferences);
+    toggleRow(c,"frame","Toggle grid",board.grid,()->board.setGrid(!board.grid),this::showPreferences);
     toggleRow(c,"hand","Zen mode",board.zenMode,()->{board.setZenMode(!board.zenMode);
       dismissOverlay();toast(board.zenMode?"Zen mode — tap ✕ to exit":"Zen mode off");},this::showPreferences);
-    toggleRow(c,"hand","View mode (read-only)",board.viewMode,
-      ()->board.setViewMode(!board.viewMode),this::showPreferences);
-    toggleRow(c,"rect","Angle snap (15°)",board.angleSnap,
-      ()->{board.angleSnap=!board.angleSnap;onPrefsChanged();},this::showPreferences);
-    toggleRow(c,"theme","Dark theme",dark,this::toggleTheme,this::showPreferences);
+    toggleRow(c,"hand","View mode",board.viewMode,()->board.setViewMode(!board.viewMode),this::showPreferences);
+    toggleRow(c,"minimap","Minimap",board.minimap,()->{board.minimap=!board.minimap;onPrefsChanged();},this::showPreferences);
+    toggleRow(c,"sliders","Canvas & Shape properties",board.showProps,()->{board.showProps=!board.showProps;onPrefsChanged();},this::showPreferences);
+    showDivider(c);
+    menuRowView(c,new IconView(this,board.arrowBinding?"check":"rect",board.arrowBinding?uiAccent():muted()),
+      "Arrow binding",board.arrowBinding?"✓":"Off",()->{board.arrowBinding=!board.arrowBinding;onPrefsChanged();showPreferences();},true);
+    menuRowView(c,new IconView(this,board.snapMidpoints?"check":"rect",board.snapMidpoints?uiAccent():muted()),
+      "Snap to midpoints",board.snapMidpoints?"✓":"Off",()->{board.snapMidpoints=!board.snapMidpoints;onPrefsChanged();showPreferences();},true);
+    menuRowView(c,new IconView(this,board.toolbarHints?"check":"rect",board.toolbarHints?uiAccent():muted()),
+      "Toolbar hints",board.toolbarHints?"✓":"Off",()->{board.toolbarHints=!board.toolbarHints;onPrefsChanged();showPreferences();},true);
     heading(c,"CONNECT KAJU",false);
     toggleRow(c,"stars","Connect Kaju (live teaching)",
       connector!=null&&connector.isEnabled(),
-      ()->{connector.setEnabled(!connector.isEnabled());
-        refreshConnectorBanner();},this::showPreferences);
+      ()->{connector.setEnabled(!connector.isEnabled());refreshConnectorBanner();},this::showPreferences);
     menuRow(c,"gear","Connector settings…",
       connector!=null&&connector.isEnabled()?"On":"Off",this::showConnectorSettings);
-    heading(c,"RESET",false);
-    menuRow(c,"hand","Reset zoom",null,()->{board.resetZoom();refreshZoom();});
-    menuRow(c,"gear","Reset preferences",null,()->{board.setGrid(false);board.setSnapEnabled(true);
-      board.setObjectSnap(true);board.setLassoMode(false);board.setZenMode(false);
-      board.setViewMode(false);board.angleSnap=true;onPrefsChanged();toast("Preferences reset");});
-    menuRow(c,"trash","Reset canvas…",null,this::confirmReset);
-    showOverlay(c,248,Gravity.TOP|Gravity.LEFT,12,52,0,0,41+13*46+71); }
+    showOverlay(c,284,Gravity.TOP|Gravity.LEFT,10,58,0,0,820); }
   // ---------- live connector bridge (Connect Kaju) ----------
   void refreshConnectorBanner(){
     if(connectorBanner==null)return;
@@ -779,26 +937,22 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     postConnectorState(null,"idle",null,null,null,null);
     handler.removeCallbacks(viewportTicker);
     handler.postDelayed(viewportTicker,3000); }
-  void showToolsMenu(){ // official MobileToolbar extra-tools order + Generate heading
-    LinearLayout c=menuContent(); heading(c,"ADD",true);
+  void showToolsMenu(){ // MD spec §4.3 exact order
+    LinearLayout c=menuContent();
     menuRow(c,"image","Insert image",null,this::pickImage);
-    menuRow(c,"sticky","Sticky note",null,()->{Model.El e=new Model.El(Model.Type.STICKY,120,220,170,140);
-      e.fill=0xFFFFDF6B;e.stroke=0xFF1E1E1E;board.addEls(Collections.singletonList(e));
-      board.setSelection(Collections.singletonList(e));promptText(e,false);});
     menuRow(c,"frame","Frame tool",null,()->{Model.El e=new Model.El(Model.Type.FRAME,80,180,320,240);
       e.text="Frame";e.stroke=0xFF9A9AA5;e.dashed=true;e.strokeStyle="dashed";board.addEls(Collections.singletonList(e));});
-    menuRow(c,"embed","Web Embed",null,this::webEmbed); heading(c,"DRAW",false);
-    menuRow(c,"pencil","Pencil types…",board.pencilType,()->showPencilPopover("pencil"));
+    menuRow(c,"embed","Web Embed",null,this::webEmbed);
     menuRow(c,"shape","Draw to shape",null,()->{selectTool("pencil",BoardView.Tool.DRAW_TO_SHAPE);toast("Draw — shape recognised");});
     menuRow(c,"laser","Laser pointer",null,()->{board.tool=BoardView.Tool.LASER;toast("Laser pointer");});
     menuRow(c,"bucket","Bucket fill",null,()->{board.tool=BoardView.Tool.BUCKET;toast("Tap a shape to fill");});
-    menuRow(c,"select","Lasso selection: "+(board.lassoMode?"On":"Off"),null,
+    menuRow(c,"select","Lasso selection",board.lassoMode?"On":"Off",
       ()->{board.setLassoMode(!board.lassoMode);selectTool("select",BoardView.Tool.SELECT);
         toast("Lasso "+(board.lassoMode?"on — drag a loop":"off — box select"));});
     heading(c,"GENERATE",false).setContentDescription("Generate");
     menuRow(c,"diagram","Text to diagram","AI",()->promptGenerate(false));
     menuRow(c,"mermaid","Mermaid to Excalidraw",null,()->promptGenerate(true));
-    showOverlay(c,248,Gravity.BOTTOM|Gravity.RIGHT,0,0,14,58,511+46); }
+    showOverlay(c,260,Gravity.TOP|Gravity.RIGHT,0,58,10,0,560); }
   // ---------- properties panel (full) ----------
   interface ElMut{void apply(Model.El e);}
   /** Apply to selection (one undo step) or, with no selection, set board defaults. */
@@ -820,15 +974,18 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     row.setPadding(dp(10),dp(2),dp(10),dp(6));
     for(int i=0;i<labels.length;i++){final int k=i;
       TextView t=new TextView(this);t.setText(labels[i]);t.setTextSize(12);t.setGravity(Gravity.CENTER);
-      t.setTextColor(i==active?(dark?0xFFE0DFFF:0xFF030064):ink());
-      t.setBackground(fill(i==active?(dark?0xFF403E6A:0xFFE0DFFF):(dark?0xFF2E2D39:0xFFF1F0FF),9));
-      t.setPadding(dp(4),dp(7),dp(4),dp(7));t.setFocusable(true);
+      t.setTextColor(i==active?(dark?0xFF141312:0xFF030064):ink());
+      t.setTypeface(i==active?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+      t.setBackground(fill(i==active?uiAccent():(dark?0xFF303039:0xFFF1F0FF),9));
+      t.setPadding(dp(4),dp(8),dp(4),dp(8));t.setFocusable(true);
       t.setContentDescription(labels[i]+(i==active?" (selected)":""));
       t.setOnClickListener(v->actions[k].run());
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);
       if(i>0)lp.leftMargin=dp(6); row.addView(t,lp);}
     c.addView(row,new LinearLayout.LayoutParams(-1,-2)); }
   void swatchRow(LinearLayout c,int[] colors,String[] names,int current,java.util.function.IntConsumer pick){
+    swatchRowWithPicker(c,colors,names,current,pick); }
+  void swatchRowWithPicker(LinearLayout c,int[] colors,String[] names,int current,java.util.function.IntConsumer pick){
     LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
     row.setPadding(dp(10),dp(2),dp(10),dp(6));
     for(int i=0;i<colors.length;i++){final int col=colors[i];
@@ -837,31 +994,49 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       View s=swatch(col);FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(dp(26),dp(26));
       sp.gravity=Gravity.CENTER;cell.addView(s,sp);
       if(col==current){View ring=new View(this);GradientDrawable g=new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);g.setColor(0);g.setStroke(dp(2),0xFF6965DB);
+        g.setShape(GradientDrawable.OVAL);g.setColor(0);g.setStroke(dp(2),uiAccent());
         ring.setBackground(g);FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(dp(32),dp(32));
         rp.gravity=Gravity.CENTER;cell.addView(ring,rp);}
       cell.setOnClickListener(v->pick.accept(col));
       row.addView(cell,new LinearLayout.LayoutParams(0,dp(36),1f));}
+    FrameLayout plusCell=new FrameLayout(this); plusCell.setFocusable(true);
+    plusCell.setContentDescription("Custom color picker");
+    View pbg=new View(this); pbg.setBackground(card(dark?0xFF303039:0xFFF1F0FF,8));
+    plusCell.addView(pbg,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));
+    IconView piv=new IconView(this,"plus",ink()); piv.setClickable(false);
+    plusCell.addView(piv,new FrameLayout.LayoutParams(dp(14),dp(14),Gravity.CENTER));
+    plusCell.setOnClickListener(v->promptHexColor(current,pick));
+    row.addView(plusCell,new LinearLayout.LayoutParams(0,dp(36),1f));
     c.addView(row,new LinearLayout.LayoutParams(-1,-2)); }
+  void promptHexColor(int current,java.util.function.IntConsumer pick){
+    EditText in=new EditText(this); in.setHint("#A8A5FF");
+    in.setText(current==0?"":String.format("#%06X",current&0xFFFFFF));
+    new AlertDialog.Builder(this).setTitle("Custom color (hex)").setView(in)
+      .setPositiveButton("Apply",(d,w)->{try{
+        String s=in.getText().toString().trim();
+        if(!s.startsWith("#"))s="#"+s;
+        pick.accept(Color.parseColor(s));
+      }catch(Exception e){toast("Enter a valid hex color like #D65A31");}})
+      .setNegativeButton("Cancel",null).show(); }
   void showProperties(){
     List<Model.El> sel=board.getSelection();
     Model.El first=sel.isEmpty()?null:sel.get(0);
     LinearLayout c=menuContent();
     heading(c,sel.isEmpty()?"PROPERTIES — NEW ELEMENTS"
       :"PROPERTIES — "+sel.size()+" SELECTED",true);
-    String[] strokeNames={"Black","Red","Green","Blue","Yellow","Violet"};
-    int[] strokes={0xFF1E1E1E,0xFFE03131,0xFF2F9E44,0xFF1971C2,0xFFF08C00,0xFF6741D9}; // official top picks + violet
+    String[] strokeNames={"Default","Red","Green","Blue","Amber"};
+    int[] strokes={dark?0xFFD3D3D3:0xFF1E1E1E,0xFFE03131,0xFF2F9E44,0xFF1971C2,0xFFF08C00};
     heading(c,"STROKE",false);
-    swatchRow(c,strokes,strokeNames,first!=null?first.stroke:board.strokeColor,
+    swatchRowWithPicker(c,strokes,strokeNames,first!=null?first.stroke:board.strokeColor,
       col->applyProps(e->e.stroke=col,()->board.strokeColor=col));
-    String[] fillNames={"Transparent","Red","Green","Blue","Yellow","Violet"};
-    int[] fills={0,0xFFFFC9C9,0xFFB2F2BB,0xFFA5D8FF,0xFFFFEC99,0xFFD0BFFF}; // official background picks
+    String[] fillNames={"Transparent","Red","Green","Blue","Yellow"};
+    int[] fills={0,0xFFFFC9C9,0xFFB2F2BB,0xFFA5D8FF,0xFFFFEC99};
     heading(c,"BACKGROUND",false);
-    swatchRow(c,fills,fillNames,first!=null?first.fill:board.fillColor,
+    swatchRowWithPicker(c,fills,fillNames,first!=null?first.fill:board.fillColor,
       col->applyProps(e->e.fill=col,()->board.fillColor=col));
     heading(c,"STROKE WIDTH",false);
     float curW=first!=null?first.strokeWidth:board.strokeWidth;
-    chipRow(c,new String[]{"Thin","Medium","Bold"},curW<=1.5f?0:curW<=3f?1:2,new Runnable[]{
+    chipRow(c,new String[]{"Thin","Bold","Extra bold"},curW<=1.5f?0:curW<=3f?1:2,new Runnable[]{
       ()->applyProps(e->e.strokeWidth=1f,()->board.strokeWidth=1f),
       ()->applyProps(e->e.strokeWidth=2f,()->board.strokeWidth=2f),
       ()->applyProps(e->e.strokeWidth=4f,()->board.strokeWidth=4f)});
@@ -891,15 +1066,19 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       ()->applyProps(e->e.roughness=0f,()->board.roughness=0f),
       ()->applyProps(e->e.roughness=1f,()->board.roughness=1f),
       ()->applyProps(e->e.roughness=2f,()->board.roughness=2f)});
-    heading(c,"OPACITY",false);
     float curOp=first!=null?first.opacity:board.opacity;
-    chipRow(c,new String[]{"0%","25%","50%","75%","100%"},
-      curOp<13?0:curOp<38?1:curOp<63?2:curOp<88?3:4,new Runnable[]{
-      ()->applyProps(e->e.opacity=0,()->board.opacity=0),
-      ()->applyProps(e->e.opacity=25,()->board.opacity=25),
-      ()->applyProps(e->e.opacity=50,()->board.opacity=50),
-      ()->applyProps(e->e.opacity=75,()->board.opacity=75),
-      ()->applyProps(e->e.opacity=100,()->board.opacity=100)});
+    TextView opHead=heading(c,"OPACITY — "+Math.round(curOp)+"%",false);
+    SeekBar sb=new SeekBar(this); sb.setMax(100); sb.setProgress(Math.round(curOp));
+    sb.setPadding(dp(14),dp(4),dp(14),dp(6));
+    sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+      public void onProgressChanged(SeekBar s,int prog,boolean fromUser){
+        opHead.setText("OPACITY — "+prog+"%");
+        if(fromUser){if(!sel.isEmpty()){for(Model.El e:sel)e.opacity=prog;board.invalidate();}
+          else{board.opacity=prog;}}}
+      public void onStartTrackingTouch(SeekBar s){if(!sel.isEmpty())board.snapshot();}
+      public void onStopTrackingTouch(SeekBar s){
+        if(!sel.isEmpty())board.onChange.run();else persistDefaults();}});
+    c.addView(sb,new LinearLayout.LayoutParams(-1,-2));
     heading(c,"FONT SIZE",false);
     float fs=first!=null?first.fontSize:board.fontSize;
     chipRow(c,new String[]{"S","M","L","XL"},fs<=18?0:fs<=24?1:fs<=32?2:3,new Runnable[]{
@@ -1012,13 +1191,34 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       } }
   }
   void showLibrary(){
-    LinearLayout c=menuContent(); heading(c,"LIBRARY",true);
+    LinearLayout c=menuContent();
+    LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL);
+    hdr.setGravity(Gravity.CENTER_VERTICAL); hdr.setPadding(dp(6),dp(4),dp(6),dp(6));
+    TextView searchTab=new TextView(this); searchTab.setText("Search"); searchTab.setTextSize(12);
+    searchTab.setTextColor(muted()); searchTab.setPadding(dp(12),dp(6),dp(12),dp(6));
+    searchTab.setBackground(card(dark?0xFF1B1B21:0xFFF1F3F8,8));
+    hdr.addView(searchTab);
+    TextView libTab=new TextView(this); libTab.setText("Library"); libTab.setTextSize(12);
+    libTab.setTypeface(Typeface.DEFAULT_BOLD); libTab.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+    libTab.setPadding(dp(12),dp(6),dp(12),dp(6));
+    libTab.setBackground(fill(uiAccent(),8));
+    LinearLayout.LayoutParams ltp=new LinearLayout.LayoutParams(-2,-2); ltp.leftMargin=dp(6);
+    hdr.addView(libTab,ltp);
+    hdr.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));
+    FrameLayout pinBtn=iconCell("pin",16,muted()); pinBtn.setContentDescription("Pin library");
+    pinBtn.setOnClickListener(v->toast("Library pinned"));
+    hdr.addView(pinBtn,new LinearLayout.LayoutParams(dp(34),dp(34)));
+    FrameLayout closeBtn=iconCell("close",16,ink()); closeBtn.setContentDescription("Close library");
+    closeBtn.setOnClickListener(v->dismissOverlay());
+    hdr.addView(closeBtn,new LinearLayout.LayoutParams(dp(34),dp(34)));
+    c.addView(hdr);
     EditText search=new EditText(this);search.setHint("Search library");
     search.setText(libraryQuery);search.setTextSize(14);search.setTextColor(ink());
     search.setHintTextColor(muted());search.setSingleLine(true);
-    search.setBackground(card(dark?0xFF232E42:0xFFF1F3F8,9));search.setPadding(dp(12),dp(8),dp(12),dp(8));
+    search.setBackground(card(dark?0xFF1B1B21:0xFFF1F3F8,9));search.setPadding(dp(12),dp(8),dp(12),dp(8));
     LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(-1,-2);
-    slp.setMargins(dp(10),dp(4),dp(10),dp(4));c.addView(search,slp);
+    slp.setMargins(dp(10),dp(2),dp(10),dp(4));c.addView(search,slp);
+    searchTab.setOnClickListener(v->search.requestFocus());
     // category chips (counts from countsByCategory)
     HorizontalScrollView hsv=new HorizontalScrollView(this);hsv.setHorizontalScrollBarEnabled(false);
     LinearLayout chips=new LinearLayout(this);chips.setOrientation(LinearLayout.HORIZONTAL);
@@ -1029,8 +1229,8 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       TextView t=new TextView(this);
       t.setText(cat==null?"All":cat+" "+counts.getOrDefault(cat,0));
       t.setTextSize(12);boolean on=Objects.equals(cat,libraryCategory);
-      t.setTextColor(on?0xFF332A66:ink());
-      t.setBackground(fill(on?0xFFC7BFFF:(dark?0xFF232E42:0xFFF1F3F8),14));
+      t.setTextColor(on?(dark?0xFF141312:0xFF030064):ink());
+      t.setBackground(fill(on?uiAccent():(dark?0xFF303039:0xFFF1F3F8),14));
       t.setPadding(dp(10),dp(5),dp(10),dp(5));t.setFocusable(true);
       t.setOnClickListener(v->{libraryCategory=k;showLibrary();});
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
@@ -1044,6 +1244,15 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       public void onTextChanged(CharSequence s,int a,int b,int d){
         libraryQuery=s.toString();buildLibraryGrid(grid);}
       public void afterTextChanged(Editable s){}});
+    TextView browse=new TextView(this); browse.setText("Browse libraries"); browse.setTextSize(13);
+    browse.setTypeface(Typeface.DEFAULT_BOLD); browse.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+    browse.setGravity(Gravity.CENTER); browse.setBackground(fill(uiAccent(),10));
+    browse.setPadding(dp(14),dp(10),dp(14),dp(10));
+    browse.setOnClickListener(v->{dismissOverlay();
+      try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://libraries.excalidraw.com")));}
+      catch(Exception e){toast("Could not open browser");}});
+    LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-1,-2); blp.setMargins(dp(10),dp(10),dp(10),dp(6));
+    c.addView(browse,blp);
     heading(c,"MY LIBRARY",false);
     menuRow(c,"check","Save selected to library…",null,this::promptSaveToLibrary);
     menuRow(c,"folder","Import library / board / chats…",null,this::openFile);
@@ -1051,7 +1260,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       if(!Exporter.shareLibrary(this,library))toast("Export failed");});
     menuRow(c,"share","Save library to device…",null,()->saveToDevice("library.excalidrawlib",
       Exporter.MIME_LIBRARY,library.exportLibraryJson().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    showOverlay(c,340,Gravity.TOP|Gravity.RIGHT,0,52,12,58,1200); }
+    showOverlay(c,320,Gravity.TOP|Gravity.RIGHT,0,58,10,16,1200); }
   void buildLibraryGrid(LinearLayout grid){
     grid.removeAllViews();
     List<LibraryStore.Tile> tiles=libraryQuery.trim().isEmpty()
@@ -1272,43 +1481,83 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     .putBoolean("expTrans",exportOpt.transparent).putBoolean("expEmbed",exportOpt.embedImages);
     if(exportOpt.background!=null)e.putInt("expBg",exportOpt.background);else e.remove("expBg");
     e.apply();}
+  String exportFmt="PNG";
   void showExportMenu(){
-    LinearLayout c=menuContent();heading(c,"EXPORT / SHARE",true);
-    menuRow(c,"image","Share PNG",((int)exportOpt.scale)+"x",()->{
-      if(!Exporter.sharePng(this,board,exportOpt))toast("Export failed");});
-    menuRow(c,"shape","Share SVG",null,()->{
-      if(!Exporter.shareSvg(this,board,exportOpt))toast("Export failed");});
-    menuRow(c,"embed","Share scene (.excalidraw)",null,()->{
-      if(!Exporter.shareText(this,"board.excalidraw",Exporter.MIME_EXCALIDRAW,
-        Exporter.sceneToJson(board,exportOpt)))toast("Export failed");});
-    menuRow(c,"embed","Share JSON",null,()->{
-      if(!Exporter.shareJson(this,board))toast("Export failed");});
-    menuRow(c,"library","Share library",null,()->{
-      if(!Exporter.shareLibrary(this,library))toast("Export failed");});
-    menuRow(c,"stars","Share chats",null,()->{
-      if(!Exporter.shareChats(this,store))toast("Export failed");});
-    heading(c,"SAVE TO DEVICE",false);
-    menuRow(c,"image","Save PNG…",null,()->{try{saveToDevice("board.png",Exporter.MIME_PNG,
-      Exporter.pngBytes(board,exportOpt));}catch(Exception e){toast("Export failed");}});
-    menuRow(c,"shape","Save SVG…",null,()->saveToDevice("board.svg",Exporter.MIME_SVG,
-      Exporter.svgFor(board,exportOpt).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    menuRow(c,"embed","Save scene…",null,()->saveToDevice("board.excalidraw",Exporter.MIME_EXCALIDRAW,
-      Exporter.sceneToJson(board,exportOpt).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    heading(c,"OPTIONS",false);
-    menuRowView(c,new IconView(this,"image",ink()),"PNG scale",((int)exportOpt.scale)+"x",
-      ()->{exportOpt.scale=exportOpt.scale>=3?1:exportOpt.scale+1;persistExportOpt();showExportMenu();},true);
-    menuRowView(c,new IconView(this,"frame",ink()),"Padding",((int)exportOpt.padding)+"",
-      ()->{exportOpt.padding=exportOpt.padding>=40?0:exportOpt.padding+20;persistExportOpt();showExportMenu();},true);
-    toggleRow(c,"shape","Transparent background",exportOpt.transparent,
+    LinearLayout c=menuContent();
+    LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
+    TextView title=new TextView(this); title.setText("Export"); title.setTextSize(18);
+    title.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD)); title.setTextColor(ink());
+    title.setPadding(dp(10),dp(6),dp(10),dp(6)); hdr.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
+    FrameLayout x=iconCell("close",16,ink()); x.setOnClickListener(v->dismissOverlay());
+    hdr.addView(x,new LinearLayout.LayoutParams(dp(36),dp(36))); c.addView(hdr);
+    // Live preview thumbnail + dimensions badge
+    FrameLayout prevWrap=new FrameLayout(this);
+    prevWrap.setBackground(card(dark?0xFF1A1A20:0xFFF5F5FA,10));
+    ImageView prev=new ImageView(this); prev.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    try{Bitmap thumb=board.renderBitmap(Math.max(120,dp(220)),Math.max(80,dp(120)));prev.setImageBitmap(thumb);}catch(Exception ignored){}
+    prevWrap.addView(prev,new FrameLayout.LayoutParams(-1,dp(130)));
+    TextView dim=new TextView(this);
+    int pw=Math.max(1,(int)(Math.max(board.getWidth(),360)*exportOpt.scale));
+    int ph=Math.max(1,(int)(Math.max(board.getHeight(),270)*exportOpt.scale));
+    dim.setText(pw+" × "+ph+" px"); dim.setTextSize(10); dim.setTextColor(ink());
+    dim.setBackground(fill(dark?0xCC232329:0xCCFFFFFF,6)); dim.setPadding(dp(6),dp(2),dp(6),dp(2));
+    FrameLayout.LayoutParams dmp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
+    dmp.setMargins(0,0,dp(8),dp(8)); prevWrap.addView(dim,dmp);
+    LinearLayout.LayoutParams pwp=new LinearLayout.LayoutParams(-1,dp(130)); pwp.setMargins(dp(10),dp(2),dp(10),dp(8));
+    c.addView(prevWrap,pwp);
+    // Format tabs: PNG | SVG
+    chipRow(c,new String[]{"PNG","SVG"},"SVG".equals(exportFmt)?1:0,new Runnable[]{
+      ()->{exportFmt="PNG";showExportMenu();}, ()->{exportFmt="SVG";showExportMenu();}});
+    // File name + trailing extension badge
+    LinearLayout fnRow=new LinearLayout(this); fnRow.setOrientation(LinearLayout.HORIZONTAL);
+    fnRow.setGravity(Gravity.CENTER_VERTICAL); fnRow.setPadding(dp(10),dp(4),dp(10),dp(4));
+    EditText fnIn=new EditText(this); fnIn.setText("Study Lab board"); fnIn.setTextSize(14);
+    fnIn.setTextColor(ink()); fnIn.setSingleLine(true);
+    fnIn.setBackground(card(dark?0xFF1B1B21:0xFFF2F2F7,9)); fnIn.setPadding(dp(12),dp(8),dp(12),dp(8));
+    fnRow.addView(fnIn,new LinearLayout.LayoutParams(0,-2,1f));
+    TextView ext=new TextView(this); ext.setText("SVG".equals(exportFmt)?".svg":".png"); ext.setTextSize(12);
+    ext.setTextColor(muted()); ext.setBackground(card(dark?0xFF303039:0xFFECECF4,8));
+    ext.setPadding(dp(10),dp(9),dp(10),dp(9));
+    LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-2,-2); ep.leftMargin=dp(6);
+    fnRow.addView(ext,ep); c.addView(fnRow);
+    // Scale selector
+    heading(c,"SCALE — 1× MATCHES THIS SCREEN",false);
+    chipRow(c,new String[]{"1×","2×","3×"},exportOpt.scale<=1.5f?0:exportOpt.scale<=2.5f?1:2,new Runnable[]{
+      ()->{exportOpt.scale=1f;persistExportOpt();showExportMenu();},
+      ()->{exportOpt.scale=2f;persistExportOpt();showExportMenu();},
+      ()->{exportOpt.scale=3f;persistExportOpt();showExportMenu();}});
+    // Switches: Background, Dark mode, Include drawing data
+    toggleRow(c,"shape","Background",!exportOpt.transparent,
       ()->{exportOpt.transparent=!exportOpt.transparent;persistExportOpt();},this::showExportMenu);
-    toggleRow(c,"image","Embed images",exportOpt.embedImages,
+    toggleRow(c,"theme","Dark mode",exportOpt.background==null?dark:exportOpt.background!=0xFFFFFFFF,
+      ()->{exportOpt.background=(exportOpt.background!=null&&exportOpt.background==0xFFFFFFFF)?0xFF121212:0xFFFFFFFF;persistExportOpt();},this::showExportMenu);
+    toggleRow(c,"embed","Include drawing data",exportOpt.embedImages,
       ()->{exportOpt.embedImages=!exportOpt.embedImages;persistExportOpt();},this::showExportMenu);
-    menuRowView(c,swatch(exportOpt.background==null?0:exportOpt.background),"Background",
-      exportOpt.background==null?"Theme":exportOpt.background==0xFFFFFFFF?"White":"Dark",
-      ()->{exportOpt.background=exportOpt.background==null?(Integer)0xFFFFFFFF
-        :exportOpt.background==0xFFFFFFFF?(Integer)0xFF121212:null;
-        persistExportOpt();showExportMenu();},true);
-    showOverlay(c,288,Gravity.TOP|Gravity.LEFT,12,52,0,58,1200); }
+    // Bottom actions: Download PNG/SVG (#A8A5FF) + Copy
+    LinearLayout btns=new LinearLayout(this); btns.setOrientation(LinearLayout.HORIZONTAL);
+    btns.setPadding(dp(10),dp(8),dp(10),dp(8));
+    TextView dl=new TextView(this); dl.setText("Download "+exportFmt); dl.setTextSize(13);
+    dl.setTypeface(Typeface.DEFAULT_BOLD); dl.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+    dl.setGravity(Gravity.CENTER); dl.setBackground(fill(uiAccent(),10)); dl.setPadding(dp(10),dp(11),dp(10),dp(11));
+    dl.setOnClickListener(v->{dismissOverlay();
+      String base=fnIn.getText().toString().trim(); if(base.isEmpty())base="Study Lab board";
+      try{if("SVG".equals(exportFmt))saveToDevice(base+".svg",Exporter.MIME_SVG,
+            Exporter.svgFor(board,exportOpt).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        else saveToDevice(base+".png",Exporter.MIME_PNG,Exporter.pngBytes(board,exportOpt));}
+      catch(Exception e){toast("Export failed");}});
+    TextView cp=new TextView(this); cp.setText("Copy"); cp.setTextSize(13);
+    cp.setTextColor(ink()); cp.setGravity(Gravity.CENTER);
+    cp.setBackground(card(dark?0xFF303039:0xFFF1F0FF,10)); cp.setPadding(dp(14),dp(11),dp(14),dp(11));
+    cp.setOnClickListener(v->{dismissOverlay();
+      if("SVG".equals(exportFmt)){
+        android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        if(cm!=null)cm.setPrimaryClip(android.content.ClipData.newPlainText("board.svg",Exporter.svgFor(board,exportOpt)));
+        toast("SVG copied");
+      }else{if(!Exporter.sharePng(this,board,exportOpt))toast("Export failed");}});
+    btns.addView(dl,new LinearLayout.LayoutParams(0,-2,1f));
+    LinearLayout.LayoutParams cbp=new LinearLayout.LayoutParams(-2,-2); cbp.leftMargin=dp(8);
+    btns.addView(cp,cbp); c.addView(btns);
+    showOverlay(c,326,Gravity.CENTER,0,0,0,0,640); }
   void saveToDevice(String name,String mime,byte[] bytes){
     pendingSaveBytes=bytes;pendingSaveName=name;
     try{startActivityForResult(Exporter.createDocumentIntent(mime,name),REQ_SAVE);}
@@ -1356,11 +1605,61 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
         board.onChange.run();board.invalidate();})
       .setNegativeButton("Cancel",null).show(); }
   void promptGenerate(boolean mermaid){
-    EditText input=new EditText(this);input.setHint(mermaid?"A[Start] --> B[End]":"A -> B -> C");
-    new AlertDialog.Builder(this).setTitle(mermaid?"Mermaid to Excalidraw":"Text to diagram").setView(input)
-      .setPositiveButton("Generate",(d,w)->{String s=input.getText().toString();
-        board.addEls(mermaid?Model.mermaid(s,60,240):Model.textToDiagram(s,60,240));})
-      .setNegativeButton("Cancel",null).show(); }
+    LinearLayout c=menuContent();
+    LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
+    TextView title=new TextView(this); title.setText(mermaid?"Mermaid to Excalidraw":"Text to diagram");
+    title.setTextSize(17); title.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
+    title.setTextColor(ink()); title.setPadding(dp(10),dp(6),dp(6),dp(6));
+    hdr.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
+    if(!mermaid){TextView ai=new TextView(this); ai.setText("AI"); ai.setTextSize(10);
+      ai.setTypeface(Typeface.DEFAULT_BOLD); ai.setTextColor(0xFF523A99);
+      ai.setBackground(fill(0xFFE7DDF5,12)); ai.setPadding(dp(7),dp(2),dp(7),dp(2)); hdr.addView(ai);}
+    FrameLayout x=iconCell("close",16,ink()); x.setOnClickListener(v->dismissOverlay());
+    hdr.addView(x,new LinearLayout.LayoutParams(dp(36),dp(36))); c.addView(hdr);
+    TextView desc=new TextView(this);
+    desc.setText(mermaid?"Flowcharts, Sequence, Class, State, ER, Gantt, Quadrant, and Timelines convert into editable elements."
+      :"Describe a diagram in plain language and insert it straight onto the canvas.");
+    desc.setTextSize(12); desc.setTextColor(muted()); desc.setPadding(dp(10),0,dp(10),dp(8)); c.addView(desc);
+    EditText input=new EditText(this);
+    input.setHint(mermaid?"flowchart TD\n  A[Start] --> B[End]":"Start -> Review -> Deploy");
+    input.setText(mermaid?"flowchart TD\n  A[Start] --> B[Process] --> C[Done]":"Start -> Process -> Done");
+    input.setTextSize(13); input.setTextColor(0xFFF1F5F9); input.setHintTextColor(0xFF64748B);
+    input.setTypeface(Typeface.MONOSPACE); input.setMinLines(5); input.setGravity(Gravity.TOP|Gravity.START);
+    input.setBackground(card(0xFF141821,10)); input.setPadding(dp(12),dp(10),dp(12),dp(10));
+    TextView preview=new TextView(this); preview.setTextSize(12); preview.setTextColor(ink());
+    preview.setTypeface(Typeface.MONOSPACE); preview.setPadding(dp(12),dp(14),dp(12),dp(14));
+    preview.setBackground(card(dark?0xFF1A1A20:0xFFF5F5FA,10)); preview.setVisibility(View.GONE);
+    FrameLayout body=new FrameLayout(this);
+    body.addView(input,new FrameLayout.LayoutParams(-1,-2));
+    body.addView(preview,new FrameLayout.LayoutParams(-1,dp(120)));
+    LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-1,-2); blp.setMargins(dp(10),dp(4),dp(10),dp(8));
+    LinearLayout tabs=new LinearLayout(this); tabs.setOrientation(LinearLayout.HORIZONTAL); tabs.setPadding(dp(10),0,dp(10),dp(4));
+    TextView tEd=new TextView(this), tPr=new TextView(this);
+    Runnable[] setTab=new Runnable[2];
+    setTab[0]=()->{input.setVisibility(View.VISIBLE);preview.setVisibility(View.GONE);
+      tEd.setBackground(fill(uiAccent(),8));tEd.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+      tPr.setBackground(card(dark?0xFF303039:0xFFF1F0FF,8));tPr.setTextColor(ink());};
+    setTab[1]=()->{String s=input.getText().toString().trim();
+      List<Model.El> gen=mermaid?Model.mermaid(s,0,0):Model.textToDiagram(s,0,0);
+      preview.setText("Preview ready: "+gen.size()+" editable canvas element(s)\n\n"+s);
+      input.setVisibility(View.GONE);preview.setVisibility(View.VISIBLE);
+      tPr.setBackground(fill(uiAccent(),8));tPr.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+      tEd.setBackground(card(dark?0xFF303039:0xFFF1F0FF,8));tEd.setTextColor(ink());};
+    tEd.setText("Editor"); tEd.setTextSize(12); tEd.setGravity(Gravity.CENTER); tEd.setPadding(dp(8),dp(7),dp(8),dp(7));
+    tPr.setText("Preview"); tPr.setTextSize(12); tPr.setGravity(Gravity.CENTER); tPr.setPadding(dp(8),dp(7),dp(8),dp(7));
+    tEd.setOnClickListener(v->setTab[0].run()); tPr.setOnClickListener(v->setTab[1].run());
+    tabs.addView(tEd,new LinearLayout.LayoutParams(0,-2,1f));
+    LinearLayout.LayoutParams prp=new LinearLayout.LayoutParams(0,-2,1f); prp.leftMargin=dp(6);
+    tabs.addView(tPr,prp); setTab[0].run();
+    c.addView(tabs); c.addView(body,blp);
+    TextView ins=new TextView(this); ins.setText("Insert →"); ins.setTextSize(13);
+    ins.setTypeface(Typeface.DEFAULT_BOLD); ins.setTextColor(dark?0xFF141312:0xFFFFFFFF);
+    ins.setBackground(fill(uiAccent(),10)); ins.setPadding(dp(18),dp(10),dp(18),dp(10));
+    ins.setOnClickListener(v->{dismissOverlay();String s=input.getText().toString();
+      board.addEls(mermaid?Model.mermaid(s,60,240):Model.textToDiagram(s,60,240));});
+    LinearLayout foot=new LinearLayout(this); foot.setGravity(Gravity.END); foot.setPadding(dp(10),0,dp(10),dp(8));
+    foot.addView(ins); c.addView(foot);
+    showOverlay(c,326,Gravity.CENTER,0,0,0,0,420); }
   void webEmbed(){ EditText input=new EditText(this);input.setHint("https://…");
     new AlertDialog.Builder(this).setTitle("Web Embed").setView(input)
       .setPositiveButton("Add",(d,w)->{Model.El e=new Model.El(Model.Type.FRAME,80,200,320,200);
@@ -1376,16 +1675,30 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       lastKnownElIds=currentElIds();
       logHarness("action","reset-canvas verified empty="+board.els.isEmpty());})
     .setNegativeButton("Cancel",null).show();}
-  void showHelp(){new AlertDialog.Builder(this).setTitle("Offline tools")
-    .setMessage("Everything on the board works offline: draw, shapes, text, sticky, frame, image, "
-      +"library tiles/import/export, group, lock, flip, align, lasso, zen, view mode, snap, "
-      +"properties, find, zoom, chats & boards, text-to-diagram, Mermaid, laser, bucket, "
-      +"eraser, undo/redo, save, export (PNG/SVG/scene/JSON with options), share.\n\n"
-      +"Welcome screen: Open loads a board/library/chats file, Help shows this.\n"
-      +"Long-press a library tile to rename/duplicate/delete it. "
-      +"Long-press a toolbar tool for the full properties panel.\n\n"
-      +"Only AI Assist needs internet. Meta Direct uses your key; Meta via Cloudflare uses the server key. No silent fallback.")
-    .setPositiveButton("OK",null).show();}
+  void showHelp(){
+    LinearLayout c=menuContent();
+    LinearLayout hdr=new LinearLayout(this); hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
+    TextView title=new TextView(this); title.setText("Help"); title.setTextSize(18);
+    title.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD)); title.setTextColor(ink());
+    title.setPadding(dp(10),dp(6),dp(10),dp(6)); hdr.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
+    FrameLayout x=iconCell("close",16,ink()); x.setOnClickListener(v->dismissOverlay());
+    hdr.addView(x,new LinearLayout.LayoutParams(dp(36),dp(36))); c.addView(hdr);
+    heading(c,"TOOLS",false);
+    String tools="Hand (H) · Selection (V/1) · Rectangle (R/2) · Diamond (D/3)\n"
+      +"Ellipse (O/4) · Arrow (A/5) · Line (L/6) · Draw (P/7)\n"
+      +"Text (T/8) · Sticky note (N) · Insert image (9) · Eraser (E/0)\n"
+      +"Frame tool (F) · Laser pointer (K) · Bucket fill (B)";
+    TextView tv1=new TextView(this); tv1.setText(tools); tv1.setTextSize(12); tv1.setTextColor(ink());
+    tv1.setLineSpacing(0,1.4f); tv1.setPadding(dp(10),dp(2),dp(10),dp(8)); c.addView(tv1);
+    heading(c,"EDITOR",false);
+    String ed="Two-finger drag: Pan & Zoom canvas\n"
+      +"Tap drawing tool or selection: Shape properties\n"
+      +"Long-press Pencil: Pencil types\n"
+      +"White Sparkles FAB: Open AI Assist workspace\n"
+      +"All drawing tools work offline; AI Assist needs internet.";
+    TextView tv2=new TextView(this); tv2.setText(ed); tv2.setTextSize(12); tv2.setTextColor(muted());
+    tv2.setLineSpacing(0,1.4f); tv2.setPadding(dp(10),dp(2),dp(10),dp(10)); c.addView(tv2);
+    showOverlay(c,320,Gravity.CENTER,0,0,0,0,460); }
   void toggleTheme(){dark=!dark;board.setDark(dark);washCache=null;
     getSharedPreferences("board",MODE_PRIVATE).edit().putBoolean("dark",dark).apply();
     boolean assistOpen=assist!=null&&assist.getParent()!=null;
@@ -1404,13 +1717,14 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
       assist.setHostHooks(new AssistPanel.HostHooks(){
         public boolean onCloseRequested(){closeAssist();return true;}
         public boolean onToolbarToggleRequested(boolean show){
-          // dots: expand/collapse bottom toolbar + undo/redo underneath the composer
-          mobileToolbarOpen=show;
-          applyZenView();
-          if(assist!=null&&assist.getLayoutParams() instanceof FrameLayout.LayoutParams){
-            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)assist.getLayoutParams();
-            lp.bottomMargin=dp(mobileToolbarOpen?113:8);
+          // chevron v docks Assist as a half-height sheet over the live board
+          assistDocked=show;
+          if(assist!=null&&assist.getParent()!=null){
+            int halfH=Math.round(frame.getHeight()*0.54f);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,assistDocked?halfH:-1);
+            lp.gravity=Gravity.BOTTOM;
             assist.setLayoutParams(lp);
+            applyZenView(); applySystemBars();
           }
           return true; }
         public boolean onAttachTextFileRequested(){
@@ -1428,11 +1742,12 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     hideSuggestionCloud();
     syncBoardToAssistChat();
     if(assist.getParent()==null)addAssist(); }
-  void addAssist(){ // bottom-anchored wrap-content: board above the composer stays live.
-    FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2);
-    ap.gravity=Gravity.BOTTOM;ap.setMargins(dp(4),0,dp(4),dp(mobileToolbarOpen?113:8));
-    assist.setElevation(dp(8)); // above board chrome elevation, no overlap paint-over
-    frame.addView(assist,ap);applyZenView();
+  void addAssist(){
+    assistDocked=false;
+    FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-1);
+    ap.gravity=Gravity.BOTTOM;
+    assist.setElevation(dp(12));
+    frame.addView(assist,ap);applyZenView();applySystemBars();
     if(!board.reducedMotion()){assist.setAlpha(0f);assist.setTranslationY(dp(24));
       assist.animate().alpha(1f).translationY(0).setDuration(260)
         .setInterpolator(new android.view.animation.PathInterpolator(0.2f,0.7f,0.2f,1f))

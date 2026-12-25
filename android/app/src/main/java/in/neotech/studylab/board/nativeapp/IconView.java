@@ -92,6 +92,13 @@ public class IconView extends View {
         p.setStyle(Paint.Style.FILL);p.setColor(0xFFFFB84D);spark(cv,19.5f,4.5f,2.6f);
         p.setColor(0xFFFF7BAC);spark(cv,4.8f,5.5f,1.8f);
         p.setColor(old); break; }
+      case "lock": rect(cv,5,11,14,10,2);path(cv,8,11,8,7.5f,12,4,16,7.5f,16,11);break;
+      case "unlock": rect(cv,5,11,14,10,2);path(cv,8,11,8,7.5f,12,4,15.5f,6.5f);break;
+      case "minimap": rect(cv,3,5,18,14,2);rect(cv,12,11,6,5,1);break;
+      case "search": circ(cv,10.5f,10.5f,6.5f);line(cv,15.5f,15.5f,20.5f,20.5f);break;
+      case "pin": line(cv,12,17,12,21);path(cv,8,4,16,4,15,10,18,13,18,15,6,15,6,13,9,10,8,4);break;
+      case "copy": rect(cv,9,9,11,11,2);path(cv,5,15,4,15,4,4,15,4,15,5);break;
+      case "download": line(cv,12,4,12,15);path(cv,7.5f,10.5f,12,15,16.5f,10.5f);path(cv,4,17,4,20,20,20,20,17);break;
       default: circ(cv,12,12,8);
     }
   }

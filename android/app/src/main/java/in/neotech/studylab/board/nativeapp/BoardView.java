@@ -35,6 +35,8 @@ public class BoardView extends View {
   public boolean toolbarHints=true;   // toolbar tooltips/content descriptions
   public boolean boxContain=false;    // marquee: false=overlap (native), true=contain
   public boolean trackpadInput=false; // wheel: false=zoom (mouse), true=pan (trackpad)
+  public boolean minimap=false;       // corner overview minimap
+  public boolean showProps=true;      // contextual shape properties sheet
   public Integer canvasBackground=null; // null = theme background
   public float gridSize=40f;
   public float camX=0,camY=0,zoom=1f;
@@ -284,7 +286,7 @@ public class BoardView extends View {
   // ---- drawing ------------------------------------------------------------------
   @Override protected void onDraw(Canvas cv){
     reconcileSelection();
-    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF15171B:0xFFF7F8FB)); // --bd-canvas-neutral
+    cv.drawColor(canvasBackground!=null?canvasBackground:(dark?0xFF121212:0xFFFFFFFF)); // MD spec §2.3
     // Welcome is a fixed screen-space overlay (like Excalidraw's): it must not
     // pan/zoom with the camera, so draw it before the camera transform.
     if(els.isEmpty()&&current==null&&draftEl==null)drawWelcome(cv);
@@ -326,6 +328,27 @@ public class BoardView extends View {
       postInvalidateDelayed(100);}
     cv.restore();
     drawPointer(cv);
+    if(minimap)drawMinimap(cv);
+  }
+  void drawMinimap(Canvas cv){
+    float d=getResources().getDisplayMetrics().density;
+    float mw=120*d,mh=82*d,ml=12*d,mb=64*d,mt=getHeight()-mb-mh,mr=ml+mw;
+    if(mt<60*d)return;
+    p.setStyle(Paint.Style.FILL);p.setPathEffect(null);p.setColor(dark?0xE6232329:0xE6FFFFFF);
+    cv.drawRoundRect(ml,mt,mr,mt+mh,10*d,10*d,p);
+    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(d);p.setColor(dark?0xFF3A3A44:0xFFD8D8E4);
+    cv.drawRoundRect(ml,mt,mr,mt+mh,10*d,10*d,p);
+    float vl=wx(0),vt=wy(0),vr=wx(getWidth()),vb=wy(getHeight());
+    float minX=vl,minY=vt,maxX=vr,maxY=vb;
+    for(Model.El e:els){float[] b=e.bounds();minX=Math.min(minX,b[0]);minY=Math.min(minY,b[1]);maxX=Math.max(maxX,b[2]);maxY=Math.max(maxY,b[3]);}
+    float pad=80;minX-=pad;minY-=pad;maxX+=pad;maxY+=pad;
+    float s=Math.min((mw-12*d)/Math.max(1,maxX-minX),(mh-12*d)/Math.max(1,maxY-minY));
+    float ox=ml+6*d+(mw-12*d-(maxX-minX)*s)/2f,oy=mt+6*d+(mh-12*d-(maxY-minY)*s)/2f;
+    p.setStyle(Paint.Style.FILL);
+    for(Model.El e:els){float[] b=e.bounds();p.setColor(dark?0x99A8A5FF:0x996965DB);
+      cv.drawRect(ox+(b[0]-minX)*s,oy+(b[1]-minY)*s,ox+(b[2]-minX)*s,oy+(b[3]-minY)*s,p);}
+    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f*d);p.setColor(0xFFA8A5FF);
+    cv.drawRect(ox+(vl-minX)*s,oy+(vt-minY)*s,ox+(vr-minX)*s,oy+(vb-minY)*s,p);
   }
   /** Highlight/laser rings (world space, inside camera transform). */
   void drawPulses(Canvas cv){
