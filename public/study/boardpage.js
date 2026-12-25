@@ -1542,7 +1542,7 @@
   var BOARD_TOOL_KNOWLEDGE =
     "Chat management: action: list-chats | action: delete-chat current or exact chat ID/title | action: delete-all-chats. The host requests explicit approval for chat deletion; canvas clear is separate. " +
     "Board capabilities: Excalidraw tools accept [[draw]]...[[/draw]] DSL statements. Tool, action and toggle directives control native UI. " +
-    "EXACT FORM (copy it; NEVER a code fence, never ```excalidraw, never raw JSON): [[draw]]\ntitle: Firmware\nfw[Firmware|service]\ntext def[Stored in flash memory; controls the hardware]\nfw -> def\n[[/draw]] One statement per line, labels on one line. Put the explanation INSIDE the draw block as text/sticky/shape labels; after the block write ONE short chat line only and do not repeat the board content in chat. Chat-only text does not change the board. " +
+    "FORM THAT WORKS BEST (the host reads this shape; other shapes are salvaged where possible): [[draw]]\ntitle: Firmware\nfw[Firmware|service]\ntext def[Stored in flash memory; controls the hardware]\nfw -> def\n[[/draw]] One statement per line, labels on one line. Explanations written inside the draw block as text/sticky/shape labels land on the board itself; chat text around it is just conversation. Chat-only text does not change the board. " +
     "TOOLS: hand (pan/move canvas by dragging; DSL: zoom: a|all moves camera) | selection arrow (tap/drag to select, move, resize elements; DSL: lasso: a, b selects elements) | pencil/freedraw (hand-drawn strokes; DSL: sketch id[Curve], or free path/curve/poly strokes in SKETCH below) | eraser (tap element to delete it; DSL: erase: a, clear: deletes all elements, chat stays) | rectangle (box/step/service; DSL: id[Label|kind]; also diamond id{Question?} decision, ellipse id((Label)) start/end/state, rounded id(Label) soft box -- shape variants of same family) | arrow (connect/flow; DSL: a -> b, a ->|label| b labelled, a ~> b curved, a -.-> b dashed/optional, a ==> b thick/main, a <-> b two-way; line a -- b plain connector/divider) | text A (free label/title; DSL: text id[Caption]) | more three-dots (opens More tools menu below). " +
     "MORE TOOLS: Insert image (action: insert-image <url> places a real picture, tool: image opens picker; DSL: image id[Label] placeholder) | Sticky note (note pinned on board; DSL: sticky id[Text] or note: text) | Frame tool (section/group boundary around elements; DSL: frame id[Name] {a, b}) | Web Embed (embed a web page/link on canvas; action: web-embed <url> places it, tool: web embed selects the tool) | Draw to shape (rough hand stroke auto-cleaned into shape; DSL: sketch or the clean shape directly) | Laser pointer (temporary pointer trail to point at things; DSL: laser: a pulses on element, highlight: a rings it) | Bucket fill (fill closed shape with colour; DSL: kind on rectangle e.g. id[Label|service] gives coloured fill) | Generate > Text to diagram AI (Excalidraw built-in text-to-diagram; you do this natively via [[draw]]) | Generate > Mermaid to Excalidraw (paste Mermaid code, becomes diagram; you can output equivalent [[draw]] instead). " +
     "SIDEBAR: Find tab (magnifier; 'Find text on canvas...' search box jumps to matching text) | Library tab (book icon; saved shape library, 'No items added yet...' when empty, 'Browse libraries' button opens original Excalidraw libraries to download shapes, three-dots for library options; you CAN open it (action: open-library), browse (action: browse-libraries), add a library (action: add-library <url>) and insert any item (action: insert-library <number from library list in board state>)). " +
@@ -2644,12 +2644,54 @@
   // reaches the model next turn as a compact updates line, diffed
   // against the last board state sent. Information, not a rule.
   function libraryItemSummary(it, idx) {
-    var els = (it && it.elements) || [], types = {};
-    els.forEach(function (e) { if (e && e.type) types[e.type] = (types[e.type] || 0) + 1; });
+    // Icon-pack knowledge for the model (owner 2026-12-25): what the
+    // item is called, what text it carries, what it is made of, its
+    // colours and size -- compact, from metadata already on hand.
+    var els = (it && it.elements) || [], types = {}, cols = {};
+    var x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+    els.forEach(function (e) {
+      if (!e) return;
+      if (e.type) types[e.type] = (types[e.type] || 0) + 1;
+      [e.strokeColor, e.backgroundColor].forEach(function (c) {
+        if (c && c !== "transparent") cols[c] = (cols[c] || 0) + 1;
+      });
+      if (isFinite(e.x) && isFinite(e.y)) {
+        x1 = Math.min(x1, e.x); y1 = Math.min(y1, e.y);
+        x2 = Math.max(x2, e.x + (e.width || 0)); y2 = Math.max(y2, e.y + (e.height || 0));
+      }
+    });
     var texts = els.map(elText).filter(Boolean).slice(0, 2);
+    var name = String((it && it.name) || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    var topCols = Object.keys(cols).sort(function (a, b) { return cols[b] - cols[a]; }).slice(0, 3);
     return "library[" + (idx + 1) + "] id=" + ((it && it.id) || "?") +
+      (name ? " name=\"" + name + "\"" : "") +
       " kind=" + (Object.keys(types).map(function (k) { return k + ":" + types[k]; }).join(",") || "empty") +
+      (topCols.length ? " colours=" + topCols.join(",") : "") +
+      (x2 > x1 ? " size=" + Math.round(x2 - x1) + "x" + Math.round(y2 - y1) : "") +
       (texts.length ? " \"" + texts.join(" / ").slice(0, 80) + "\"" : "");
+  }
+  // Internal background notifications (owner 2026-12-25): the host
+  // watches the board/library while idle; anything new queues a small
+  // internal notification for the model only. The model does not run
+  // or spend while idle -- queued notifications are delivered inside
+  // its next turn's board state, once, and logged queued/delivered.
+  function queueNotify(kind, text, ids) {
+    if (!S) return;
+    S._notifyQueue = S._notifyQueue || [];
+    S._notifyQueue.push({ at: Date.now(), kind: kind, text: text, ids: ids || [] });
+    if (S._notifyQueue.length > 40) S._notifyQueue = S._notifyQueue.slice(-40);
+    blog("notify", "queued for model: " + text.slice(0, 200));
+  }
+  function drainNotify() {
+    var q = (S && S._notifyQueue) || [];
+    if (!q.length) return { bits: [], ids: {} };
+    S._notifyQueue = [];
+    var ids = {};
+    q.forEach(function (n) { (n.ids || []).forEach(function (id) { ids[id] = 1; }); });
+    blog("notify", "delivered " + q.length + " queued notification(s) to model");
+    return { bits: q.map(function (n) {
+      return "[" + new Date(n.at).toLocaleTimeString() + "] " + n.text;
+    }), ids: ids };
   }
   function boardUpdatesText(st, els) {
     var lib = Array.isArray(S.library) ? S.library : [];
@@ -2660,10 +2702,12 @@
       !!st.zenModeEnabled, !!st.viewModeEnabled, st.viewBackgroundColor].join("|");
     var seen = S._seenBoard;
     S._seenBoard = { lib: libIds, els: elIds, tool: toolSig };
-    if (!seen) return ""; // first state sent is the baseline, not an update
-    var bits = [];
+    var queued = drainNotify();
+    if (!seen) return queued.bits.length ?
+      "notifications since your last turn: " + queued.bits.join("; ") : "";
+    var bits = queued.bits.slice();
     lib.forEach(function (it, i) {
-      if (it && it.id && !seen.lib[it.id])
+      if (it && it.id && !seen.lib[it.id] && !queued.ids[it.id])
         bits.push("NEW library item loaded: " + libraryItemSummary(it, i) +
           " (place it with action: insert-library " + (i + 1) + ")");
     });
@@ -2671,7 +2715,7 @@
       if (!libIds[id]) bits.push("library item removed: id=" + id);
     });
     var added = Object.keys(elIds).filter(function (id) {
-      return !seen.els[id] && !(elIds[id].customData && elIds[id].customData.slOwner === "teacher");
+      return !seen.els[id] && !queued.ids[id] && !(elIds[id].customData && elIds[id].customData.slOwner === "teacher");
     });
     if (added.length) bits.push("user added " + added.length + " element(s): " +
       added.slice(0, 12).map(function (id) {
@@ -2682,7 +2726,7 @@
     if (removed.length) bits.push("elements removed: " + removed.slice(0, 12).join(",") +
       (removed.length > 12 ? ", +" + (removed.length - 12) + " more" : ""));
     if (seen.tool !== toolSig) bits.push("tool/toggles now: " + toolSig.replace(/\|/g, " "));
-    return bits.length ? "updates since your last turn: " + bits.join("; ") : "";
+    return bits.length ? "notifications/updates since your last turn: " + bits.join("; ") : "";
   }
   function boardFullStateText(scope) {
     // Everything the AI can see: appState (tool/toggles/menus/dialogs/
@@ -3535,6 +3579,17 @@
     var known = {};
     prev.forEach(function (it) { if (it && it.id) known[it.id] = 1; });
     var fresh = items.filter(function (it) { return it && it.id && !known[it.id]; });
+    fresh.forEach(function (it) {
+      queueNotify("library-new", "NEW library item loaded: " +
+        libraryItemSummary(it, items.indexOf(it)) +
+        " (place it with action: insert-library " + (items.indexOf(it) + 1) + ")", [it.id]);
+    });
+    var nowIds = {};
+    items.forEach(function (it) { if (it && it.id) nowIds[it.id] = 1; });
+    prev.forEach(function (it) {
+      if (it && it.id && !nowIds[it.id])
+        queueNotify("library-removed", "library item removed: id=" + it.id, [it.id]);
+    });
     if (fresh.length) maybeSuggestLibrary(fresh, items);
   }
   function maybeSuggestLibrary(fresh, lib) {
@@ -3552,9 +3607,9 @@
     if (Math.random() > 0.6) return;
     S._suggestLastAt = Date.now();
     var texts = (item.elements || []).map(elText).filter(Boolean);
-    var name = texts[0] || ("library item " + (idx + 1));
+    var name = String(item.name || "").trim() || texts[0] || ("library item " + (idx + 1));
     S._suggestPrompt = "Use the new library item " + (idx + 1) +
-      (texts[0] ? " (\"" + texts[0].slice(0, 60) + "\")" : "") +
+      " (\"" + name.slice(0, 60) + "\")" +
       " and make something like this on the board";
     var chip = S.el.querySelector(".bd-suggest");
     if (!chip) return;
@@ -3582,6 +3637,24 @@
       if (S !== mine) { clearInterval(mine._watchTimer); return; }
       if (document.hidden || S.busy || S.importingLib) return;
       syncLibrary();
+      try {
+        var els = sceneElements(), ids = {};
+        els.forEach(function (e) { if (e && e.id && !e.isDeleted) ids[e.id] = e; });
+        var prevIds = S._watchElIds;
+        S._watchElIds = ids;
+        if (prevIds) {
+          var added = Object.keys(ids).filter(function (id) {
+            return !prevIds[id] && !(ids[id].customData &&
+              ids[id].customData.slOwner === "teacher");
+          });
+          if (added.length) queueNotify("board-added",
+            "user added " + added.length + " element(s) on the board: " +
+            added.slice(0, 8).map(function (id) {
+              var e = ids[id], t = elText(e);
+              return e.type + " " + id + (t ? " \"" + t.slice(0, 40) + "\"" : "");
+            }).join(", "), added);
+        }
+      } catch (e) {}
     }, 4000);
   }
   function stopBoardWatcher() {

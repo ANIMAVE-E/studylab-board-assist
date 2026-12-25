@@ -247,11 +247,17 @@ S.api.api.updateScene({ elements: [
   { id: 'u1', type: 'freedraw', x: 300, y: 200, width: 80, height: 40 }] })
 const full2 = T.boardFullStateText()
 check('updates: new library item flagged with kind/text',
-  /updates since your last turn/.test(full2) && /NEW library item loaded/.test(full2) &&
+  /notifications\/updates since your last turn/.test(full2) && /NEW library item loaded/.test(full2) &&
   /lib2/.test(full2) && /Mango icon/.test(full2) && /insert-library 2/.test(full2))
 check('updates: user-added element reported',
   /user added 1 element/.test(full2) && /freedraw u1/.test(full2))
-check('updates: consumed once, not repeated', !/updates since/.test(T.boardFullStateText()))
+check('updates: consumed once, not repeated', !/since your last turn/.test(T.boardFullStateText()))
+check('notify queue: queued/delivered logged, watcher detects additions',
+  /queueNotify/.test(bp) && /queued for model/.test(bp) &&
+  /delivered .* queued notification/.test(bp) && /_watchElIds/.test(bp) &&
+  /library-new/.test(bp))
+check('icon knowledge: name/colours/size in summary',
+  /name=\\"/.test(bp) && /colours=/.test(bp) && /size=/.test(bp))
 check('suggestion cloud + watcher present, throttled/random, no auto-send',
   /bd-suggest/.test(bp) && /Shall I make something like this/.test(bp) &&
   /startBoardWatcher/.test(bp) && /Math\.random\(\) > 0\.6/.test(bp) &&
