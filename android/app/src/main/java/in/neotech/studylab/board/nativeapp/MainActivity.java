@@ -223,12 +223,14 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     FrameLayout lib=cardCell("library"); // added after stars so its touch cell wins the overlap
     FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(44));lp.gravity=Gravity.TOP|Gravity.RIGHT;lp.setMargins(0,dp(6),dp(6),0);
     lib.setOnClickListener(v->showLibrary()); frame.addView(lib,lp); chrome.add(lib);
-    // undo/redo: icon centres (322,763)/(358,763) in freeze, above toolbar
+    // undo/redo: exact live mobile measurements (32x32 buttons, 6dp gap, ~10dp above toolbar)
     LinearLayout ur=new LinearLayout(this); ur.setOrientation(LinearLayout.HORIZONTAL);
     undoBtn=iconCell("undo",16,muted()); redoBtn=iconCell("redo",16,muted());
     undoBtn.setOnClickListener(v->board.undo()); redoBtn.setOnClickListener(v->board.redo());
-    ur.addView(undoBtn,new LinearLayout.LayoutParams(dp(36),dp(44))); ur.addView(redoBtn,new LinearLayout.LayoutParams(dp(36),dp(44)));
-    FrameLayout.LayoutParams up=new FrameLayout.LayoutParams(-2,-2);up.gravity=Gravity.BOTTOM|Gravity.RIGHT;up.setMargins(0,0,dp(14),dp(59));
+    ur.addView(undoBtn,new LinearLayout.LayoutParams(dp(32),dp(32)));
+    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(32),dp(32)); rp.leftMargin=dp(6);
+    ur.addView(redoBtn,rp);
+    FrameLayout.LayoutParams up=new FrameLayout.LayoutParams(-2,-2);up.gravity=Gravity.BOTTOM|Gravity.RIGHT;up.setMargins(0,0,dp(14),dp(66));
     frame.addView(ur,up); chrome.add(ur); undoRedo=ur;
     // zoom pill top-right, same size/style as Kaju connection pill:
     // horizontal [− 100% +], tap % for fit/levels
@@ -1407,7 +1409,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
           applyZenView();
           if(assist!=null&&assist.getLayoutParams() instanceof FrameLayout.LayoutParams){
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)assist.getLayoutParams();
-            lp.bottomMargin=dp(mobileToolbarOpen?104:10);
+            lp.bottomMargin=dp(mobileToolbarOpen?113:8);
             assist.setLayoutParams(lp);
           }
           return true; }
@@ -1428,7 +1430,7 @@ public class MainActivity extends Activity implements ConnectorBridge.Host {
     if(assist.getParent()==null)addAssist(); }
   void addAssist(){ // bottom-anchored wrap-content: board above the composer stays live.
     FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2);
-    ap.gravity=Gravity.BOTTOM;ap.setMargins(dp(4),0,dp(4),dp(mobileToolbarOpen?104:10));
+    ap.gravity=Gravity.BOTTOM;ap.setMargins(dp(4),0,dp(4),dp(mobileToolbarOpen?113:8));
     assist.setElevation(dp(8)); // above board chrome elevation, no overlap paint-over
     frame.addView(assist,ap);applyZenView();
     if(!board.reducedMotion()){assist.setAlpha(0f);assist.setTranslationY(dp(24));
