@@ -1195,12 +1195,14 @@ gw -> queue`)
       !badUpd.ok && badUpd.error.code === 'unknown_id' &&
       !stuUpd.ok && stuUpd.error.code === 'permission_required' &&
       board.observe().elements.find((e) => e.id === 'mine').text === 'My box')
+    // Owner direction 2026-12-25: no ownership restriction on erase
+    // (model could not erase library icons it inserted itself).
     const stuErase = board.execute({ turnId: 't3', actionId: 'e0',
-      expectedRevision: board.revision(), op: 'erase', payload: { id: 'mine' } })
+      expectedRevision: board.revision(), op: 'erase', payload: { id: 'lib1' } })
     const clear = board.execute({ turnId: 't3', actionId: 'e0b',
       expectedRevision: board.revision(), op: 'erase', payload: { scope: 'board' } })
-    check('n4 erase: student id + clear-all need explicit permission',
-      !stuErase.ok && stuErase.error.code === 'permission_required' &&
+    check('n4 erase: exact id free (library/student), clear-all still needs explicit permission',
+      stuErase.ok && !f.live().some((e) => e.id === 'lib1') &&
       !clear.ok && clear.error.code === 'permission_required' &&
       f.live().some((e) => e.id === 'mine'))
     const oldRelationRev = board.revision()

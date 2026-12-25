@@ -2689,9 +2689,40 @@
   function queueNotify(kind, text, ids) {
     if (!S) return;
     S._notifyQueue = S._notifyQueue || [];
-    S._notifyQueue.push({ at: Date.now(), kind: kind, text: text, ids: ids || [] });
+    // Coalesce repeated library notifications into the one queued
+    // summary (a 200-item pack must not queue/blog 200 entries and
+    // blow up the next model input -- log 2026-12-25: 201 notifies,
+    // input 42939 cached 0). Ids merge so dedupe still works.
+    if (kind === "library-new" || kind === "library-removed") {
+      var prior = S._notifyQueue.filter(function (n) { return n.kind === kind; })[0];
+      if (prior) {
+        prior.ids = (prior.ids || []).concat(ids || []);
+        if (prior.text.indexOf(text) < 0 && prior.text.length < 1200)
+          prior.text += "; " + text;
+        else if (prior.text.indexOf("more library") < 0)
+          prior.text += "; more library changes (see library list)";
+        return;
+      }
+    }
+    S._notifyQueue.push({ at: Date.now(), kind: kind, text: String(text).slice(0, 1600), ids: ids || [] });
     if (S._notifyQueue.length > 40) S._notifyQueue = S._notifyQueue.slice(-40);
     blog("notify", "queued for model: " + text.slice(0, 200));
+  }
+  // One capped summary for a batch of newly loaded library items.
+  function libraryBatchSummary(fresh, lib) {
+    if (fresh.length === 1) {
+      var it = fresh[0], i = lib.indexOf(it);
+      return "NEW library item loaded: " + libraryItemSummary(it, i) +
+        " (place it with action: insert-library " + (i + 1) + ")";
+    }
+    var names = fresh.slice(0, 12).map(function (it) {
+      var i = lib.indexOf(it);
+      var nm = String(it.name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      return "library[" + (i + 1) + "]" + (nm ? " \"" + nm + "\"" : " id=" + it.id);
+    });
+    return "NEW library items loaded: " + fresh.length + " item(s): " +
+      names.join(", ") + (fresh.length > 12 ? ", +" + (fresh.length - 12) + " more" : "") +
+      " (full inventory in the paged library list below; place any with action: insert-library <number>)";
   }
   function drainNotify() {
     var q = (S && S._notifyQueue) || [];
@@ -2715,14 +2746,13 @@
     if (!seen) return queued.bits.length ?
       "notifications since your last turn: " + queued.bits.join("; ") : "";
     var bits = queued.bits.slice();
-    lib.forEach(function (it, i) {
-      if (it && it.id && !seen.lib[it.id] && !queued.ids[it.id])
-        bits.push("NEW library item loaded: " + libraryItemSummary(it, i) +
-          " (place it with action: insert-library " + (i + 1) + ")");
-    });
-    Object.keys(seen.lib).forEach(function (id) {
-      if (!libIds[id]) bits.push("library item removed: id=" + id);
-    });
+    var freshLib = lib.filter(function (it) {
+      return it && it.id && !seen.lib[it.id] && !queued.ids[it.id]; });
+    if (freshLib.length) bits.push(libraryBatchSummary(freshLib, lib));
+    var goneLib = Object.keys(seen.lib).filter(function (id) { return !libIds[id]; });
+    if (goneLib.length) bits.push("library item(s) removed: " + goneLib.length +
+      " (" + goneLib.slice(0, 12).join(",") +
+      (goneLib.length > 12 ? ", +" + (goneLib.length - 12) + " more" : "") + ")");
     var added = Object.keys(elIds).filter(function (id) {
       return !seen.els[id] && !queued.ids[id] && !(elIds[id].customData && elIds[id].customData.slOwner === "teacher");
     });
@@ -2735,7 +2765,9 @@
     if (removed.length) bits.push("elements removed: " + removed.slice(0, 12).join(",") +
       (removed.length > 12 ? ", +" + (removed.length - 12) + " more" : ""));
     if (seen.tool !== toolSig) bits.push("tool/toggles now: " + toolSig.replace(/\|/g, " "));
-    return bits.length ? "notifications/updates since your last turn: " + bits.join("; ") : "";
+    if (!bits.length) return "";
+    var updText = "notifications/updates since your last turn: " + bits.join("; ");
+    return updText.length > 3000 ? updText.slice(0, 3000) + " …(capped; library inventory is paged below)" : updText;
   }
   function boardFullStateText(scope) {
     // Everything the AI can see: appState (tool/toggles/menus/dialogs/
@@ -2837,7 +2869,11 @@
     var sel = {};
     newEls.forEach(function (e) { sel[e.id] = true; });
     try {
-      api.updateScene({ elements: sceneElements().concat(newEls),
+      // Keep deleted tombstones in the scene handed back: dropping
+      // them leaves boundElements/binding refs dangling, which is
+      // what crashed Excalidraw reading 'boundElements' of undefined.
+      var existing = (typeof sceneElementsAll === "function" && sceneElementsAll()) || sceneElements();
+      api.updateScene({ elements: existing.concat(newEls),
         appState: { selectedElementIds: sel } });
     } catch (e) { return actFail(label, String(e && e.message || e)); }
     var after = sceneElements();
@@ -2847,6 +2883,49 @@
       ? actOk(label + ": placed " + placed + " element(s) [" +
           newEls.map(function (e) { return e.id; }).join(",") + "], selected (verified)")
       : actFail(label, "elements did not appear on board");
+  }
+  function elBounds(e) {
+    var xs = [e.x || 0, (e.x || 0) + (e.width || 0)];
+    var ys = [e.y || 0, (e.y || 0) + (e.height || 0)];
+    (Array.isArray(e.points) ? e.points : []).forEach(function (p) {
+      if (Array.isArray(p)) { xs.push((e.x || 0) + (p[0] || 0)); ys.push((e.y || 0) + (p[1] || 0)); } });
+    return { x1: Math.min.apply(null, xs), y1: Math.min.apply(null, ys),
+      x2: Math.max.apply(null, xs), y2: Math.max.apply(null, ys) };
+  }
+  // Free slot for a library insert: successive inserts must not pile
+  // on the same scroll+160,160 spot (user complaint x2, log
+  // 2026-12-25). Prefer the anchor, then right of / below existing
+  // work, nearest first; guaranteed fallback below everything.
+  function freeInsertSlot(w, h, anchorX, anchorY) {
+    var live = sceneElements().filter(function (e) {
+      return e && !e.isDeleted && !(e.customData && e.customData.slPulse); });
+    var boxes = live.map(elBounds), pad = 32;
+    function free(x, y) {
+      return !boxes.some(function (b) {
+        return x < b.x2 + pad && x + w + pad > b.x1 &&
+               y < b.y2 + pad && y + h + pad > b.y1; });
+    }
+    if (free(anchorX, anchorY)) return { x: anchorX, y: anchorY };
+    var cands = [];
+    boxes.forEach(function (b) {
+      cands.push({ x: b.x2 + 48, y: anchorY });
+      cands.push({ x: b.x2 + 48, y: b.y1 });
+      cands.push({ x: anchorX, y: b.y2 + 48 });
+      cands.push({ x: b.x1, y: b.y2 + 48 });
+    });
+    // Row scan rightwards from the anchor, wrapping below, covers
+    // uniform icon rows even when bounds above miss a slot.
+    for (var row = 0; row < 12; row++)
+      for (var col = 0; col < 8; col++)
+        cands.push({ x: anchorX + col * (w + 48), y: anchorY + row * (h + 48) });
+    cands.sort(function (a, b) {
+      var da = Math.abs(a.x - anchorX) + Math.abs(a.y - anchorY) * 1.6;
+      var db = Math.abs(b.x - anchorX) + Math.abs(b.y - anchorY) * 1.6;
+      return da - db; });
+    for (var i = 0; i < cands.length; i++)
+      if (free(cands[i].x, cands[i].y)) return cands[i];
+    var maxY = boxes.reduce(function (m, b) { return Math.max(m, b.y2); }, anchorY);
+    return { x: anchorX, y: maxY + 64 };
   }
   function insertLibraryItem(arg) {
     var lib = Array.isArray(S.library) ? S.library : [];
@@ -2863,25 +2942,116 @@
     if (!item) return actFail("insert-library", "no library item matches \"" + arg + "\"");
     var idMap = {}, groupMap = {};
     var clones = JSON.parse(JSON.stringify(item.elements || []))
-      .filter(function (e) { return e && !e.isDeleted; });
+      .filter(function (e) { return e && e.id && !e.isDeleted; });
+    if (!clones.length) return actFail("insert-library", "library item " + (idx + 1) + " has no live elements");
     clones.forEach(function (e) { idMap[e.id] = newElId("lib"); });
     var st = boardAppState() || {};
-    var minX = Math.min.apply(null, clones.map(function (e) { return e.x || 0; }));
-    var minY = Math.min.apply(null, clones.map(function (e) { return e.y || 0; }));
+    var rawBounds = clones.map(elBounds);
+    var minX = Math.min.apply(null, rawBounds.map(function (b) { return b.x1; }));
+    var minY = Math.min.apply(null, rawBounds.map(function (b) { return b.y1; }));
+    var itemW = Math.max.apply(null, rawBounds.map(function (b) { return b.x2; })) - minX;
+    var itemH = Math.max.apply(null, rawBounds.map(function (b) { return b.y2; })) - minY;
+    var slot = freeInsertSlot(Math.max(itemW, 1), Math.max(itemH, 1),
+      -(st.scrollX || 0) + 160, -(st.scrollY || 0) + 160);
+    // Model-inserted library work is teacher-owned (registered like
+    // appendSkeletons), so the model can later erase/move its own
+    // icons instead of hitting a student-owned block.
+    S.ownership = S.ownership || Object.create(null);
+    function remapBinding(b) {
+      if (!b || !idMap[b.elementId]) return null;
+      return Object.assign({}, b, { elementId: idMap[b.elementId] });
+    }
     clones.forEach(function (e) {
-      e.id = idMap[e.id];
-      e.x = (e.x || 0) - minX + (-(st.scrollX || 0) + 160);
-      e.y = (e.y || 0) - minY + (-(st.scrollY || 0) + 160);
-      if (e.containerId && idMap[e.containerId]) e.containerId = idMap[e.containerId];
-      if (e.frameId && idMap[e.frameId]) e.frameId = idMap[e.frameId];
-      if (Array.isArray(e.boundElements)) e.boundElements = e.boundElements
-        .filter(function (b) { return idMap[b.id]; })
-        .map(function (b) { return Object.assign({}, b, { id: idMap[b.id] }); });
-      if (Array.isArray(e.groupIds)) e.groupIds = e.groupIds.map(function (g) {
+      var oldId = e.id;
+      e.id = idMap[oldId];
+      e.x = (Number.isFinite(e.x) ? e.x : minX) - minX + slot.x;
+      e.y = (Number.isFinite(e.y) ? e.y : minY) - minY + slot.y;
+      e.width = Number.isFinite(e.width) ? Math.abs(e.width) : 0;
+      e.height = Number.isFinite(e.height) ? Math.abs(e.height) : 0;
+      // Normalize every field Excalidraw dereferences; library items
+      // in the wild omit boundElements/groupIds/bindings or point
+      // them at elements not in the item (crash: reading
+      // 'boundElements' of undefined, x9 in the 2026-12-25 log).
+      if (!Number.isFinite(e.angle)) e.angle = 0;
+      if (typeof e.strokeColor !== "string") e.strokeColor = "#1e1e1e";
+      if (typeof e.backgroundColor !== "string") e.backgroundColor = "transparent";
+      if (typeof e.fillStyle !== "string") e.fillStyle = "solid";
+      if (!Number.isFinite(e.strokeWidth)) e.strokeWidth = 2;
+      if (typeof e.strokeStyle !== "string") e.strokeStyle = "solid";
+      if (!Number.isFinite(e.roughness)) e.roughness = 1;
+      if (!Number.isFinite(e.opacity)) e.opacity = 100;
+      e.groupIds = (Array.isArray(e.groupIds) ? e.groupIds : []).map(function (g) {
         return groupMap[g] || (groupMap[g] = newElId("group")); });
-      e.version = (e.version || 1) + 1; e.updated = Date.now();
+      e.frameId = e.frameId && idMap[e.frameId] ? idMap[e.frameId] : null;
+      if (e.roundness === undefined) e.roundness = null;
+      if (!Number.isFinite(e.seed)) e.seed = Math.floor(Math.random() * 1e9);
+      e.isDeleted = false;
+      e.boundElements = Array.isArray(e.boundElements)
+        ? e.boundElements.filter(function (b) { return b && idMap[b.id]; })
+            .map(function (b) { return { id: idMap[b.id], type: b.type || "text" }; })
+        : null;
+      if (e.boundElements && !e.boundElements.length) e.boundElements = null;
+      e.containerId = e.containerId && idMap[e.containerId] ? idMap[e.containerId] : null;
+      e.startBinding = remapBinding(e.startBinding);
+      e.endBinding = remapBinding(e.endBinding);
+      if (e.start && typeof e.start === "object")
+        e.start = idMap[e.start.id] ? { id: idMap[e.start.id] } : null;
+      if (e.end && typeof e.end === "object")
+        e.end = idMap[e.end.id] ? { id: idMap[e.end.id] } : null;
+      if (["line", "arrow", "freedraw"].indexOf(e.type) >= 0) {
+        e.points = (Array.isArray(e.points) ? e.points : [[0, 0], [e.width || 10, e.height || 0]])
+          .filter(function (p) { return Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]); });
+        if (e.points.length < 2) e.points = [[0, 0], [e.width || 10, e.height || 0]];
+        if (e.startArrowhead === undefined) e.startArrowhead = null;
+        if (e.endArrowhead === undefined) e.endArrowhead = e.type === "arrow" ? "arrow" : null;
+      } else delete e.points;
+      if (e.type === "text") {
+        if (typeof e.text !== "string") e.text = String(e.originalText || "");
+        if (typeof e.originalText !== "string") e.originalText = e.text;
+        if (!Number.isFinite(e.fontSize)) e.fontSize = 20;
+        if (!Number.isFinite(e.fontFamily)) e.fontFamily = 1;
+        if (typeof e.textAlign !== "string") e.textAlign = "left";
+        if (typeof e.verticalAlign !== "string") e.verticalAlign = "top";
+        if (!Number.isFinite(e.lineHeight)) e.lineHeight = 1.25;
+      }
+      if (e.link === undefined) e.link = null;
+      if (typeof e.locked !== "boolean") e.locked = false;
+      delete e.fractionalIndex; // avoid duplicate ordering keys across inserts
+      var nonce = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : newElId("prov");
+      S.ownership[e.id] = nonce;
+      e.customData = Object.assign({}, e.customData || {},
+        { slOwner: "teacher", slLibrary: true, slLibraryItemId: item.id || null,
+          slProvenance: nonce });
+      e.version = (Number.isFinite(e.version) ? e.version : 1) + 1;
+      e.versionNonce = Math.floor(Math.random() * 2147483647);
+      e.updated = Date.now();
     });
-    return addElements(clones, "insert-library " + (idx + 1));
+    // Reciprocal links: a bound label / bound arrow must be named in
+    // its container's/endpoint's boundElements, and vice versa.
+    var byNewId = {};
+    clones.forEach(function (e) { byNewId[e.id] = e; });
+    function ensureBound(ownerId, boundId, type) {
+      var owner = byNewId[ownerId];
+      if (!owner || ownerId === boundId) return;
+      owner.boundElements = owner.boundElements || [];
+      if (!owner.boundElements.some(function (b) { return b.id === boundId; }))
+        owner.boundElements.push({ id: boundId, type: type });
+    }
+    clones.forEach(function (e) {
+      if (e.containerId) ensureBound(e.containerId, e.id, "text");
+      if (e.startBinding) ensureBound(e.startBinding.elementId, e.id, "arrow");
+      if (e.endBinding) ensureBound(e.endBinding.elementId, e.id, "arrow");
+      (e.boundElements || []).forEach(function (b) {
+        var bound = byNewId[b.id];
+        if (!bound) return;
+        if (b.type === "text" && bound.type === "text" && !bound.containerId)
+          bound.containerId = e.id;
+      });
+    });
+    var placed = addElements(clones, "insert-library " + (idx + 1));
+    if (placed.ok) placed.line += " at " + Math.round(slot.x) + "," + Math.round(slot.y) +
+      " (" + Math.round(itemW) + "x" + Math.round(itemH) + ", free slot, no overlap)";
+    return placed;
   }
   function loadSceneData(data, label) {
     var api = rawApi();
@@ -3587,17 +3757,16 @@
     var known = {};
     prev.forEach(function (it) { if (it && it.id) known[it.id] = 1; });
     var fresh = items.filter(function (it) { return it && it.id && !known[it.id]; });
-    fresh.forEach(function (it) {
-      queueNotify("library-new", "NEW library item loaded: " +
-        libraryItemSummary(it, items.indexOf(it)) +
-        " (place it with action: insert-library " + (items.indexOf(it) + 1) + ")", [it.id]);
-    });
+    if (fresh.length) queueNotify("library-new",
+      libraryBatchSummary(fresh, items), fresh.map(function (it) { return it.id; }));
     var nowIds = {};
     items.forEach(function (it) { if (it && it.id) nowIds[it.id] = 1; });
-    prev.forEach(function (it) {
-      if (it && it.id && !nowIds[it.id])
-        queueNotify("library-removed", "library item removed: id=" + it.id, [it.id]);
-    });
+    var gone = prev.filter(function (it) { return it && it.id && !nowIds[it.id]; });
+    if (gone.length) queueNotify("library-removed",
+      "library item(s) removed: " + gone.length + " (" +
+      gone.slice(0, 12).map(function (it) { return it.id; }).join(",") +
+      (gone.length > 12 ? ", +" + (gone.length - 12) + " more" : "") + ")",
+      gone.map(function (it) { return it.id; }));
     if (fresh.length) maybeSuggestLibrary(fresh, items);
   }
   function maybeSuggestLibrary(fresh, lib) {
@@ -5908,7 +6077,7 @@
       if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
       finishNativeTxn(tx,!!result.ok);
       syncCanonicalFromLive();
-      return Object.assign({},result,{actions:plan.actions,timing:{executeMs:Math.round(performance.now()-started)}});
+      return Object.assign({},result,{actions:plan.actions,warnings:plan.warnings||[],timing:{executeMs:Math.round(performance.now()-started)}});
     } catch(e) {
       if(current()){finishNativeTxn(tx,false);syncCanonicalFromLive();}
       return {ok:false,error:{message:String(e&&e.message||e)},actions:plan.actions,results:[],appliedIds:[]};
@@ -6017,7 +6186,7 @@
       // AI erase/clear-all is NOT a user reset: never delete the chat.
       S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
       S._lastAwarenessFit=null;
-      var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false, observedChanges=0;
+      var drawn = 0, drawErr = "", appliedIds = [], retainedBoard=false, observedChanges=0, drawNotes=[];
       var hasGeometry=got.lessons.some(function(l){return l.compiled.all.length>0;});
       if(S.panel&&mobileComposer())mobileDrawingStarted();
       for(var blockIndex=0;blockIndex<got.lessons.length;blockIndex++){
@@ -6040,6 +6209,7 @@
           observedChanges+=Object.keys(after).filter(function(id){return !before[id]||JSON.stringify(before[id])!==JSON.stringify(after[id]);}).length+
             Object.keys(before).filter(function(id){return !after[id];}).length;
           boardTraceDiff(before,after,ctx.qid);
+          if(r&&r.warnings&&r.warnings.length)drawNotes=drawNotes.concat(r.warnings);
           if(r&&r.ok){drawn++;appliedIds=appliedIds.concat(r.appliedIds||[]);}
           else drawErr=(r&&r.error&&(r.error.message||r.error.code))||Array.from(new Set((r&&r.results||[]).filter(function(x){return !x.ok;}).map(function(x){return x.error&&(x.error.message||x.error.code);}).filter(Boolean))).join("; ")||"board apply failed";
         }catch(e){drawErr=String(e&&e.message||e);}
@@ -6049,6 +6219,7 @@
       toolDirs.actions=(toolDirs.actions||[]).filter(function(a){return !["clear-board","clear-all","reset-canvas","reset"].includes(a.name);});
       executeToolDirectivesAsync(toolDirs).then(async function (toolRes) {
       if(retainedBoard)toolRes.lines.push("Existing diagram retained; added the new material on the board.");
+      drawNotes.forEach(function(n){toolRes.lines.push("Note: "+n);});
       if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen)return;
       var f=S._lastAwarenessFit;
       if(f) {
