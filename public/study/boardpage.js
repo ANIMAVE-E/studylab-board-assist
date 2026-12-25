@@ -4792,7 +4792,7 @@
   // is ever sent: entries are the same redacted rows shown locally.
   var BOARD_LOG_SESSION_KEY = "studylab:board-log-session-v1";
   var BOARD_LOG_SYNCED_KEY = "studylab:board-log-synced-v1";
-  var blogSync = { status: "Backend sync: not tried yet.", timer: 0, busy: false, seq: 0 };
+  var blogSync = { status: "Backend sync: not tried yet.", timer: 0, busy: false, seq: 0, off: false, fails: 0 };
   function blogSessionId() {
     try {
       var v = localStorage.getItem(BOARD_LOG_SESSION_KEY);
@@ -4809,11 +4809,12 @@
     blogSync.status = text; paintLog();
   }
   function blogScheduleSync() {
-    if (blogSync.timer) return;
-    blogSync.timer = setTimeout(function () { blogSync.timer = 0; blogFlushSync(); }, 4000);
+    if (blogSync.off || blogSync.timer) return;
+    var wait = blogSync.fails ? Math.min(4000 * Math.pow(2, blogSync.fails), 300000) : 4000;
+    blogSync.timer = setTimeout(function () { blogSync.timer = 0; blogFlushSync(); }, wait);
   }
   function blogFlushSync() {
-    if (blogSync.busy || typeof fetch !== "function") return;
+    if (blogSync.off || blogSync.busy || typeof fetch !== "function") return;
     var rows = blogRead(), syncedId = "";
     try { syncedId = localStorage.getItem(BOARD_LOG_SYNCED_KEY) || ""; } catch (e) {}
     var start = 0;
@@ -4837,21 +4838,25 @@
         return r.json().catch(function () { return {}; }).then(function (d) {
           blogSync.busy = false;
           if (r.ok && d.stored) {
+            blogSync.fails = 0;
             try { localStorage.setItem(BOARD_LOG_SYNCED_KEY, batch[batch.length - 1].id); } catch (e) {}
             blogSetSync("Backend sync: on — last synced " +
               new Date().toLocaleTimeString() + " (" + d.total + " entries on server).");
             if (blogRead().length > start + batch.length) blogScheduleSync();
           } else if (r.status === 501) {
+            blogSync.off = true; // retrying cannot fix missing KV; stop POST spam this session
             blogSetSync("Backend sync: not configured on server yet (LOGS KV) — local only.");
           } else if (r.status === 404) {
+            blogSync.off = true;
             blogSetSync("Backend sync: unavailable on this host — open the Cloudflare link. Local only here.");
           } else {
+            blogSync.fails++; blogScheduleSync();
             blogSetSync("Backend sync: failed (" + r.status + ") — local log kept, will retry.");
           }
         });
       })
       .catch(function () {
-        blogSync.busy = false;
+        blogSync.busy = false; blogSync.fails++; blogScheduleSync();
         blogSetSync("Backend sync: unreachable — local log kept, will retry.");
       });
   }
