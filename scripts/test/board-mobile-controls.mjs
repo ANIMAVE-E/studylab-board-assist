@@ -250,7 +250,9 @@ assert(!S.busy);
 // with the soft horizontal-blackboard suggestion, no strict layout rule.
 {
  const sys=payloads.at(-1).input.find(x=>x.role==='system').content;
- assert(sys.includes('390x800')&&sys.includes('a phone'),'phone viewport in pre-context: '+sys.slice(0,400));
+ const tail=payloads.at(-1).input.at(-1).content;
+ assert(!sys.includes('390x800'),'volatile screen not in cacheable system prefix');
+ assert(tail.includes('390x800')&&tail.includes('a phone'),'phone viewport in volatile tail: '+tail.slice(0,400));
  assert(sys.includes('wide horizontal blackboard')&&sys.includes('not a rule'),'soft horizontal suggestion');
  assert(sys.includes('next diagram'),'diagram pacing suggestion');
  // Same ask on a laptop screen reports the laptop viewport instead.
@@ -258,7 +260,9 @@ assert(!S.busy);
  const c2=payloads.length;assert(w.T.ask('Explain caching on the board'));await n8Tick(80);
  assert(payloads.length>=c2+1);
  const sys2=payloads[c2].input.find(x=>x.role==='system').content;
- assert(sys2.includes('1440x900')&&sys2.includes('laptop/desktop'),'laptop viewport in pre-context');
+ const tail2=payloads[c2].input.at(-1).content;
+ assert.equal(sys2,sys,'system prefix identical phone vs laptop (cache)');
+ assert(tail2.includes('1440x900')&&tail2.includes('laptop/desktop'),'laptop viewport in volatile tail');
  assert(!S.busy);
  w.sandbox.innerWidth=390;w.sandbox.innerHeight=800;
 }

@@ -17,7 +17,7 @@ const next='tell me why'+F.boardFeedbackContext(history);assert(next.startsWith(
 assert.equal(F.boardFeedbackContext([...history,{role:'assistant',text:'Answered normally'}]),'');
 assert(F.priorBoardFeedback({r:'a',t:'Board action not completed: line 17: unparsed: [/draw',retry:true}));
 assert.equal(F.priorBoardFeedback({r:'a',busy:true,boardFeedback:saved.boardFeedback}),null);
-assert(bp.includes('boardFeedbackContext(body.history)'));assert(bp.includes('boardFeedback:priorBoardFeedback(m)'));assert(bp.includes('body.teacherLoop = false'));assert(!bp.includes('if (!opts.noUser && /^(?:why|what happened|diagnos|status'));
+assert(!bp.includes('boardFeedbackContext(body.history)'),'feedback sent once, in history, not duplicated in tail');assert(bp.includes('boardFeedback:priorBoardFeedback(m)'));assert(bp.includes('body.teacherLoop = false'));assert(!bp.includes('if (!opts.noUser && /^(?:why|what happened|diagnos|status'));
 console.log('PASS malformed closer, genuine truncation, literal prose, host feedback survives save/reload, exact failure context, no stale receipt, redaction and no diagnostic keyword routing');
 
 const noAction={r:'a',t:"I'll draw it",retry:false};

@@ -92,7 +92,9 @@ function collector(){
     const reason=r.incomplete_details?.reason||r.error?.code||r.error?.type||"";
     if(reason)incompleteReason=String(reason).slice(0,80);
     if(r.usage&&typeof r.usage==="object")usage={
-      output_tokens:r.usage.output_tokens??null,
+      input_tokens:r.usage.input_tokens??r.usage.prompt_tokens??null,
+      cached_tokens:r.usage.input_tokens_details?.cached_tokens??r.usage.prompt_tokens_details?.cached_tokens??null,
+      output_tokens:r.usage.output_tokens??r.usage.completion_tokens??null,
       reasoning_tokens:r.usage.output_tokens_details?.reasoning_tokens??r.usage.reasoning_tokens??null};
   }
   function event(ev){
