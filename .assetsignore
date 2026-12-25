@@ -18,3 +18,5 @@ archive
 archive/**
 
 chat-store.js
+
+connector-relay.js

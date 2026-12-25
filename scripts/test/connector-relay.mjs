@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { BoardChatStore } from '../../worker.js';
+
+// Two instances of the same DO class, separate storage, like production:
+// "standalone-chat-store-v1" and "connector-relay-v1".
+function makeStore() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec('CREATE TABLE t(k text primary key, v text not null)');
+  const kv = {
+    get: k => { const r = sql.prepare('select v from t where k=?').get(k); return r ? JSON.parse(r.v) : undefined; },
+    put: (k, v) => sql.prepare('insert into t values(?,?) on conflict(k) do update set v=excluded.v').run(k, JSON.stringify(v)),
+    delete: k => sql.prepare('delete from t where k=?').run(k).changes > 0,
+    list: ({ prefix = '', startAfter = '', limit = 1000 } = {}) =>
+      new Map(sql.prepare('select k,v from t where k like ? and k>? order by k limit ?')
+        .all(prefix + '%', startAfter, limit).map(r => [r.k, JSON.parse(r.v)])),
+  };
+  const obj = new BoardChatStore({ storage: { kv, transactionSync(fn) {
+    sql.exec('BEGIN IMMEDIATE');
+    try { const v = fn(); sql.exec('COMMIT'); return v; }
+    catch (e) { sql.exec('ROLLBACK'); throw e; } } } });
+  return { obj, kv };
+}
+const chat = makeStore(), relay = makeStore();
+const stores = { 'standalone-chat-store-v1': chat.obj, 'connector-relay-v1': relay.obj };
+const env = { ASSETS: { fetch: () => new Response('asset') },
+  CHAT_STORE: { idFromName: x => x, get: id => ({ fetch: r => stores[id].fetch(r) }) } };
+const sha = s => createHash('sha256').update(s).digest('hex');
+const now = () => Math.floor(Date.now() / 1000);
+const pairingId = randomUUID(), secret = randomBytes(32).toString('hex');
+const auth = { 'x-pairing-id': pairingId, authorization: 'Bearer ' + secret };
+const call = (path, method = 'GET', body, headers = auth, e = env) =>
+  worker.fetch(new Request('https://demo.test' + path, { method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body) }), e);
+const envelope = (dsl, extra = {}) => ({ v: 1, nonce: randomBytes(16).toString('hex'),
+  ts: now(), kind: 'teach', dsl, sha256: sha(dsl), ...extra });
+
+// Unpaired / bad auth / bad pairing shapes.
+assert.equal((await call('/api/connector/next')).status, 401);
+assert.equal((await call('/api/connector/pair', 'POST', { pairingId: 'x', secret })).status, 400);
+assert.equal((await call('/api/connector/pair', 'POST', { pairingId, secret: 'short' })).status, 400);
+assert.equal((await call('/api/connector/command', 'GET')).status, 405);
+assert.equal((await call('/api/connector/nope')).status, 404);
+
+// Pair, idempotent re-pair, conflicting secret, wrong-secret auth.
+let r = await call('/api/connector/pair', 'POST', { pairingId, secret }, {});
+assert.equal(r.status, 200); assert.equal((await r.json()).created, true);
+r = await call('/api/connector/pair', 'POST', { pairingId, secret }, {});
+assert.equal((await r.json()).created, false);
+assert.equal((await call('/api/connector/pair', 'POST',
+  { pairingId, secret: randomBytes(32).toString('hex') }, {})).status, 409);
+assert.equal((await call('/api/connector/next', 'GET', undefined,
+  { 'x-pairing-id': pairingId, authorization: 'Bearer ' + randomBytes(32).toString('hex') })).status, 401);
+// Raw secret never stored; only its hash.
+const dump = JSON.stringify([...relay.kv.list()]);
+assert(!dump.includes(secret) && dump.includes(sha(secret)));
+
+// Command -> next FIFO, deliver-once, empty queue.
+assert.deepEqual(await (await call('/api/connector/next')).json(), { command: null });
+const dsl1 = 'title: DNS\na[Client] ->|query| b[Resolver]';
+r = await call('/api/connector/command', 'POST', envelope(dsl1));
+assert.equal(r.status, 202); const { id, expiresAt } = await r.json();
+assert(id && expiresAt > now() && expiresAt <= now() + 600);
+const dsl2 = 'note: cached next time';
+assert.equal((await call('/api/connector/command', 'POST', envelope(dsl2))).status, 202);
+let cmd = (await (await call('/api/connector/next')).json()).command;
+assert.equal(cmd.dsl, dsl1); assert.equal(cmd.id, id); assert.equal(cmd.sha256, sha(dsl1));
+cmd = (await (await call('/api/connector/next')).json()).command;
+assert.equal(cmd.dsl, dsl2);
+assert.deepEqual(await (await call('/api/connector/next')).json(), { command: null });
+
+// Envelope guards: replay, stale, hash, kind, destructive (incl. action:).
+const e1 = envelope('title: again');
+assert.equal((await call('/api/connector/command', 'POST', e1)).status, 202);
+assert.equal((await call('/api/connector/command', 'POST', e1)).status, 409);
+assert.equal((await call('/api/connector/command', 'POST',
+  envelope('title: old', { ts: now() - 1000 }))).status, 400);
+assert.equal((await call('/api/connector/command', 'POST',
+  envelope('title: x', { sha256: sha('other') }))).status, 400);
+assert.equal((await call('/api/connector/command', 'POST',
+  envelope('title: x', { kind: 'control' }))).status, 400);
+for (const bad of ['clear:', 'action: delete-all-chats', 'reset: board',
+    'title: ok\ninsert-image: https://x.test/a.png', 'export: png']) {
+  r = await call('/api/connector/command', 'POST', envelope(bad));
+  assert.equal(r.status, 422, bad); assert.equal((await r.json()).error, 'destructive_refused');
+}
+// Non-destructive lookalikes pass: label text and node ids.
+assert.equal((await call('/api/connector/command', 'POST',
+  envelope('note: delete means remove\ndelete[Delete node]'))).status, 202);
+while ((await (await call('/api/connector/next')).json()).command) { /* drain */ }
+
+// State post/get, overwrite, bad shape.
+assert.deepEqual(await (await call('/api/connector/state')).json(),
+  { state: null, updatedAt: null });
+r = await call('/api/connector/state', 'POST',
+  { state: { boardStateText: 'a -> b', ackNonce: e1.nonce, status: 'idle' } });
+assert.equal(r.status, 200);
+let s = await (await call('/api/connector/state')).json();
+assert.equal(s.state.boardStateText, 'a -> b'); assert(s.updatedAt >= now() - 2);
+assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).status, 400);
+
+// Isolation: second pairing sees empty queue/state.
+const p2 = randomUUID(), s2 = randomBytes(32).toString('hex');
+const auth2 = { 'x-pairing-id': p2, authorization: 'Bearer ' + s2 };
+await call('/api/connector/pair', 'POST', { pairingId: p2, secret: s2 }, {});
+assert.deepEqual(await (await call('/api/connector/next', 'GET', undefined, auth2)).json(),
+  { command: null });
+assert.equal((await (await call('/api/connector/state', 'GET', undefined, auth2)).json()).state, null);
+
+// Queue cap + command rate limit (60/min): 20 queued ok, 21st queue_full.
+for (let i = 0; i < 20; i++)
+  assert.equal((await call('/api/connector/command', 'POST',
+    envelope('note: q' + i), auth2)).status, 202);
+r = await call('/api/connector/command', 'POST', envelope('note: over'), auth2);
+assert.equal(r.status, 429); assert.equal((await r.json()).error, 'queue_full');
+
+// Unpair revokes everything; re-pair with a fresh secret then works.
+assert.equal((await call('/api/connector/unpair', 'POST')).status, 200);
+assert.equal((await call('/api/connector/next')).status, 401);
+assert.equal((await call('/api/connector/state')).status, 401);
+const secret3 = randomBytes(32).toString('hex');
+assert.equal((await call('/api/connector/pair', 'POST',
+  { pairingId, secret: secret3 }, {})).status, 200);
+
+// Chat store instance untouched by relay traffic.
+assert.equal([...chat.kv.list()].length, 0);
+console.log('PASS connector relay: pair/hash-only, auth, FIFO deliver-once, nonce/stale/hash/kind guards, destructive refusal, state, isolation, queue cap, unpair');

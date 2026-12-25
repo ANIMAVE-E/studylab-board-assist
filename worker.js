@@ -1,4 +1,5 @@
 import { assistBoards, BoardChatStore } from "./chat-store.js";
+import { connectorRelay } from "./connector-relay.js";
 export { BoardChatStore };
 // Cloudflare Worker entry for Study Lab Board + AI Assist.
 //
@@ -32,6 +33,9 @@ export default {
     }
     if (url.pathname === "/api/assist-boards") {
       return assistBoards(request,env,url);
+    }
+    if (url.pathname.startsWith("/api/connector/")) {
+      return connectorRelay(request, env, url);
     }
 
     // Everything else: static assets (index.html, public/study/**, ...).
