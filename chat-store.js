@@ -1,4 +1,4 @@
-import { connectorStoreFetch } from "./connector-relay.js";
+import { connectorStoreFetch, connectorWsMessage } from "./connector-relay.js";
 // Cloudflare SQLite-backed Durable Object. A single small standalone store
 // owns all device-scoped records so quotas, revision CAS and tombstones are
 // atomic. No LOGS namespace fallback, and raw device tokens never persist.
@@ -34,13 +34,16 @@ export async function assistBoards(request,env,url=new URL(request.url)){
   return env.CHAT_STORE.get(env.CHAT_STORE.idFromName("standalone-chat-store-v1")).fetch(new Request(url,{method:"PUT",headers,body:raw}));
 }
 export class BoardChatStore {
-  constructor(ctx,env){this.storage=ctx.storage;}
+  constructor(ctx,env){this.ctx=ctx;this.storage=ctx.storage;}
+  async webSocketMessage(ws,message){return connectorWsMessage(ws,message,this.storage,this.ctx);}
+  async webSocketClose(){}
+  async webSocketError(){}
   async fetch(request){
     // Connector relay lives in a separate instance of this class
     // ("connector-relay-v1"); only worker.js sets this header, and the
     // relay paths are the only ones it may reach.
     if(request.headers.get("x-connector-relay")==="1"&&new URL(request.url).pathname.startsWith("/api/connector/"))
-      return connectorStoreFetch(request,this.storage);
+      return connectorStoreFetch(request,this.storage,this.ctx);
     const u=new URL(request.url), owner=request.headers.get("x-board-owner-hash")||"", id=u.searchParams.get("id"), kv=this.storage.kv;
     if(!OWNER.test(owner))return err("bad_owner",400);
     if(!kv||typeof this.storage.transactionSync!=="function")return err("atomic_storage_unavailable",503);
