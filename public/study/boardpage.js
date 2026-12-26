@@ -5665,7 +5665,15 @@
     btn.title = "Model: " + name; btn.setAttribute("aria-label", btn.title);
     btn.setAttribute("aria-expanded", String(!!S.modelpop));
     var pop = S.el.querySelector("#bdModelPop"); if (!pop) return;
-    var models = info && info.choices ? info.choices.models || [] : [];
+    // Server choices.models may be plain id strings (worker /api/tutor
+    // info) or {id,name} objects. Normalise, drop empties/dupes, and
+    // drop the Meta ids: they are rendered once below with their
+    // data-bd-meta-model handler. String entries used to become blank
+    // rows (m.id/m.name undefined) — the giant empty picker middle.
+    var seenModel = {};
+    var models = (info && info.choices && Array.isArray(info.choices.models) ? info.choices.models : [])
+      .map(function (m) { return typeof m === "string" ? { id: m, name: m } : m; })
+      .filter(function (m) { if (!m || !m.id || META_MODELS.indexOf(m.id) >= 0 || seenModel[m.id]) return false; seenModel[m.id] = 1; return true; });
     var brand = btn.querySelector(".bd-model-brand");
     btn.classList.toggle("is-meta-model", true);
     if (brand) brand.hidden = false;

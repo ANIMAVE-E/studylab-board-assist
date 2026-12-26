@@ -2803,3 +2803,17 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
 .bd.is-sheet .bd-shelf .bd-toolbar-dots svg{width:18px;height:18px;}
 #bdMobileBody .bd-log__pre{min-height:120px;max-height:38dvh;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;overflow:auto;}
 .bd-form .bd-modelpop{right:0!important;width:min(360px,100%);bottom:calc(100% + 10px);}
+
+/* Picker menu card compact (2026-12-26 phone screenshot): content-height,
+   rows never shrink/spill, title+subtitle inside the selected highlight,
+   effort fully visible, edges aligned exactly with the composer card
+   (the form spans the composer card width, so left:0/right:0 = aligned). */
+.bd-form .bd-modelpop{left:0;width:auto;max-width:100%;height:auto;max-height:min(70dvh,560px);justify-content:flex-start;align-items:stretch;gap:2px;padding:6px;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
+.bd-form .bd-modelpop>*{flex:0 0 auto}
+.bd-form .bd-modelopt{width:100%;min-height:48px;padding:8px 36px 8px 12px;gap:1px;justify-content:center;box-sizing:border-box;border-radius:10px}
+.bd-form .bd-modelopt b{display:block;font-size:14px;line-height:19px}
+.bd-form .bd-modelopt small{display:block;font-size:11.5px;line-height:15px}
+.bd-form .bd-modelopt.is-on::after{top:50%;right:12px;transform:translateY(-50%);font-size:15px;line-height:1}
+.bd-form .bd-mobile-effort{margin-top:4px;padding:8px 6px 4px;border-top:1px solid var(--kc-shelf-edge,var(--border-soft));box-sizing:border-box}
+.bd-form .bd-mobile-effort>b{font-size:11px;line-height:15px;padding:0 4px}
+.bd-form .bd-mobile-effort button{min-height:40px}
