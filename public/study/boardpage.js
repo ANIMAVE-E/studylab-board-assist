@@ -4234,7 +4234,7 @@
     return '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true">'+parts.join("")+'</svg>';
   }
   function mobileSettingsHTML() {
-    var items=[["board-ai","board","Board On"],["mobile-chats","chats","Chats"],["newchat","newchat","New chat"],["mobile-modelsettings","model","Model settings"],["mobile-advanced","model","Advanced"],["mobile-log","log","Live log"],["mobile-storage","storage","Storage"]];
+    var items=[["board-ai","board","Board On"],["mobile-chats","chats","Chats"],["newchat","newchat","New chat"],["mobile-modelsettings","model","Model settings"],["mobile-advanced","model","Advanced"],["mobile-log","log","Live log"],["mobile-storage","storage","Storage"],["mobile-kaju","bot","Connect Kaju"]];
     return '<div class="bd-mobile-grid">'+items.map(function(a){return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'">'+mobileGlyph(a[1])+'<span>'+a[2]+'</span></button>';}).join("")+'</div>';
   }
   function paintMobileComposer() {
@@ -4262,7 +4262,7 @@
     chat.classList.toggle("is-mobile-history",!!S.mobileHistory);
     chat.classList.toggle("is-mobile-drawing",!!S.mobileDrawing);
     if(!mobile){var di=card.querySelector("#bdIn"),db=card.querySelector(".bd-form__bar");if(di)di.inert=false;if(db)db.inert=false;return;}
-    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:""};
+    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:"",kaju:"Connect Kaju"};
     if(head)head.textContent=labels[page]||"";
     var back=S.el.querySelector('[data-bd="mobile-back"]');if(back){back.textContent=page==="settings"?"×":"‹";back.setAttribute("aria-label",page==="settings"?"Close settings":"Back to settings");}
     var stop=S.el.querySelector("#bdMobileStop");if(stop)stop.hidden=!S.busy;
@@ -5241,6 +5241,58 @@
         (r.busy ? " busy=1" : "") + " " + r.t;
     }).join("\n");
   }
+
+  // Feature 5: Kaju connect (web) — same relay as Android, high-speed poll.
+  var KAJU_KEY="studylab:kaju-web-pairing";
+  function kajuPair(){try{return JSON.parse(localStorage.getItem(KAJU_KEY)||"null");}catch(e){return null;}}
+  function kajuRand(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a).map(function(x){return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[x%64];}).join("");}
+  function kajuHeaders(p){return {"x-pairing-id":p.id,"authorization":"Bearer "+p.secret,"content-type":"application/json"};}
+  async function kajuShare(){
+    var p={id:kajuRand(24),secret:kajuRand(48)};
+    var r=await fetch("/api/connector/pair",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pairingId:p.id,secret:p.secret,inviteExpiresAt:Math.floor(Date.now()/1000)+600})});
+    if(!r.ok){setStatus("Connect failed ("+r.status+")");return;}
+    localStorage.setItem(KAJU_KEY,JSON.stringify(p));
+    var link=location.origin+"/connect#SLB1:"+p.id+":"+p.secret;
+    try{await navigator.clipboard.writeText(link);}catch(e){}
+    if(navigator.share){try{await navigator.share({title:"Connect Kaju",text:link});}catch(e){}}
+    setStatus("Link copied — send it to Kaju (10 min, one-time)");paintKajuConnect();kajuPollStart();
+  }
+  async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S&&S.kajuTimer)clearInterval(S.kajuTimer);if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
+  function paintKajuConnect(){
+    var body=S&&S.el&&S.el.querySelector("#bdMobileBody");if(!body)return;
+    var box=body.querySelector("#bdKajuBox");if(!box){box=document.createElement("div");box.id="bdKajuBox";body.appendChild(box);}
+    var p=kajuPair();
+    box.style.display=(S.mobilePage==="kaju")?"block":"none";
+    box.innerHTML='<div class="bd-pane__storage"><p>'+(p?"Connected — Kaju can draw/use all board tools here. Talk to Kaju below.":"Connect Kaju to this web board (same as Android).")+'</p>'+
+      (p?'<div id="bdKajuChat" style="max-height:30dvh;overflow:auto;white-space:pre-wrap"></div><input id="bdKajuIn" placeholder="Talk to Kaju" style="width:100%;padding:10px"><div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="kaju-send">Send</button><button type="button" class="bd-chip" data-bd="kaju-share">New link</button><button type="button" class="bd-chip" data-bd="kaju-stop">Stop</button></div>'
+        :'<div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="kaju-share">Connect a Muse — share link</button></div>')+'</div>';
+    if(p)kajuPollStart();
+  }
+  function kajuSendMsg(){var i=S.el.querySelector("#bdKajuIn");if(!i||!i.value.trim())return;S.kajuUserMsg=i.value.trim();i.value="";kajuPostState();}
+  async function kajuPostState(extra){
+    var p=kajuPair();if(!p)return;
+    var state=Object.assign({boardStateText:boardStateText(),viewport:{w:innerWidth,h:innerHeight},status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""},extra||{});
+    fetch("/api/connector/state",{method:"POST",headers:kajuHeaders(p),body:JSON.stringify({state:state})}).catch(function(){});
+  }
+  function kajuPollStart(){
+    if(!S||S.kajuTimer)return;
+    var tick=async function(){
+      var p=kajuPair();if(!p)return;
+      try{
+        var r=await fetch("/api/connector/next",{headers:kajuHeaders(p)});if(!r.ok)return;
+        var j=await r.json();var cmd=j.command||j.cmd||(j.dsl?j:null);
+        if(cmd&&cmd.dsl){
+          var text=cmd.dsl,draw=text;
+          var m=text.match(/\[\[draw\]\]([\s\S]*?)\[\[\/draw\]\]/);if(m)draw=m[1];
+          var reply=text.replace(/\[\[draw\]\][\s\S]*?\[\[\/draw\]\]/,"").trim();
+          if(reply){S.kajuUserMsg="";var c=S.el.querySelector("#bdKajuChat");if(c)c.textContent+=(c.textContent?"\n":"")+"Kaju: "+reply;}
+          if(draw.trim()&&window.SLBoardDSL){var compiled=window.SLBoardDSL.compile(draw);var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});if(nb)await nb.applyCompiled(compiled,{});syncCanonicalFromLive&&syncCanonicalFromLive();}
+          S.kajuAck=cmd.nonce||cmd.id||"";kajuPostState();
+        } else if(S.kajuUserMsg){kajuPostState();}
+      }catch(e){}
+    };
+    S.kajuTimer=setInterval(tick,1200);tick();kajuPostState();
+  }
   function paintLog() {
     var box = S && S.el && S.el.querySelector("#bdLogBox");
     if (!box) return;
@@ -5250,7 +5302,7 @@
     box.innerHTML = '<p class="bd-pane__sec">Live log</p>' +
       '<div class="bd-pane__storage bd-log"><p>Detailed trace: chat output, actual board writes, native tool targets/results, timing and errors. Known credential patterns are redacted. Export for the complete recent trace.</p>' +
       '<pre class="bd-log__pre" aria-label="Live log">' +
-      E(rows.slice(-40).map(function (r) {
+      E(rows.slice(-80).map(function (r) {
         return r.at.slice(11, 19) + " [" + r.k + "] " + r.t.slice(0, 300);
       }).join("\n") || "Nothing logged yet.") + '</pre>' +
       '<div class="bd-pane__storage-acts">' +
@@ -6787,7 +6839,7 @@
                 '<button type="button" class="bd-shelf__chip bd-boardai" data-bd="board-ai" aria-pressed="true" title="Board: AI can draw on the Excalidraw board with all tools">' + composerIcon("folder") + '<span>Board On</span></button>' +
                 '<button type="button" class="bd-shelf__chip bd-modelbtn" data-bd="model" aria-haspopup="listbox" aria-expanded="false" aria-label="Model" title="Model"><span class="bd-model-name">Auto</span><span class="bd-model-brand" hidden>' + metaModelMark() + '</span>' + composerIcon("down") + "</button>" +
                 '<div class="bd-packbar" id="bdPackBar" hidden></div>' +
-                '<button type="button" class="bd-mobile-only bd-toolbar-dots" data-bd="mobile-tools" aria-label="Show board toolbar" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>'+
+                '<button type="button" class="bd-mobile-only bd-toolbar-dots" data-bd="mobile-tools" aria-label="Show board toolbar" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="5" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="19" r="2.4"/></svg></button>'+
               "</div>" +
               '<div class="bd-extra-shelf"><span class="bd-ctx" id="bdCtx" title="Context used (estimate)"><span class="bd-ctx__bar"><i></i></span><span class="bd-ctx__pct">0%</span></span><span class="bd-shelf__sp"></span>' +
                 '<div class="bd-effort-chip" hidden><button type="button" class="kc-effort-trigger" id="bdEffortBtn" data-bd="effort-open" aria-haspopup="listbox" aria-expanded="false" aria-controls="bdEffortMenu" aria-label="Reasoning effort">' + composerIcon("spark") + '<span class="kc-effort-label">Low</span>' + composerIcon("down") + '</button><div class="kc-effort-menu" id="bdEffortMenu" role="listbox" aria-label="Reasoning effort" hidden></div></div>' +
@@ -7144,6 +7196,10 @@
       else if (act === "mobile-advanced") { mobilePage("advanced"); return; }
       else if (act === "mobile-storage") { mobilePage("storage"); return; }
       else if (act === "mobile-log") { mobilePage("log"); return; }
+      else if (act === "mobile-kaju") { mobilePage("kaju"); paintKajuConnect(); return; }
+      else if (act === "kaju-share") { kajuShare(); return; }
+      else if (act === "kaju-stop") { kajuStop(); return; }
+      else if (act === "kaju-send") { kajuSendMsg(); return; }
       else if (act === "mobile-history") { var next=!S.mobileHistory;mobilePage("");S.mobileHistory=next;paintMobileComposer();if(next){var hm=S.el.querySelector(".bd-msgs");if(hm)hm.scrollTop=hm.scrollHeight;}return; }
       else if (act === "mobile-web") { saveMetaSettings({web_search:!metaSettings(metaSel()).web_search});paintMetaSettings(true);paintMobileComposer();return; }
       else if (act === "panel") { setPanel(true); }
