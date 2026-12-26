@@ -2040,5 +2040,141 @@ function visualTestLayout(w) {
   check('sketch geometry still sketch', sk.errors.length === 0 && byId(sk,'sun')?.type==='ellipse' && byId(sk,'trunk')?.type==='freedraw', sk.errors.join('; '))
 }
 
+// Duplicate-ID namespace (2026-12-26 live bug): a new draw reusing
+// client/server/db must create a distinct diagram, never merge into
+// or erase the old one; explicit erase/zoom/laser still target the
+// existing id; bare endpoints still reference existing boxes.
+{
+  const mkBoard = () => {
+    let els = []
+    const calls = { highlight: [], focus: [] }
+    const api = {
+      getElements: () => els,
+      getAppState: () => ({ width: 1280, height: 720, zoom: { value: 1 },
+        scrollX: 0, scrollY: 0, selectedElementIds: {} }),
+      updateScene: (u) => { if (u.elements) els = u.elements },
+      appendSkeletons: (skels) => {
+        for (const sk of skels) {
+          const el = { ...JSON.parse(JSON.stringify(sk)), version: 1,
+            boundElements: sk.label ? [{ id: sk.id + '-t', type: 'text' }] : null }
+          if (sk.start) el.startBinding = { elementId: sk.start.id, focus: 0, gap: 1 }
+          if (sk.end) el.endBinding = { elementId: sk.end.id, focus: 0, gap: 1 }
+          els.push(el)
+          if (sk.label) els.push({ id: sk.id + '-t', type: 'text', x: sk.x, y: sk.y,
+            width: 80, height: 20, text: sk.label.text, containerId: sk.id, version: 1 })
+        }
+      },
+      highlight: (id, kind) => calls.highlight.push([id, kind]),
+      focus: (ids) => calls.focus.push(ids),
+      pan: () => {}
+    }
+    const nb = () => DSL.createNativeBoard(api, { trustedSkeleton: true,
+      getContext: () => ({ teacherIds: els.filter(e => e.customData?.slOwner === 'teacher').map(e => e.id) }) })
+    return { api, calls, nb, els: () => els, live: () => els.filter(e => !e.isDeleted) }
+  }
+  const f = mkBoard()
+  const first = DSL.compile('title: Old API\nclient[Old Client] ->|req| server[Old Server]\nserver -> db[Old DB]')
+  const r1 = f.nb().applyCompiled(first, { turnId: 'dup1', actionIdPrefix: 'dup1' })
+  const oldSnap = JSON.stringify(f.live())
+  const second = DSL.compile('title: New API\nclient[New Client] ->|req| server[New Server]\nserver -> db[New DB]\ntext note1[Notes below the diagram.]')
+  const plan = f.nb().planCompiled(second, { turnId: 'dup2', actionIdPrefix: 'dup2',
+    anchor: { x: 40, y: 60 } })
+  const r2 = f.nb().executeDecision({ kind: 'tool', turnId: 'dup2',
+    expectedRevision: plan.revision, actions: plan.actions })
+  const live = f.live()
+  const byId2 = (id) => live.find(e => e.id === id)
+  check('duplicate ids: new diagram distinct, old untouched, arrows connect new boxes',
+    r1.ok && r2.ok &&
+    JSON.stringify(live.slice(0, JSON.parse(oldSnap).length)) === oldSnap &&
+    byId2('client-2')?.label?.text === 'New Client' &&
+    byId2('server-2')?.label?.text === 'New Server' &&
+    byId2('db-2')?.label?.text === 'New DB' &&
+    byId2('sl-title-2')?.text === 'New API' &&
+    live.some(e => e.type === 'arrow' && e.startBinding?.elementId === 'client-2' &&
+      e.endBinding?.elementId === 'server-2') &&
+    live.some(e => e.type === 'arrow' && e.startBinding?.elementId === 'server-2' &&
+      e.endBinding?.elementId === 'db-2') &&
+    !live.some(e => e.type === 'arrow' && e.startBinding?.elementId === 'client' &&
+      e.endBinding?.elementId === 'server-2') &&
+    new Set(live.map(e => e.id)).size === live.length,
+    JSON.stringify({ plan: plan.actions.map(a => a.op + ':' + a.payload.id),
+      errors: r2.results.map(r => r.error) }))
+  check('duplicate ids: plan reports renames incl. title and arrows',
+    plan.renamedIds.client === 'client-2' && plan.renamedIds['sl-title'] === 'sl-title-2' &&
+    Object.values(plan.renamedIds).some(id => id.startsWith('e1_client_server-')),
+    JSON.stringify(plan.renamedIds))
+  // A4 layout: title top-left aligned with diagram, notes below, and
+  // the anchored page does not overlap the old diagram.
+  const title2 = byId2('sl-title-2'), client2 = byId2('client-2'), note = byId2('note1')
+  const oldBottom = Math.max(...JSON.parse(oldSnap).map(e => e.y + (e.height || 0)))
+  check('layout anchor: A4 page title above diagram, notes below, no overlap with old',
+    title2 && client2 && note && title2.x === client2.x &&
+    title2.y + title2.height < client2.y && note.y > client2.y + client2.height &&
+    title2.y >= oldBottom,
+    JSON.stringify({ title2, client2, note, oldBottom }))
+  // Third draw reusing the same ids again -> -3 namespace, still distinct.
+  const third = DSL.compile('client[Third Client] -> server[Third Server]')
+  const r3 = f.nb().applyCompiled(third, { turnId: 'dup3', actionIdPrefix: 'dup3' })
+  check('duplicate ids: third reuse namespaces again, nothing overwritten',
+    r3.ok && f.live().some(e => e.id === 'client-3' && e.label?.text === 'Third Client') &&
+    f.live().some(e => e.id === 'client' && e.label?.text === 'Old Client') &&
+    f.live().some(e => e.id === 'client-2' && e.label?.text === 'New Client'),
+    JSON.stringify(r3.results.map(r => r.error)))
+  // Bare endpoint references the existing box (continuation), no copy.
+  const cont = DSL.compile('client ->|again| cache[Cache]')
+  const r4 = f.nb().applyCompiled(cont, { turnId: 'dup4', actionIdPrefix: 'dup4' })
+  check('duplicate ids: bare endpoint references existing, declared new box added',
+    r4.ok && f.live().filter(e => e.id === 'client').length === 1 &&
+    !f.live().some(e => e.id === 'client-4') &&
+    f.live().some(e => e.type === 'arrow' && e.startBinding?.elementId === 'client' &&
+      e.endBinding?.elementId === 'cache'),
+    JSON.stringify(r4.results.map(r => r.error)))
+  // Explicit laser/zoom/erase on an existing id still hit that element.
+  const known = f.live().map(e => e.id)
+  const laser = DSL.compile('laser: client\nzoom: server', { knownIds: known })
+  const r5 = f.nb().applyCompiled(laser, { turnId: 'dup5', actionIdPrefix: 'dup5' })
+  const erase = DSL.compile('erase: db', { knownIds: known })
+  const r6 = f.nb().applyCompiled(erase, { turnId: 'dup6', actionIdPrefix: 'dup6' })
+  check('duplicate ids: explicit laser/zoom/erase target existing id exactly',
+    r5.ok && f.calls.highlight.some(([id, k]) => id === 'client' && k === 'laser') &&
+    f.calls.focus.some(ids => ids.join() === 'server') &&
+    r6.ok && !f.live().some(e => e.id === 'db') &&
+    f.live().some(e => e.id === 'db-2'),
+    JSON.stringify({ h: f.calls.highlight, f: f.calls.focus,
+      e: r6.results.map(r => r.error) }))
+  // Typed executor path: add with colliding id + skeleton renames both.
+  const typed = f.nb().executeDecision({ kind: 'tool', turnId: 'dup7', actions: [
+    { turnId: 'dup7', actionId: 'dup7-1', expectedRevision: f.nb().revision(),
+      op: 'add', payload: { id: 'server', label: 'Typed Server', type: 'rectangle',
+        skeleton: { id: 'server', type: 'rectangle', x: 0, y: 2000, width: 160, height: 76,
+          label: { text: 'Typed Server', fontSize: 20 } } } },
+    { turnId: 'dup7', actionId: 'dup7-2', expectedRevision: f.nb().revision(),
+      op: 'connect', payload: { id: 'e1_client_server', from: 'server', to: 'cache',
+        skeleton: { id: 'e1_client_server', type: 'arrow', x: 160, y: 2038, width: 100,
+          height: 0, points: [[0, 0], [100, 0]], start: { id: 'server' },
+          end: { id: 'cache' }, endArrowhead: 'arrow' } } }
+  ] })
+  check('duplicate ids: typed add/connect rename payload and skeleton together',
+    typed.ok && f.live().some(e => e.label?.text === 'Typed Server' && e.id !== 'server') &&
+    f.live().filter(e => e.id === 'server').length === 1 &&
+    new Set(f.live().map(e => e.id)).size === f.live().length,
+    JSON.stringify(typed.results.map(r => r.error)))
+  // decisionFromCompiled: declared collides -> renamed copy; bare known
+  // -> reference only; title renamed, not dropped.
+  const dec = DSL.decisionFromCompiled(
+    DSL.compile('title: Again\nclient[New] -> server\nserver -> db[Store]'),
+    { knownIds: ['sl-title', 'client', 'server', 'db'] })
+  const decAdds = dec.decision.actions.filter(a => a.op === 'add' || a.op === 'annotate')
+  const decConn = dec.decision.actions.filter(a => a.op === 'connect')
+  check('duplicate ids: decision adapter renames declared, references bare, keeps title',
+    dec.ok && decAdds.some(a => a.payload.id === 'client-2') &&
+    decAdds.some(a => a.payload.id === 'db-2') &&
+    decAdds.some(a => a.payload.id === 'sl-title-2') &&
+    !decAdds.some(a => a.payload.id === 'server' || a.payload.id === 'server-2') &&
+    decConn.some(a => a.payload.from === 'client-2' && a.payload.to === 'server') &&
+    decConn.some(a => a.payload.from === 'server' && a.payload.to === 'db-2'),
+    JSON.stringify(dec.decision.actions))
+}
+
 console.log(`\nboarddsl tests: ${passed} passed, ${failed} failed, ${knownFails} known-fail (N0 strict)`)
 process.exit(failed ? 1 : 0)

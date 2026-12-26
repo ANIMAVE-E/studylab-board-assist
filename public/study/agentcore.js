@@ -558,20 +558,36 @@
         "send the lookup alone first; draw after its result returns"));
     var known = Object.create(null), declared = Object.create(null), seen = Object.create(null);
     (opts.knownIds || []).forEach(function (id) { known[id] = 1; });
+    // Duplicate declaration ids auto-rename (never merge into the
+    // existing element); skeleton + all internal references follow.
+    // Erase/update keep targeting the existing id exactly.
     actions.forEach(function (a) {
       var declId = a && a.payload &&
         (a.payload.id || (a.payload.skeleton && a.payload.skeleton.id));
-      if (a && ["add", "annotate", "group", "newRegion"].indexOf(a.op) >= 0 &&
+      if (a && ["add", "annotate", "group", "newRegion", "connect"].indexOf(a.op) >= 0 &&
           declId) {
         if (declared[declId] || known[declId]) {
           var base=declId,n=2; while(declared[base+"-"+n]||known[base+"-"+n])n++;
-          var fresh=base+"-"+n; (opts._renames=opts._renames||{})[base]=fresh;
-          if(a.payload.id)a.payload.id=fresh; if(a.payload.skeleton)a.payload.skeleton.id=fresh; declId=fresh;
+          var fresh=base+"-"+n;
+          if (known[base]) (opts._renames=opts._renames||{})[base]=fresh;
+          a.payload.id=fresh; if(a.payload.skeleton)a.payload.skeleton.id=fresh; declId=fresh;
         }
         declared[declId] = 1;
       }
     });
-    if(opts._renames) actions.forEach(function(a){var p=a.payload||{};["from","to","targetId"].forEach(function(k){if(opts._renames[p[k]])p[k]=opts._renames[p[k]];}); if(p.members)p.members=p.members.map(function(id){return opts._renames[id]||id;});});
+    if(opts._renames) actions.forEach(function(a){var p=a.payload||{},ren=opts._renames;
+      ["from","to","targetId"].forEach(function(k){if(ren[p[k]])p[k]=ren[p[k]];});
+      if(p.members)p.members=p.members.map(function(id){return ren[id]||id;});
+      if(p.ids)p.ids=p.ids.map(function(id){return ren[id]||id;});
+      if(["focus","highlight","pan"].indexOf(a.op)>=0&&ren[p.id])p.id=ren[p.id];
+      var sk=p.skeleton;
+      if(sk){ if(sk.start&&ren[sk.start.id])sk.start.id=ren[sk.start.id];
+        if(sk.end&&ren[sk.end.id])sk.end.id=ren[sk.end.id];
+        if(sk.frameId&&ren[sk.frameId])sk.frameId=ren[sk.frameId];
+        var cd=sk.customData;
+        if(cd){ ["slLabelFor","slIndexFor","slSketchLabel"].forEach(function(k){if(cd[k]&&ren[cd[k]])cd[k]=ren[cd[k]];});
+          ["slMembers","slExplicitMembers"].forEach(function(k){if(Array.isArray(cd[k]))cd[k]=cd[k].map(function(id){return ren[id]||id;});}); } }
+    });
     function ref(id, where) {
       if (!id || (!known[id] && !declared[id]))
         errors.push(boardError("unknown_id", where + " references unknown id " + id +

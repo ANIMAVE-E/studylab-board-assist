@@ -231,10 +231,15 @@ const libEls = [
   const { board: b2, live: live2 } = mkBoard([wall,
     { ...left, id: 'left' }, { ...right, id: 'right' }])
   const plan = b2.planCompiled(compiled, { turnId: 't2' })
-  check('planCompiled crossing: plan ok with warning, actions kept',
+  // Declared left/right collide with live ids: they namespace to
+  // left-2/right-2 in a new page below, so the arrow no longer crosses
+  // the wall between the old boxes (duplicate-id fix, 2026-12-26).
+  check('planCompiled crossing: plan ok, declared ids namespaced, actions kept',
     plan.ok && plan.actions.length > 0 &&
-    (plan.warnings || []).some(w => /crosses existing work/.test(w)),
-    JSON.stringify([plan.ok, plan.error, plan.warnings]))
+    plan.renamedIds.left === 'left-2' && plan.renamedIds.right === 'right-2' &&
+    plan.actions.some(a => a.op === 'connect' &&
+      a.payload.from === 'left-2' && a.payload.to === 'right-2'),
+    JSON.stringify([plan.ok, plan.error, plan.warnings, plan.renamedIds]))
   const applied = b2.applyCompiled(compiled, { turnId: 't3' })
   check('applyCompiled crossing: applied, not whole-draw rejected',
     applied.ok && live2().length > 3,

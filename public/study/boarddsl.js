@@ -832,7 +832,8 @@
     var step = { narration: narration, skeletons: els,
       ids: els.map(function (e) { return e.id; }), actions: [], units: [els.map(function (e) { return e.id; })] };
     return { title: doc.title, layout: "sketch", steps: [step], all: els,
-      allIds: step.ids.slice(), errors: errors, warnings: warnings,
+      allIds: step.ids.slice(), declaredIds: step.ids.slice(),
+      errors: errors, warnings: warnings,
       summary: ((doc.title ? doc.title + ": " : "") + "sketch " +
         els.filter(function (e) { return e.id !== "sl-title"; })
           .map(function (e) { return e.id; }).join(", ")).slice(0, 1200),
@@ -890,6 +891,7 @@
       base.steps.push(sketch.steps[0]);
       base.all = base.all.concat(sketch.all);
       base.allIds = base.allIds.concat(sketch.allIds);
+      base.declaredIds = (base.declaredIds || []).concat(sketch.declaredIds || []);
       base.errors = base.errors.concat(sketch.errors);
       base.warnings = base.warnings.concat(sketch.warnings);
       base.bounds = mergedBounds; base.overviewBounds = mergedBounds;
@@ -903,7 +905,17 @@
     var doc = parse(src), nodes = {}, order = [], edges = [], frames = [];
     var errors = doc.errors.slice(), warnings = doc.warnings.slice();
     var stepOf = {}, declOf = {};
-    function declare(node, si) {
+    // Explicit declarations (id[Label], shape/text/frame/note syntax)
+    // create a NEW element in planCompiled, auto-renamed when the id
+    // already exists on the board. A bare endpoint id (browser -> https)
+    // is a reference: it reuses the live element of that id and only
+    // auto-creates when no such element exists. This distinction is
+    // what stops a new diagram reusing client/server/db from merging
+    // into (and erasing) the previous diagram, while continuations
+    // that point at existing boxes keep working.
+    var declaredIds = {};
+    function declare(node, si, explicit) {
+      if (explicit) declaredIds[node.id] = 1;
       if (!nodes[node.id]) { nodes[node.id] = node; order.push(node.id); stepOf[node.id] = si; declOf[node.id] = order.length; }
       else if (node.label && node.label !== node.id) { // redeclaration refines, keeps first step
         nodes[node.id].label = node.label;
@@ -918,8 +930,8 @@
     function endpoint(tok, si, ln) {
       tok = tok.trim();
       var n = parseNode(tok);
-      if (n) return declare(n, si);
-      if (ID_RE.test(tok)) return declare({ id: tok, type: "rectangle", label: tok, kind: "", dashed: false, members: [] }, si);
+      if (n) return declare(n, si, true);
+      if (ID_RE.test(tok)) return declare({ id: tok, type: "rectangle", label: tok, kind: "", dashed: false, members: [] }, si, false);
       errors.push((ln ? "line " + ln + ": " : "") + "bad endpoint: " + tok.slice(0, 60)); return null;
     }
     var actions = doc.steps.map(function () { return []; });
@@ -928,7 +940,7 @@
       st.stmts.forEach(function (rawStmt) {
         var stmt = rawStmt && rawStmt.text != null ? rawStmt.text : rawStmt;
         var ln = rawStmt && rawStmt.line ? rawStmt.line : 0;
-        if (stmt && stmt.node) { if (stmt.node.type === "frame") frames.push({ node: stmt.node, step: si }); declare(stmt.node, si); return; }
+        if (stmt && stmt.node) { if (stmt.node.type === "frame") frames.push({ node: stmt.node, step: si }); declare(stmt.node, si, true); return; }
         stmt = String(stmt);
         var am = /^(highlight|hl|laser|point|zoom|clear|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
                  (/^clear$/i.test(stmt.trim()) ? [stmt, "clear", ""] : null);
@@ -978,7 +990,7 @@
           return;
         }
         var n = parseNode(stmt);
-        if (n) { if (n.type === "frame") frames.push({ node: n, step: si }); declare(n, si); return; }
+        if (n) { if (n.type === "frame") frames.push({ node: n, step: si }); declare(n, si, true); return; }
         errors.push((ln ? "line " + ln + ": " : "") + "unparsed: " + stmt.slice(0, 60));
       });
     });
@@ -1018,7 +1030,8 @@
     if (Object.keys(alias).length) {
       var remap = function (id) { return alias[id] || id; };
       order = order.filter(function (id) { return !alias[id]; });
-      Object.keys(alias).forEach(function (id) { delete nodes[id]; });
+      Object.keys(alias).forEach(function (id) { delete nodes[id];
+        if (declaredIds[id]) declaredIds[alias[id]] = 1; delete declaredIds[id]; });
       edges.forEach(function (e) {
         if (e.from !== e.to && remap(e.from) === remap(e.to)) e._dupSelf = true;
         e.from = remap(e.from); e.to = remap(e.to);
@@ -2178,7 +2191,8 @@
     var routeCount = { straight: 0, elbow: 0, curved: 0 };
     edges.forEach(function (e) { if (routeCount[e.route] != null) routeCount[e.route]++; });
     return { title: doc.title, layout: doc.layout, steps: built.steps, all: built.all,
-             allIds: built.allIds, errors: errors, warnings: warnings,
+             allIds: built.allIds, declaredIds: Object.keys(declaredIds),
+             errors: errors, warnings: warnings,
              summary: summary.slice(0, 1200), bounds: built.bounds,
              // fit/overview contract: bounds (== overviewBounds) include
              // the title and chapter names; titleBounds is the title
@@ -2531,8 +2545,19 @@
         : { code: "malformed_action", message: String(e), recoverable: true,
             fix: "fix the drawing action, then resend one typed envelope" });
     });
-    // Duplicate labels/ids auto-rename below; never reject the draw.
+    // Declared ids colliding with known board ids auto-rename below
+    // (new copy, references remapped); a bare endpoint id that is
+    // already known references the existing element and is not
+    // re-added. Never reject the draw for a duplicate id.
     var els = (compiled && compiled.all) || [];
+    var hasDeclared = !!(compiled && Array.isArray(compiled.declaredIds));
+    var declaredSet = {};
+    ((compiled && compiled.declaredIds) || []).forEach(function (id) { declaredSet[id] = 1; });
+    function isBareRef(e) {
+      return hasDeclared && !declaredSet[e.id] && known[e.id] &&
+        e.type !== "arrow" && e.type !== "line" &&
+        !(e.customData && e.customData.slTitle);
+    }
     var labelOf = {};
     els.forEach(function (e) {
       if (e.type === "text" && e.customData && e.customData.slLabelFor)
@@ -2543,16 +2568,16 @@
     Object.keys(known).forEach(function(id){usedIds[id]=1;});
     function freshId(id){ if(!usedIds[id]){usedIds[id]=1;return id;}
       for(var n=2;;n++){var c=id+"-"+n; if(!usedIds[c]){usedIds[c]=1;return c;}} }
-    els.forEach(function(e){ if(e&&e.id&&e.id!=="sl-title"&&!(e.type==="text"&&e.customData&&(e.customData.slLabelFor||e.customData.slIndexFor||e.customData.slTitle))){ var f=freshId(e.id); if(f!==e.id) rename[e.id]=f; }});
+    els.forEach(function(e){ if(e&&e.id&&!isBareRef(e)&&!(e.type==="text"&&e.customData&&(e.customData.slLabelFor||e.customData.slIndexFor))){ var f=freshId(e.id); if(f!==e.id&&known[e.id]) rename[e.id]=f; }});
     function rid(id){return rename[id]||id;}
     function push(list, op, payload) {
       list.push({ turnId: turnId, actionId: "a" + (adds.length + connects.length +
         groups.length + rest.length + 1), expectedRevision: revision, op: op, payload: payload });
     }
     els.forEach(function (e) {
-      if (!e || !e.id || e.id === "sl-title") return;
+      if (!e || !e.id || isBareRef(e)) return;
       if (e.type === "text" && e.customData &&
-          (e.customData.slLabelFor || e.customData.slIndexFor || e.customData.slTitle)) return;
+          (e.customData.slLabelFor || e.customData.slIndexFor)) return;
       var label = (e.label && e.label.text) || e.text || labelOf[e.id] || e.name || "";
       if (e.customData && e.customData.slSketch && e.type !== "text") {
         push(adds, "add", { id: rid(e.id), label: "", sketch: true,
@@ -2566,7 +2591,7 @@
             recoverable: true, fix: "connect two exact declared/board ids" });
           return;
         }
-        push(connects, "connect", { from: from, to: to,
+        push(connects, "connect", { id: rid(e.id), from: from, to: to,
           ...(label ? { label: label } : {}),
           style: e.type === "line" ? "line" : e.strokeStyle === "dashed" ? "dashed" : "solid" });
         return;
@@ -2601,15 +2626,15 @@
       (st.actions || []).forEach(function (a) {
         var ids = a.ids || [];
         if (a.type === "highlight" || a.type === "laser")
-          ids.forEach(function (id) { push(rest, "highlight", { id: id, kind: a.type }); });
+          ids.forEach(function (id) { push(rest, "highlight", { id: rid(id), kind: a.type }); });
         else if (a.type === "erase")
           ids.forEach(function (id) { push(rest, "erase", { id: id }); });
         else if (a.type === "zoom")
           { if (ids.indexOf("all") >= 0) push(rest, "pan", { scope: "all" });
-              else if (ids.length===1) push(rest, "focus", {id:ids[0]});
-              else if(ids.length) push(rest, "focus", {ids:ids.slice()}); }
+              else if (ids.length===1) push(rest, "focus", {id:rid(ids[0])});
+              else if(ids.length) push(rest, "focus", {ids:ids.map(rid)}); }
         else if (a.type === "lasso" || a.type === "select")
-          push(rest, "group", { id: "group" + (++groupN), members: ids.slice() });
+          push(rest, "group", { id: freshId("group" + (++groupN)), members: ids.map(rid) });
         else if (a.type === "clear") push(rest, "erase", { scope: "board" });
       });
     });
@@ -3717,22 +3742,44 @@
       });
       if (!pending.length)
         return actions.map(function (a) { return results[a.actionId]; });
-      // Auto-rename duplicate ids (live or in-batch), remap batch refs, never partial-reject.
-      (function(){ var liveIds={}; els.forEach(function(e){if(e&&e.id&&!e.isDeleted)liveIds[e.id]=1;});
+      // Auto-rename duplicate ids (existing incl. deleted, or in-batch),
+      // remap batch refs AND skeletons, never partial-reject. The
+      // skeleton must be renamed too: appending a skeleton whose id
+      // already exists merges into the old element (content vanishes).
+      // Erase/update always keep targeting the existing id exactly.
+      (function(){ var liveIds={}; els.forEach(function(e){if(e&&e.id&&!isPulseEl(e))liveIds[e.id]=1;});
         var ren={}, declaredOnce={};
+        function fresh(base){ for(var n=2;;n++){ var c=base+"-"+n;
+          if(!liveIds[c]&&!declaredOnce[c]&&!liveIds[c+"-t"])return c; } }
         pending.forEach(function(a){ var p=a.payload||{};
-          if(["add","annotate","group","newRegion"].indexOf(a.op)>=0 && p.id){
-            if(liveIds[p.id]||declaredOnce[p.id]){ var base=p.id,n=2; while(liveIds[base+"-"+n]||declaredOnce[base+"-"+n])n++; ren[base]=base+"-"+n; p.id=base+"-"+n; }
-            declaredOnce[p.id]=1; liveIds[p.id]=1;
-          } else if(a.op==="connect"){ var rid2=p.id||("e_"+p.from+"_"+p.to);
-            if(liveIds[rid2]||declaredOnce[rid2]){ var b2=rid2,m=2; while(liveIds[b2+"-"+m]||declaredOnce[b2+"-"+m])m++; p.id=b2+"-"+m; }
-            if(p.id){declaredOnce[p.id]=1;liveIds[p.id]=1;} }
+          if(["add","annotate","group","newRegion","connect"].indexOf(a.op)>=0){
+            var cur=p.id||(a.op==="connect"?"e_"+p.from+"_"+p.to:null);
+            if(cur&&(liveIds[cur]||declaredOnce[cur]||(p.label&&liveIds[cur+"-t"]))){
+              var nf=fresh(cur);
+              if(liveIds[cur]&&!ren[cur])ren[cur]=nf;
+              p.id=nf; cur=nf;
+            }
+            if(cur){declaredOnce[cur]=1;liveIds[cur]=1;}
+          }
         });
-        if(Object.keys(ren).length) pending.forEach(function(a){ var p=a.payload||{};
+        pending.forEach(function(a){ var p=a.payload||{};
           ["from","to","targetId"].forEach(function(k){if(ren[p[k]])p[k]=ren[p[k]];});
           if(p.members)p.members=p.members.map(function(id){return ren[id]||id;});
           if(p.ids)p.ids=p.ids.map(function(id){return ren[id]||id;});
-          if((a.op==="focus"||a.op==="highlight")&&ren[p.id])p.id=ren[p.id];
+          if(["focus","highlight","pan"].indexOf(a.op)>=0&&ren[p.id])p.id=ren[p.id];
+          var sk=p.skeleton;
+          if(sk){
+            if(p.id&&["add","annotate","group","newRegion","connect"].indexOf(a.op)>=0)sk.id=p.id;
+            if(sk.start&&ren[sk.start.id])sk.start.id=ren[sk.start.id];
+            if(sk.end&&ren[sk.end.id])sk.end.id=ren[sk.end.id];
+            if(sk.frameId&&ren[sk.frameId])sk.frameId=ren[sk.frameId];
+            if(sk.containerId&&ren[sk.containerId])sk.containerId=ren[sk.containerId];
+            var cd=sk.customData;
+            if(cd){ ["slLabelFor","slIndexFor","slSketchLabel"].forEach(function(k){
+                if(cd[k]&&ren[cd[k]])cd[k]=ren[cd[k]]; });
+              ["slMembers","slExplicitMembers"].forEach(function(k){
+                if(Array.isArray(cd[k]))cd[k]=cd[k].map(function(id){return ren[id]||id;}); }); }
+          }
         });
       })();
       // Atomic validation of the whole batch against the actual scene.
@@ -4003,11 +4050,21 @@
           observation: rs.length ? rs[rs.length - 1].observation : observe() };
       },
       // Ordinary follow-up: patch the persistent scene with a compiled
-      // batch. Existing exact ids are reused (label/text change = exact-ID
-      // update), new skeletons are translated into a free region below
-      // the actual scene, mixed-endpoint arrows are re-routed between
-      // actual centres, step actions map to typed ops. No mergeDSL, no
-      // remount, previous concepts/student work stay exactly in place.
+      // batch. A skeleton the DSL explicitly declares (id[Label],
+      // shape/text/frame/sketch/title, arrows and their labels) is a
+      // NEW element: when its id already exists on the board it is
+      // auto-renamed (client -> client-2) and every internal reference
+      // (arrow endpoints, labels, frame members, group ids) is remapped,
+      // so a new diagram reusing client/server/db never merges into or
+      // erases the previous one. Only a bare endpoint id (browser ->
+      // https) references the live element, and explicit erase/zoom/
+      // laser/highlight actions keep targeting the existing id (a
+      // highlight/zoom naming an id declared in the same batch points
+      // at the new copy). New skeletons are translated into a free
+      // A4-style region anchored at the visible top-left, mixed-endpoint
+      // arrows are re-routed between actual centres, step actions map
+      // to typed ops. No mergeDSL, no remount, previous concepts and
+      // student work stay exactly in place.
       // N5: planCompiled is the choose/validate half of applyCompiled:
       // the exact typed native actions (skeletons included) a compiled
       // batch would execute against the ACTUAL scene, without mutating
@@ -4024,17 +4081,110 @@
         var live = {};
         els.forEach(function (e) {
           if (e && e.id && !e.isDeleted && !isPulseEl(e)) live[e.id] = e; });
-        var all = (compiled && compiled.all) || [];
+        // ---- duplicate-id namespace: rename colliding declarations ----
+        var rawAll = (compiled && compiled.all) || [];
+        var hasDeclared = !!(compiled && Array.isArray(compiled.declaredIds));
+        var declared = {};
+        ((compiled && compiled.declaredIds) || []).forEach(function (id) { declared[id] = 1; });
+        var existing = {}, liveGroupIds = {};
+        els.forEach(function (e) {
+          if (!e || isPulseEl(e)) return;
+          if (e.id) existing[e.id] = 1; // deleted ids count: reusing one resurrects/merges
+          (e.groupIds || []).forEach(function (g) { liveGroupIds[g] = 1; });
+        });
+        function subParent(sk) {
+          var cd = sk.customData || {};
+          return cd.slLabelFor || cd.slIndexFor || cd.slSketchLabel || null;
+        }
+        var creation = rawAll.map(function (sk) {
+          if (sk.customData && sk.customData.slTitle) return true;
+          if (subParent(sk)) return true;
+          if (sk.type === "arrow" || sk.type === "line") return true;
+          if (!hasDeclared) return true;
+          if (declared[sk.id]) return true;
+          return !live[sk.id]; // bare missing auto-creates; bare live references
+        });
+        var batchIds = {}, batchGroupIds = {};
+        rawAll.forEach(function (sk) {
+          batchIds[sk.id] = 1;
+          (sk.groupIds || []).forEach(function (g) { batchGroupIds[g] = 1; });
+        });
+        var used = Object.assign({}, existing), rename = {};
+        function freshId(base) {
+          for (var n = 2; ; n++) {
+            var c = base + "-" + n;
+            if (!used[c] && !batchIds[c] && !used[c + "-t"]) return c;
+          }
+        }
+        var newIds = rawAll.map(function () { return null; });
+        rawAll.forEach(function (sk, i) { // primary ids first
+          if (!creation[i] || subParent(sk)) return;
+          var id = sk.id;
+          if (used[id] || (sk.label && used[id + "-t"])) {
+            id = freshId(sk.id);
+            if (existing[sk.id] && !rename[sk.id]) rename[sk.id] = id;
+          }
+          used[id] = 1; newIds[i] = id;
+        });
+        rawAll.forEach(function (sk, i) { // label/index sub-elements follow their parent
+          if (!creation[i]) { newIds[i] = sk.id; return; }
+          if (newIds[i]) return;
+          var parent = subParent(sk), id = sk.id;
+          if (parent && rename[parent] && id.indexOf(parent) === 0)
+            id = rename[parent] + id.slice(parent.length);
+          if (used[id] || (id !== sk.id && batchIds[id])) id = freshId(id);
+          used[id] = 1; newIds[i] = id;
+        });
+        var groupRename = {};
+        Object.keys(batchGroupIds).forEach(function (g) {
+          if (!liveGroupIds[g]) return;
+          for (var n = 2; ; n++) {
+            var c = g + "-" + n;
+            if (!liveGroupIds[c] && !batchGroupIds[c]) { groupRename[g] = c; break; }
+          }
+        });
+        function rid(id) { return rename[id] || id; }
+        var all = rawAll.map(function (sk, i) {
+          var c = cloneJson(sk);
+          c.id = newIds[i];
+          if (c.start && c.start.id) c.start.id = rid(c.start.id);
+          if (c.end && c.end.id) c.end.id = rid(c.end.id);
+          if (c.frameId) c.frameId = rid(c.frameId);
+          if (c.containerId) c.containerId = rid(c.containerId);
+          if (Array.isArray(c.groupIds))
+            c.groupIds = c.groupIds.map(function (g) { return groupRename[g] || g; });
+          if (Array.isArray(c.boundElements))
+            c.boundElements = c.boundElements.map(function (b) {
+              return b && rename[b.id] ? Object.assign({}, b, { id: rename[b.id] }) : b; });
+          var cd = c.customData;
+          if (cd) {
+            ["slLabelFor", "slIndexFor", "slSketchLabel"].forEach(function (k) {
+              if (cd[k]) cd[k] = rid(cd[k]); });
+            ["slMembers", "slExplicitMembers"].forEach(function (k) {
+              if (Array.isArray(cd[k])) cd[k] = cd[k].map(rid); });
+          }
+          return c;
+        });
         var bySkel = {};
-        all.forEach(function (sk) { bySkel[sk.id] = sk; });
-        var isNew = function (sk) { return !live[sk.id]; };
-        var newSkels = all.filter(isNew);
-        // Translate new geometry below the actual scene (title of a
-        // follow-up batch is not re-added over the existing title).
+        all.forEach(function (sk) { if (!bySkel[sk.id]) bySkel[sk.id] = sk; });
+        var newSkels = all.filter(function (sk, i) { return creation[i]; });
+        // A4 page: title top-left, diagram below it, notes below the
+        // diagram (compiler order). Align the title with the content's
+        // left edge, one readable gap above it, wherever the page lands.
+        var nonTitleNew = newSkels.filter(function (sk) {
+          return !(sk.customData && sk.customData.slTitle); });
+        if (nonTitleNew.length) {
+          var ntb = nonTitleNew.map(boundsOfEl);
+          var ntMinX = Math.min.apply(null, ntb.map(function (b) { return b[0]; }));
+          var ntMinY = Math.min.apply(null, ntb.map(function (b) { return b[1]; }));
+          all.forEach(function (sk) {
+            if (sk.customData && sk.customData.slTitle) {
+              sk.x = ntMinX; sk.y = ntMinY - (sk.height || 34) - 18;
+            }
+          });
+        }
         var dx = 0, dy = 0;
-        var placeable = newSkels.filter(function (sk) {
-          return !(sk.customData && sk.customData.slTitle) &&
-            !(live["sl-title"] && sk.id === "sl-title"); });
+        var placeable = newSkels.slice();
         // New concept lands below prior TEACHER regions; a student
         // element far away must not drag the lesson with it (N5).
         var teacherIds0 = {};
@@ -4046,30 +4196,40 @@
           boundEls = els.filter(function (e) {
             return !e.isDeleted && !isPulseEl(e) && e.type !== "frame"; });
         var liveBounds = boundEls.map(boundsOfEl);
+        // Overlap is checked against ALL live content (student work
+        // included), even though the below-scene anchor follows teacher
+        // regions: a new page must never land on top of old content.
+        var allLiveBounds = els.filter(function (e) {
+          return e && !e.isDeleted && !isPulseEl(e) && e.type !== "frame" &&
+            !e.containerId;
+        }).map(boundsOfEl);
         if (placeable.length) {
           var nb = placeable.map(boundsOfEl);
           var nMinX = Math.min.apply(null, nb.map(function (b) { return b[0]; }));
           var nMinY = Math.min.apply(null, nb.map(function (b) { return b[1]; }));
+          var nW = Math.max.apply(null, nb.map(function (b) { return b[0] + b[2]; })) - nMinX;
+          var nH = Math.max.apply(null, nb.map(function (b) { return b[1] + b[3]; })) - nMinY;
           var anchor = applyOpts.anchor;
           if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
-            // Start where the user was looking when they asked. If that
-            // spot is occupied, step down past the overlap, same column.
+            // A4 page anchored at the visible top-left where the user
+            // was looking. If that spot is occupied, step down past
+            // the overlap in the same column, keeping the page intact.
             dx = anchor.x - nMinX; dy = anchor.y - nMinY;
-            var nW = Math.max.apply(null, nb.map(function (b) { return b[0] + b[2]; })) - nMinX;
-            var nH = Math.max.apply(null, nb.map(function (b) { return b[1] + b[3]; })) - nMinY;
-            for (var guard = 0; guard < 40; guard++) {
-              var top = nMinY + dy;
-              var hit = liveBounds.filter(function (lb) {
-                return lb[0] < anchor.x + nW && lb[0] + lb[2] > anchor.x &&
+          } else if (liveBounds.length) {
+            var lMinX = Math.min.apply(null, liveBounds.map(function (b) { return b[0]; }));
+            var lMaxY = Math.max.apply(null, liveBounds.map(function (b) { return b[1] + b[3]; }));
+            dx = lMinX - nMinX; dy = (lMaxY + 88) - nMinY;
+          }
+          if (allLiveBounds.length && (dx || dy || liveBounds.length)) {
+            for (var guard = 0; guard < 60; guard++) {
+              var left = nMinX + dx, top = nMinY + dy;
+              var hit = allLiveBounds.filter(function (lb) {
+                return lb[0] < left + nW && lb[0] + lb[2] > left &&
                        lb[1] < top + nH && lb[1] + lb[3] > top;
               });
               if (!hit.length) break;
               dy = Math.max.apply(null, hit.map(function (lb) { return lb[1] + lb[3]; })) + 48 - nMinY;
             }
-          } else if (liveBounds.length) {
-            var lMinX = Math.min.apply(null, liveBounds.map(function (b) { return b[0]; }));
-            var lMaxY = Math.max.apply(null, liveBounds.map(function (b) { return b[1] + b[3]; }));
-            dx = lMinX - nMinX; dy = (lMaxY + 88) - nMinY;
           }
         }
         // A simple relation extension (one new box and one mixed edge)
@@ -4085,6 +4245,7 @@
         });
         var extraContent = placeable.some(function (sk) {
           return freshBoxes.indexOf(sk) < 0 && freshEdges.indexOf(sk) < 0 &&
+            !(sk.customData && sk.customData.slTitle) &&
             !(sk.type === "text" && sk.customData && sk.customData.slLabelFor);
         });
         if (!extraContent && freshBoxes.length === 1 && freshEdges.length === 1) {
@@ -4136,10 +4297,9 @@
               ? applyOpts.actionIdPrefix + "-" + (++n) : "native-" + turnId + "-" + (++n),
             expectedRevision: revision, op: op, payload: payload });
         }
-        all.forEach(function (sk) {
-          if (live[sk.id]) return; // exact reuse: position/text/student edits stay;
-          // a deliberate correction uses the typed update op on the exact id
-          if (sk.customData && sk.customData.slTitle && live["sl-title"]) return;
+        all.forEach(function (sk, skIdx) {
+          if (!creation[skIdx]) return; // bare reference to a live element:
+          // it stays exactly in place; only the new material is added
           var moved = cloneJson(sk);
           moved.x = (moved.x || 0) + dx; moved.y = (moved.y || 0) + dy;
           var from = sk.start && sk.start.id, to = sk.end && sk.end.id;
@@ -4276,16 +4436,23 @@
         ((compiled && compiled.steps) || []).forEach(function (st) {
           (st.actions || []).forEach(function (a) {
             var ids = a.ids || [];
+            // Highlight/laser/zoom/lasso naming an id declared in this
+            // batch point at the new (renamed) copy; naming only an
+            // existing id targets that existing element. Erase always
+            // targets the existing id exactly as written.
             if (a.type === "highlight" || a.type === "laser")
-              ids.forEach(function (id) { push("highlight", { id: id, kind: a.type }); });
+              ids.forEach(function (id) { push("highlight", { id: rid(id), kind: a.type }); });
             else if (a.type === "erase")
               ids.forEach(function (id) { push("erase", { id: id }); });
             else if (a.type === "zoom")
               { if (ids.indexOf("all") >= 0) push("pan", { scope: "all" });
-              else if (ids.length===1) push("focus", {id:ids[0]});
-              else if(ids.length) push("focus", {ids:ids.slice()}); }
-            else if (a.type === "lasso" || a.type === "select")
-              push("group", { id: "group-" + turnId + "-" + (n + 1), members: ids.slice() });
+              else if (ids.length===1) push("focus", {id:rid(ids[0])});
+              else if(ids.length) push("focus", {ids:ids.map(rid)}); }
+            else if (a.type === "lasso" || a.type === "select") {
+              var gid = "group-" + turnId + "-" + (n + 1);
+              if (existing[gid]) gid = freshId(gid);
+              push("group", { id: gid, members: ids.map(rid) });
+            }
             else if (a.type === "clear") {
               if (applyOpts.clearTeacherOnly) {
                 var keep=new Set();
@@ -4299,7 +4466,7 @@
           });
         });
         return { ok: true, actions: actions, revision: revision,
-          warnings: planWarnings,
+          warnings: planWarnings, renamedIds: rename,
           turnId: turnId, observation: observe() };
       },
       applyCompiled: function (compiled, applyOpts) {
