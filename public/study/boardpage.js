@@ -1628,7 +1628,8 @@
               (!S._camAnim && !S.appending && !S.rebuilding &&
                Date.now() > (S._camUntil || 0) && moved)) {
             S.manualNavAt = Date.now();
-            clearNativeVisual(S.nativeTxn);
+            // Pan/zoom is viewing, not an edit: drawing continues at its
+            // anchored place; only our camera animation is cancelled.
             S._camSeq = (S._camSeq || 0) + 1; // cancel competing camera
             S._camAnim = null; S._camExpected = null; S._camUntil = 0;
           }
@@ -5630,9 +5631,12 @@
         return ids.every(function (id) { return !!geomOf(id); });
       }
       function visualCurrent() {
+        // Manual pan/zoom aborts only the current trace overlay (it would
+        // be misregistered); the element still applies and the next trace
+        // resumes at the new camera. Drawing itself never stops.
         return current() && !reduced && !(window.matchMedia &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches) &&
-          !(S.manualNavAt > turnStartedAt);
+          !(tx.traceStartedAt && S.manualNavAt > tx.traceStartedAt);
       }
       function safeViewport(sk) {
         if (!visualCurrent() || !host || !rawApi() || !S.api.getAppState) return null;
@@ -5650,19 +5654,11 @@
           right = st.width - inset.right, bottom = st.height - inset.bottom;
         if (right - left < 70 || bottom - top < 70) return null;
         var scrollX = Number(st.scrollX) || 0, scrollY = Number(st.scrollY) || 0;
-        // Pan once to the action's full bounds before tracing. A per-frame
-        // pan would move the rubber-band geometry beneath the pointer.
-        var margin = 28, width = Math.max(1,bx2-bx), height = Math.max(1,by2-by);
-        if ((bx+scrollX)*z < left+margin || (by+scrollY)*z < top+margin ||
-            (bx2+scrollX)*z > right-margin || (by2+scrollY)*z > bottom-margin) {
-          z = Math.max(0.1, Math.min(z, (right-left-margin*2)/width, (bottom-top-margin*2)/height));
-          scrollX = (left+right)/(2*z) - (bx+bx2)/2;
-          scrollY = (top+bottom)/(2*z) - (by+by2)/2;
-          S._camUntil = Date.now() + 500;
-          S._camExpected = { x: scrollX, y: scrollY, z: z };
-          rawApi().updateScene({ captureUpdate: "NEVER", appState: {
-            scrollX: scrollX, scrollY: scrollY, zoom: { value: z } } });
-        }
+        // Never yank the camera to follow drawing: if the user moved
+        // away, skip the trace overlay and apply the element at its
+        // anchored place anyway.
+        if ((bx2+scrollX)*z < left || (by2+scrollY)*z < top ||
+            (bx+scrollX)*z > right || (by+scrollY)*z > bottom) return null;
         return { left:left,top:top,right:right,bottom:bottom,z:z,
           point:function(x,y){return { x:(x+scrollX)*z, y:(y+scrollY)*z };} };
       }
@@ -5739,6 +5735,8 @@
         caret.style.opacity="0";
       }
       async function trace(action) {
+        tx.traceStartedAt = Date.now();
+        if (reduced) return;
         mobileDrawingStarted();
         var p=action.payload||{}, sk=p.skeleton||(nb.previewAction&&nb.previewAction(action))||geomOf(p.id);
         if (!sk || !visualCurrent()) return;
@@ -5847,8 +5845,8 @@
           // may legitimately reuse "draw-1" on another learner turn.
           action = Object.assign({}, action, { actionId: String(action.turnId || decision.turnId || "") + "-" + action.actionId });
           if(current())setStatus("Drawing on the board… "+(results.length+1)+"/"+decision.actions.length);
-          if (visualCurrent()) await trace(action);
-          else clearNativeVisual(tx);
+          await trace(action); // skips overlay if off-screen; never blocks apply
+          if (!visualCurrent()) clearNativeVisual(tx);
           if (!current()) break;
           if (revision !== nb.revision()) {
             // Own delayed appends/camera move the revision during the
@@ -5899,7 +5897,7 @@
           await delay(reduced ? 0 : 90/speed);
         }
         var appliedAll = results.reduce(function(ids,r){return ids.concat(r.appliedIds||[]);},[]);
-        if (current() && appliedAll.length) { try{ fitCamera(appliedAll,{focusIds:appliedAll}); }catch(e){} }
+        if (current() && appliedAll.length && !(S.manualNavAt > turnStartedAt)) { try{ fitCamera(appliedAll,{focusIds:appliedAll}); }catch(e){} }
         return { ok: current() && !queue.length && results.every(function (r) { return r.ok; }),
           results: results, appliedIds: results.reduce(function (ids, r) {
             return ids.concat(r.appliedIds || []); }, []), observation: current() ? nb.observe() : null };
@@ -6319,7 +6317,7 @@
           blogDetail("tool-call",{surface:"board",turn:ctx.qid,op:"applyCompiled",source:"model DSL",task:ctx.displayQ||ctx.q,visiblePurpose:prose,retainedExisting:prep.preserved});
           var r=(prep.compiled.errors||[]).length?{ok:false,error:{message:prep.compiled.errors.join("; ")}}:
             await applyCompiledFlow(nb,prep.compiled,{turnId:ctx.qid,clearTeacherOnly:prep.clearTeacherOnly,
-              allowClearAll:prep.explicit,actionIdPrefix:ctx.qid+"-r"+(ctx.observationRounds||0)+"-b"+blockIndex},ctx);
+              allowClearAll:prep.explicit,anchor:ctx.anchor||null,actionIdPrefix:ctx.qid+"-r"+(ctx.observationRounds||0)+"-b"+blockIndex},ctx);
           if(S!==ctx.mine||ctx.seq!==S.askSeq||ctx.chatGen!==S.chatGen||ctx.seq<=(S.stopSeq||0))return;
           var elapsed=Math.round(performance.now()-appliedAt);
           blogDetail("tool-result",{surface:"board",turn:ctx.qid,op:"applyCompiled",ok:!!(r&&r.ok),elapsedMs:elapsed,timing:r&&r.timing||null,actions:(r&&r.actions||[]).map(function(a){var p=a.payload||{};return {id:a.actionId,op:a.op,target:p.id||p.ids||p.scope||null,from:p.from||null,to:p.to||null};}),
@@ -6518,6 +6516,11 @@
     // have it open; compact answer-bar asks keep it closed and the
     // status pill + answer bar carry the turn. Never auto-open/close.
     S.turnStartedAt = Date.now();
+    var askAnchor = null;
+    try { var avp = awarenessViewport(boardAppState());
+      askAnchor = { x: Math.round(avp.usable.x / avp.zoom - avp.scrollX + 40 / avp.zoom),
+                    y: Math.round(avp.usable.y / avp.zoom - avp.scrollY + 60 / avp.zoom) };
+    } catch (e) { askAnchor = null; }
     paintPlayer();
     var live = { r: "a", t: "Thinking…", busy: true, turnId: qid };
     S.msgs.push(live); paintMsgs(); paintPack();
@@ -6560,7 +6563,7 @@
       finishAsk(j, { seq: seq, mine: mine, chatGen: askChatGen, chatId: askChatId,
         qid: qid, q: q, displayQ: shownQ, live: live, entryBody: body,
         history: history, repaired: false, textOnly: true, simpleChat: true,
-        boardMode: !!opts.boardMode, smallChat: false,
+        boardMode: !!opts.boardMode, smallChat: false, anchor: askAnchor,
         turnStartedAt: S.turnStartedAt });
     });
     return true;

@@ -3981,13 +3981,31 @@
           boundEls = els.filter(function (e) {
             return !e.isDeleted && !isPulseEl(e) && e.type !== "frame"; });
         var liveBounds = boundEls.map(boundsOfEl);
-        if (placeable.length && liveBounds.length) {
+        if (placeable.length) {
           var nb = placeable.map(boundsOfEl);
           var nMinX = Math.min.apply(null, nb.map(function (b) { return b[0]; }));
           var nMinY = Math.min.apply(null, nb.map(function (b) { return b[1]; }));
-          var lMinX = Math.min.apply(null, liveBounds.map(function (b) { return b[0]; }));
-          var lMaxY = Math.max.apply(null, liveBounds.map(function (b) { return b[1] + b[3]; }));
-          dx = lMinX - nMinX; dy = (lMaxY + 88) - nMinY;
+          var anchor = applyOpts.anchor;
+          if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
+            // Start where the user was looking when they asked. If that
+            // spot is occupied, step down past the overlap, same column.
+            dx = anchor.x - nMinX; dy = anchor.y - nMinY;
+            var nW = Math.max.apply(null, nb.map(function (b) { return b[0] + b[2]; })) - nMinX;
+            var nH = Math.max.apply(null, nb.map(function (b) { return b[1] + b[3]; })) - nMinY;
+            for (var guard = 0; guard < 40; guard++) {
+              var top = nMinY + dy;
+              var hit = liveBounds.filter(function (lb) {
+                return lb[0] < anchor.x + nW && lb[0] + lb[2] > anchor.x &&
+                       lb[1] < top + nH && lb[1] + lb[3] > top;
+              });
+              if (!hit.length) break;
+              dy = Math.max.apply(null, hit.map(function (lb) { return lb[1] + lb[3]; })) + 48 - nMinY;
+            }
+          } else if (liveBounds.length) {
+            var lMinX = Math.min.apply(null, liveBounds.map(function (b) { return b[0]; }));
+            var lMaxY = Math.max.apply(null, liveBounds.map(function (b) { return b[1] + b[3]; }));
+            dx = lMinX - nMinX; dy = (lMaxY + 88) - nMinY;
+          }
         }
         // A simple relation extension (one new box and one mixed edge)
         // belongs beside the live anchor, not beneath the whole lesson.
