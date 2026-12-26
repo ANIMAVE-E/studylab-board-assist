@@ -1,0 +1,11 @@
+import assert from 'node:assert';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {validateEdits,parseModel,applyEdits} from '../meta-self-fix.mjs';
+assert.throws(()=>validateEdits([{path:'.github/workflows/x.yml',content:'x'}]));
+assert.throws(()=>validateEdits([{path:'../etc/passwd',content:'x'}]));
+assert.throws(()=>validateEdits([{path:'worker.js',content:'ghp_'+'a'.repeat(30)}]));
+const p=parseModel('{"summary":"fix","edits":[{"path":"public/study/x.js","content":"export const x=1"}]}');
+assert.equal(p.summary,'fix');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'msf-'));
+applyEdits(p.edits,tmp);
+assert.equal(fs.readFileSync(path.join(tmp,'public/study/x.js'),'utf8'),'export const x=1');
+console.log('meta-self-fix ok');

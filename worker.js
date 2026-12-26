@@ -18,6 +18,9 @@ export default {
     if (url.pathname === "/api/meta") {
       return proxyMeta(request, env);
     }
+    if (url.pathname === "/api/self-fix") {
+      return selfFix(request, env);
+    }
     if (url.pathname === "/api/log") {
       return receiveLog(request, env);
     }
@@ -43,6 +46,37 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+// Meta agent self-fix: POST {error} with Bearer SELF_FIX_TOKEN
+// dispatches the GitHub Actions workflow where the Meta model
+// (META_API_KEY Actions secret) edits code, regression-gates, PRs
+// and merges. GITHUB_TOKEN is a Cloudflare runtime secret (fine-
+// grained, this repo, Actions write only). Names only in code.
+async function selfFix(request, env) {
+  if (request.method === "GET") {
+    return json({ ok: true, meta: !!env.META_API_KEY,
+      githubDispatch: !!env.GITHUB_TOKEN, auth: !!env.SELF_FIX_TOKEN,
+      setup: "Cloudflare secrets GITHUB_TOKEN + SELF_FIX_TOKEN; GitHub Actions secret META_API_KEY" }, 200);
+  }
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!env.GITHUB_TOKEN || !env.SELF_FIX_TOKEN)
+    return json({ error: "self_fix_not_configured",
+      message: "Set Cloudflare runtime secrets GITHUB_TOKEN and SELF_FIX_TOKEN, and GitHub Actions secret META_API_KEY." }, 501);
+  const auth = request.headers.get("authorization") || "";
+  if (!tokenOk(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.SELF_FIX_TOKEN))
+    return json({ error: "unauthorized" }, 401);
+  let body = {}; try { body = await request.json(); } catch {}
+  const r = await fetch("https://api.github.com/repos/ANIMAVE-E/studylab-board-assist/actions/workflows/self-heal.yml/dispatches", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: "application/vnd.github+json", "User-Agent": "studylab-self-fix",
+      "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: "main",
+      inputs: { log: String(body.error || "").slice(0, 8000) } }),
+  });
+  return json({ ok: r.status === 204, dispatched: r.status === 204, status: r.status },
+    r.status === 204 ? 202 : 502);
+}
 
 async function proxyMeta(request, env) {
   if (request.method !== "POST") {
