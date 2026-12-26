@@ -38,15 +38,16 @@ res = await worker.fetch(new Request('https://example.test/api/tutor', { method:
 assert.equal(res.status, 501)
 
 // 3. /api/assist-boards local-only mode
+// No CHAT_STORE binding: explicit 501 + local-only header (client
+// checks the header and stays on-device; see board-server.mjs).
 res = await worker.fetch(new Request('https://example.test/api/assist-boards'), envWithKey)
-assert.equal(res.status, 200)
+assert.equal(res.status, 501)
 assert.equal(res.headers.get('x-assist-boards-mode'), 'local-only')
-assert.deepEqual((await res.json()).boards, [])
+assert.equal((await res.json()).error, 'local_only')
 
 res = await worker.fetch(new Request('https://example.test/api/assist-boards', { method: 'PUT', body: '{}' }), envWithKey)
-assert.equal(res.status, 200)
+assert.equal(res.status, 501)
 assert.equal(res.headers.get('x-assist-boards-mode'), 'local-only')
-assert.equal((await res.json()).localOnly, true)
 
 // 4. Static asset passthrough
 res = await worker.fetch(new Request('https://example.test/public/study/'), envNoKey)

@@ -93,3 +93,9 @@ assert(typeof s.serverAt === 'number' && typeof s.updatedAtMs === 'number');
 await connectorWsMessage(ws, JSON.stringify({ type: 'ping', t: 123 }), relay.ctx.storage, relay.ctx);
 assert.equal(ws.sent.at(-1).type, 'pong'); assert.equal(ws.sent.at(-1).t, 123);
 console.log('PASS connector push: ws auth, queue flush, instant command push, live delta merge, content-length, ping');
+// Partial success commits: one failed action must not roll back drawn work.
+import fs from 'node:fs';
+const bp = fs.readFileSync(new URL('../../public/study/boardpage.js', import.meta.url), 'utf8');
+assert(bp.includes('finishNativeTxn(tx,true)') && !bp.includes('finishNativeTxn(tx,!!result.ok)'),
+  'partial connector draw must commit, not vanish one by one');
+console.log('PASS partial draw commits (no vanish rollback)');

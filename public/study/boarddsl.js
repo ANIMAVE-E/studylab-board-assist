@@ -3064,7 +3064,17 @@
       else if (!action.actionId)
         err = nativeError("malformed_action", "actionId is required",
           "give every action a unique actionId; it runs at most once");
-      // Concurrent learner edit: re-observed current scene above, proceed against it (no stale rejection).
+      // Concurrent learner edit: additive ops re-observe and proceed
+      // against the current scene (no stale rejection). Destructive /
+      // mutating ops (erase, update) must match the observed revision:
+      // erasing from a stale view could remove work the model never saw.
+      if (!err && (action.op === "erase" || action.op === "update") &&
+          action.expectedRevision != null &&
+          action.expectedRevision !== sceneRevision(els, adapter.getFiles?.()))
+        err = nativeError("stale_revision",
+          "board changed since revision " + action.expectedRevision +
+          "; nothing was erased or updated",
+          "observe the current board, then retry with its revision");
       if (err) return { error: err, live: live, owner: owner };
       if (["add", "annotate", "group", "newRegion"].indexOf(action.op) >= 0) {
         if (!p.id) err = nativeError("malformed_action", action.op + " needs a new id");
@@ -3622,7 +3632,7 @@
           }
         }
         if (!acted) return { issues: v.issues, corrected: corrected };
-        adapter.updateScene({ elements: next, captureUpdate: "IMMEDIATELY" });
+        adapter.updateScene({ elements: next, captureUpdate: "NEVER" }); // same undo step as the batch it corrects
       }
       var els2 = readElements();
       return { issues: els2 ? verifySceneGeometry(els2,

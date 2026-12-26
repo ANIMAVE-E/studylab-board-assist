@@ -5327,7 +5327,7 @@
       lastAction:S.kajuLastAction||null,
       changedIds:changed.slice(0,100),deletedIds:deleted.slice(0,100),
       recentElements:recent,
-      elements:live.slice(0,60).map(kajuCompactEl)
+      elements:live.slice(0,30).map(kajuCompactEl)
     };
     var lines=["live: tool="+(liveObj.activeTool||"?")+" zoom="+Math.round(zoom*100)+"% scroll="+kajuRound(scrollX)+","+kajuRound(scrollY)+
       " visibleScene="+liveObj.viewport.visibleScene.x+","+liveObj.viewport.visibleScene.y+" "+liveObj.viewport.visibleScene.w+"x"+liveObj.viewport.visibleScene.h+
@@ -5365,7 +5365,7 @@
     S.kajuPosting=true;S.kajuLastPostAt=now;
     try{
       var built=kajuLiveState();
-      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,6000),
+      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,4000),
         viewport:{w:built.live.viewport.w,h:built.live.viewport.h,zoom:built.live.viewport.zoom,
           scrollX:built.live.viewport.scrollX,scrollY:built.live.viewport.scrollY},
         live:built.live,status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""};
@@ -6456,12 +6456,15 @@
     var result;
     try {
       result=await performNativeTools(nb,{actions:plan.actions,expectedRevision:plan.revision,turnId:applyOpts.turnId},tx,current,Date.now());
-      if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
-      finishNativeTxn(tx,!!result.ok);
+      if(!current()){finishNativeTxn(tx,false);return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};}
+      // Partial success stays on the board: one failed action must not
+      // roll back everything already drawn in this command (elements
+      // vanished one by one). Rollback is only for Stop/cancel above.
+      finishNativeTxn(tx,true);
       syncCanonicalFromLive();
       return Object.assign({},result,{actions:plan.actions,warnings:plan.warnings||[],timing:{executeMs:Math.round(performance.now()-started)}});
     } catch(e) {
-      if(current()){finishNativeTxn(tx,false);syncCanonicalFromLive();}
+      if(current()){finishNativeTxn(tx,true);syncCanonicalFromLive();}
       return {ok:false,error:{message:String(e&&e.message||e)},actions:plan.actions,results:[],appliedIds:[]};
     }
   }

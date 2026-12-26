@@ -1,0 +1,9 @@
+{
+  "name": "studylab-board-tests",
+  "private": true,
+  "description": "Test-only deps. Run: npm --prefix scripts/test install, then node scripts/test/<name>.mjs (BOARD_TEST_DEPS still overrides).",
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0",
+    "miniflare": "^4.0.0"
+  }
+}

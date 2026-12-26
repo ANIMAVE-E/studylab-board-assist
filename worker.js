@@ -29,8 +29,10 @@ export default {
     }
     if (url.pathname === "/api/tutor") {
       if (request.method === "GET" && url.searchParams.get("info"))
-        return json({ model: "muse-spark-1.3",
-          choices: { models: [], efforts: [] }, providers: [] }, 200);
+        return json({ mode: "worker-meta", model: "muse-spark-1.3",
+          choices: { models: ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"],
+            efforts: ["low", "medium", "high", "max"] },
+          providers: [{ id: "meta", available: !!env.META_API_KEY }] }, 200);
       return json({ error: "local_only",
         message: "Use /api/meta on this host." }, 501);
     }
@@ -79,6 +81,10 @@ async function selfFix(request, env) {
 }
 
 async function proxyMeta(request, env) {
+  if (request.method === "GET") {
+    return json({ ok: true, configured: !!env.META_API_KEY,
+      models: ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"] }, 200);
+  }
   if (request.method !== "POST") {
     return json({ error: "method_not_allowed", message: "Use POST." }, 405);
   }
