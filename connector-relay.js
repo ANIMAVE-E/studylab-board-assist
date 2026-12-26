@@ -47,6 +47,7 @@ async function readBounded(req, cap) {
 const ROUTES = {
   "/api/connector/pair": "POST", "/api/connector/unpair": "POST",
   "/api/connector/command": "POST", "/api/connector/next": "GET",
+  "/api/connector/claim": "POST",
   "/api/connector/state": null, // GET or POST
 };
 
@@ -73,6 +74,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
       return err("bad_pairing", 400,
         { message: "pairingId 16-64 chars, secret 32-128 chars, [A-Za-z0-9_-]." });
     secretHash = await sha256(secret);
+    body = { inviteExpiresAt: Number(b?.inviteExpiresAt || 0) || 0 };
   } else {
     pairingId = request.headers.get("x-pairing-id") || "";
     const auth = request.headers.get("authorization") || "";
@@ -80,7 +82,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
     if (!PAIRING_ID.test(pairingId) || !SECRET.test(secret))
       return err("unauthorized", 401);
     secretHash = await sha256(secret);
-    if (request.method === "POST" && url.pathname !== "/api/connector/unpair") {
+    if (request.method === "POST" && !["/api/connector/unpair","/api/connector/claim"].includes(url.pathname)) {
       const raw = await readBounded(request, MAX_BODY);
       if (raw === null) return err("too_large", 413);
       try { body = JSON.parse(raw); } catch { return err("bad_request", 400); }
@@ -174,7 +176,10 @@ export async function connectorStoreFetch(request, storage) {
       }
       if (g.pairings >= MAX_PAIRINGS) { kv.put("g:connector", g); return err("quota", 413); }
       g.pairings++; kv.put("g:connector", g);
+      const inviteExpiresAt = Number(body?.inviteExpiresAt || 0);
       kv.put(metaKey, { secretHash, createdAt: now, lastSeen: now, seq: 0,
+        inviteExpiresAt: inviteExpiresAt > now && inviteExpiresAt <= now + 900 ? inviteExpiresAt : 0,
+        claimedAt: inviteExpiresAt ? 0 : now,
         nonces: {}, rate: { minute, command: 0, next: 0, statePost: 0, stateGet: 0 } });
       return json({ ok: true, pairingId, created: true });
     }
@@ -183,6 +188,7 @@ export async function connectorStoreFetch(request, storage) {
     const meta = kv.get(metaKey);
     if (!meta || !hashEq(meta.secretHash, secretHash)) return err("unauthorized", 401);
     if (now - meta.lastSeen > PAIR_TTL) { wipe(); return err("unauthorized", 401); }
+    if (meta.inviteExpiresAt && !meta.claimedAt && now > meta.inviteExpiresAt) { wipe(); return err("invite_expired", 410); }
     if (meta.rate.minute !== minute)
       meta.rate = { minute, command: 0, next: 0, statePost: 0, stateGet: 0 };
     const bucket = u.pathname === "/api/connector/command" ? "command"
@@ -195,6 +201,11 @@ export async function connectorStoreFetch(request, storage) {
     }
     meta.lastSeen = now;
 
+    if (u.pathname === "/api/connector/claim") {
+      if (meta.claimedAt) { kv.put(metaKey, meta); return err("already_claimed", 409); }
+      meta.claimedAt = now; meta.inviteExpiresAt = 0; kv.put(metaKey, meta);
+      return json({ ok: true, pairingId, claimedAt: now });
+    }
     if (u.pathname === "/api/connector/unpair") { wipe(); return json({ ok: true, revoked: true }); }
 
     if (u.pathname === "/api/connector/command") {
@@ -230,4 +241,16 @@ export async function connectorStoreFetch(request, storage) {
     }
     return err("not_found", 404);
   });
+}
+
+export function connectPage() {
+  const html = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Connect Study Lab Board</title>
+<body style="font-family:system-ui;background:#121212;color:#eee;padding:24px;max-width:560px;margin:auto">
+<h1>Connect Study Lab Board</h1><p id=s>One-time link ready. Your Muse claims it with the helper below — no code typing.</p>
+<p>Any Muse: run the connector helper with this same link:</p>
+<pre style="white-space:pre-wrap;background:#222;padding:12px;border-radius:12px">python3 board.py connect "&lt;this link&gt;"</pre>
+<p>Link expires in 10 minutes and works once. Revoke anytime in the app: Connect Kaju → Revoke shared links / Stop.</p>
+</body>`;
+  return new Response(html,{headers:{"content-type":"text/html;charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"}});
 }
