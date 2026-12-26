@@ -24,23 +24,13 @@ const encoder = new TextEncoder();
 const json = (o, status = 200) => { const b = JSON.stringify(o);
   return new Response(b, { status, headers: { "content-type": "application/json",
     "cache-control": "no-store", "content-length": String(encoder.encode(b).length) } }); };
-// State reads: gzip when the client accepts it, with the compressed
-// byte length as content-length (never chunked/inferred), so strict
-// HTTP/1.1 readers cannot see a truncated body.
-async function jsonMaybeGzip(o, acceptEncoding) {
-  const b = JSON.stringify(o), bytes = encoder.encode(b);
-  if (bytes.length > 2048 && /\bgzip\b/.test(acceptEncoding || "") &&
-      typeof CompressionStream !== "undefined") {
-    try {
-      const stream = new Blob([bytes]).stream()
-        .pipeThrough(new CompressionStream("gzip"));
-      const gz = new Uint8Array(await new Response(stream).arrayBuffer());
-      if (gz.length < bytes.length)
-        return new Response(gz, { headers: { "content-type": "application/json",
-          "cache-control": "no-store", "content-encoding": "gzip",
-          "vary": "accept-encoding", "content-length": String(gz.length) } });
-    } catch {}
-  }
+// State reads: identity encoding only, exact content-length. Manual
+// gzip here broke live (PR #32): the edge rewrote/stripped
+// content-encoding and content-length no longer matched the body, so
+// strict readers saw gzip magic (bad_response) or truncated bodies
+// (IncompleteRead). Paged payloads are small; correctness wins.
+async function jsonMaybeGzip(o) {
+  const bytes = encoder.encode(JSON.stringify(o));
   return new Response(bytes, { headers: { "content-type": "application/json",
     "cache-control": "no-store", "content-length": String(bytes.length) } });
 }
