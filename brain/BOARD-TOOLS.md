@@ -124,6 +124,13 @@ Layouts: `layout: lr` left-right flow, `tb` top-bottom, `array` row of
 cells, `list` linked list, `tree` hierarchy. `title: X` sets title.
 `group: a, b`, `front: a` / `back: a` z-order.
 Element kinds: `client service server db cache queue note`.
+Free writing (owner, 2026-12-26): write labels/notes as you want — long
+sentences with punctuation (`: , ; . = ?`) are fine, no safe/short-label
+restriction. Shape aliases work: `ellipse id((Label));`,
+`rectangle id[Label];`, `diamond id{Question?};` (trailing/semicolon
+separators fine, several statements may share one line). Long notes:
+`text id[1. Validate: check schema, clean fields; reject bad input]`.
+Arrows may point at a not-yet-declared id; it is auto-created.
 
 ## Per-chat board rules (owner, 2026-12-24)
 
