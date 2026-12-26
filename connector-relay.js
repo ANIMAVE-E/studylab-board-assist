@@ -10,7 +10,9 @@
 const MAX_BODY = 64 * 1024, MAX_DSL = 32768, QUEUE_MAX = 20;
 const CMD_TTL = 600, STATE_TTL = 3600, PAIR_TTL = 90 * 24 * 3600;
 const TS_SKEW = 300, MAX_PAIRINGS = 512;
-const RATE = { command: 60, next: 180, statePost: 60, stateGet: 60, pair: 60 };
+// Live board state posts up to ~3/s while the user draws/pans/lasers
+// (client-throttled, changed-only + 5s heartbeat); reads match.
+const RATE = { command: 60, next: 180, statePost: 300, stateGet: 300, pair: 60 };
 const PAIRING_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const SECRET = /^[A-Za-z0-9_-]{32,128}$/;
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
