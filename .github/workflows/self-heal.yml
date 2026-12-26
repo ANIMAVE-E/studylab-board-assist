@@ -1,0 +1,22 @@
+name: self-heal
+on:
+  schedule: [{cron: '0 */6 * * *'}]
+  workflow_dispatch:
+    inputs: {log: {description: 'Error log text', required: false}}
+permissions: {contents: write, pull-requests: write, issues: write}
+jobs:
+  heal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - name: Diagnose + regression gate
+        id: heal
+        run: |
+          printf '%s' "${{ inputs.log }}" > /tmp/error.log
+          node scripts/self-heal.mjs /tmp/error.log | tee report.txt
+      - name: Open issue on new failure
+        if: failure()
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: gh issue create --title "Self-heal: new regression failure" --body-file report.txt || true
