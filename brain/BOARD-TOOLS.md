@@ -142,8 +142,16 @@ Arrows may point at a not-yet-declared id; it is auto-created.
   drawing are completely deleted (record removed, fresh empty chat,
   no resurrect on reload). Other chats and the shape library stay.
 - AI `erase:`/`clear:` only changes elements; it never deletes a chat.
-- Element ids in `[Current board]` belong to the current chat only:
-  reuse an id to edit/connect/erase it, new short id = new element.
+- Element ids in `[Current board]` belong to the current chat only.
+  Declaring an id again (`client[New Label]`, title, arrows) always
+  creates a NEW element, auto-renamed (`client-2`) when the id already
+  exists — a new diagram never merges into or erases the old one, and
+  its arrows/labels follow the renamed ids. A bare endpoint
+  (`client -> cache[Cache]`) references the existing element, and
+  explicit `erase:`/`zoom:`/`laser:`/`highlight:` target the existing
+  id exactly. New drawings land as an organised A4 page (title
+  top-left, diagram, notes below) anchored at the visible top-left,
+  stepped clear of existing content.
 
 ## Tool selection + toggles (2026-12-24 fix)
 Selecting a tool must really activate it: model emits `tool: sticky`

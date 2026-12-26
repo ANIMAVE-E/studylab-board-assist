@@ -5278,13 +5278,16 @@
   // so a new circle can never be truncated out of the summary.
   function kajuRound(n){return Math.round(Number(n)||0);}
   function kajuElSig(e){return [e.version||0,e.isDeleted?1:0,kajuRound(e.x),kajuRound(e.y),kajuRound(e.width),kajuRound(e.height),String(e.text||"").slice(0,60)].join("|");}
-  function kajuCompactEl(e){
-    var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height),version:e.version||0};
-    var t=e.text||(e.label&&e.label.text)||e.name||"";if(t)o.text=String(t).slice(0,120);
-    if(e.updated)o.updated=e.updated;
-    if(e.points&&e.points.length)o.points=e.points.slice(0,40).map(function(p){return [kajuRound(p[0]),kajuRound(p[1])];});
+  function kajuCompactEl(e,full){
+    var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height)};
+    var t=e.text||(e.label&&e.label.text)||e.name||"";if(t)o.text=String(t).slice(0,full?80:48);
+    if(full&&e.version)o.version=e.version;
+    if(full&&e.points&&e.points.length)o.points=e.points.slice(0,12).map(function(p){return [kajuRound(p[0]),kajuRound(p[1])];});
     if(e.containerId)o.containerId=e.containerId;
     if(e.frameId)o.frameId=e.frameId;
+    if(e.startBinding&&e.startBinding.elementId)o.from=e.startBinding.elementId;
+    if(e.endBinding&&e.endBinding.elementId)o.to=e.endBinding.elementId;
+    if(e.groupIds&&e.groupIds.length)o.groupIds=e.groupIds.slice(0,3);
     return o;
   }
   function kajuLiveState(){
@@ -5302,42 +5305,62 @@
     });
     Object.keys(prev).forEach(function(id){if(!(id in next))deleted.push(id);});
     S.kajuPrevEls=next;
-    var recent=live.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0)||(b.version||0)-(a.version||0);}).slice(0,30).map(kajuCompactEl);
+    var recent=live.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0)||(b.version||0)-(a.version||0);}).slice(0,12).map(function(e){return kajuCompactEl(e,true);});
     var pointer=S.kajuPointer||null, now=Date.now();
     var laser=null;
     if(pointer&&pointer.laserTrail&&pointer.laserTrail.length&&now-(pointer.laserAt||0)<6000)
-      laser={active:!!pointer.down,at:pointer.laserAt,ageMs:now-pointer.laserAt,points:pointer.laserTrail.slice(-60)};
+      laser={active:!!pointer.down,at:pointer.laserAt,ageMs:now-pointer.laserAt,points:pointer.laserTrail.slice(-40)};
     var revision="";try{revision=window.SLBoardDSL.sceneRevision(els);}catch(e){}
+    var visibleScene={x:kajuRound(usable.x/zoom-scrollX),y:kajuRound(usable.y/zoom-scrollY),w:kajuRound(usable.w/zoom),h:kajuRound(usable.h/zoom)};
+    // Visible/recent first, then the rest in scene order: the default
+    // state page shows what the user is looking at, and cursor paging
+    // over allElements reaches every element summary on the board.
+    var changedSet={};changed.forEach(function(id){changedSet[id]=1;});
+    function inView(e){return e.x<visibleScene.x+visibleScene.w&&e.x+(e.width||0)>visibleScene.x&&
+      e.y<visibleScene.y+visibleScene.h&&e.y+(e.height||0)>visibleScene.y;}
+    var ordered=live.map(function(e,i){return {e:e,i:i,rank:(changedSet[e.id]?0:inView(e)?1:2)};})
+      .sort(function(a,b){return a.rank-b.rank||a.i-b.i;}).map(function(x){return x.e;});
     var liveObj={
       at:now,revision:revision,
       viewport:{w:st.width||innerWidth,h:st.height||innerHeight,zoom:zoom,scrollX:kajuRound(scrollX),scrollY:kajuRound(scrollY),
         usable:{x:kajuRound(usable.x),y:kajuRound(usable.y),w:kajuRound(usable.w),h:kajuRound(usable.h)},
-        visibleScene:{x:kajuRound(usable.x/zoom-scrollX),y:kajuRound(usable.y/zoom-scrollY),w:kajuRound(usable.w/zoom),h:kajuRound(usable.h/zoom)}},
+        visibleScene:visibleScene,
+        // The square the user is actually seeing, in scene coords.
+        viewportSquare:Object.assign({},visibleScene)},
+      ui:{assistPanel:!!S.panel,mobilePage:S.mobilePage||"",boardAI:S.boardAI!==false,
+        openSidebar:st.openSidebar?(st.openSidebar.name||"")+"/"+(st.openSidebar.tab||""):null,
+        openMenu:st.openMenu||null,
+        openDialog:(st.openDialog&&st.openDialog.name)||null,
+        openPopup:st.openPopup||null,theme:st.theme||"",zen:!!st.zenModeEnabled,
+        viewMode:!!st.viewModeEnabled,editingText:(st.editingTextElement&&st.editingTextElement.id)||null},
       activeTool:(st.activeTool&&st.activeTool.type)||"",toolLocked:!!(st.activeTool&&st.activeTool.locked),
-      selectedIds:selected,
+      selectedIds:selected.slice(0,40),
       pointer:pointer?{x:kajuRound(pointer.x),y:kajuRound(pointer.y),sceneX:kajuRound(pointer.sceneX),sceneY:kajuRound(pointer.sceneY),
         down:!!pointer.down,pointerType:pointer.pointerType||"",at:pointer.at,ageMs:now-pointer.at}:null,
       laser:laser,
       elementCount:live.length,
-      library:(Array.isArray(S.library)?S.library:[]).slice(0,60).map(function(it,i){
+      visibleCount:live.filter(inView).length,
+      library:(Array.isArray(S.library)?S.library:[]).slice(0,20).map(function(it,i){
         var nm="";try{nm=(it.elements||[]).map(elText).filter(Boolean)[0]||it.name||"";}catch(e){}
-        return {n:i+1,id:it.id||"",name:String(nm).slice(0,80),
+        return {n:i+1,id:it.id||"",name:String(nm).slice(0,48),
           elements:(it.elements||[]).length};}),
       libraryCount:(Array.isArray(S.library)?S.library.length:0),
       lastAction:S.kajuLastAction||null,
-      changedIds:changed.slice(0,100),deletedIds:deleted.slice(0,100),
+      changedIds:changed.slice(0,40),deletedIds:deleted.slice(0,40),
       recentElements:recent,
-      elements:live.slice(0,30).map(kajuCompactEl)
+      elements:ordered.slice(0,20).map(function(e){return kajuCompactEl(e,true);}),
+      allElements:ordered.slice(0,800).map(function(e){return kajuCompactEl(e,false);})
     };
     var lines=["live: tool="+(liveObj.activeTool||"?")+" zoom="+Math.round(zoom*100)+"% scroll="+kajuRound(scrollX)+","+kajuRound(scrollY)+
-      " visibleScene="+liveObj.viewport.visibleScene.x+","+liveObj.viewport.visibleScene.y+" "+liveObj.viewport.visibleScene.w+"x"+liveObj.viewport.visibleScene.h+
-      " elements="+live.length+(selected.length?" selected="+selected.join(","):"")];
+      " viewportSquare="+visibleScene.x+","+visibleScene.y+" "+visibleScene.w+"x"+visibleScene.h+" (user sees inside this square)"+
+      " elements="+live.length+" visible="+liveObj.visibleCount+(selected.length?" selected="+selected.slice(0,12).join(","):"")+
+      " ui: assist="+(S.panel?"open":"closed")+" sidebar="+(liveObj.ui.openSidebar||"none")+" menu="+(liveObj.ui.openMenu||"none")+" dialog="+(liveObj.ui.openDialog||"none")];
     if(pointer)lines.push("pointer: scene "+kajuRound(pointer.sceneX)+","+kajuRound(pointer.sceneY)+(pointer.down?" down":"")+" ("+(pointer.pointerType||"pointer")+", "+Math.round((now-pointer.at)/100)/10+"s ago)");
-    if(laser)lines.push("laser: "+(laser.active?"active":"trail")+" points="+laser.points.map(function(p){return p[0]+","+p[1];}).join(" "));
-    if(changed.length)lines.push("changed: "+changed.slice(0,30).join(","));
-    if(deleted.length)lines.push("deleted: "+deleted.slice(0,30).join(","));
-    lines.push("library: "+liveObj.libraryCount+" item(s)"+(liveObj.library.length?" -- "+liveObj.library.slice(0,20).map(function(it){return it.n+":"+(it.name||it.id);}).join("; ")+" (action: insert-library <n>)":""));
-    if(recent.length)lines.push("recent: "+recent.slice(0,12).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," ").slice(0,50):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
+    if(laser)lines.push("laser: "+(laser.active?"active":"trail")+" points="+laser.points.slice(-20).map(function(p){return p[0]+","+p[1];}).join(" "));
+    if(changed.length)lines.push("changed: "+changed.slice(0,20).join(","));
+    if(deleted.length)lines.push("deleted: "+deleted.slice(0,20).join(","));
+    lines.push("library: "+liveObj.libraryCount+" item(s)"+(liveObj.library.length?" -- "+liveObj.library.slice(0,12).map(function(it){return it.n+":"+(it.name||it.id);}).join("; ")+" (action: insert-library <n>)":""));
+    if(recent.length)lines.push("recent: "+recent.slice(0,8).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," ").slice(0,40):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
     return {live:liveObj,text:lines.join("\n")};
   }
   function kajuSignature(){
@@ -5365,13 +5388,29 @@
     S.kajuPosting=true;S.kajuLastPostAt=now;
     try{
       var built=kajuLiveState();
-      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,4000),
+      // Full element summaries ride along only when the scene revision
+      // changed (relay keeps the last copy for cursor paging); the
+      // routine post stays a few KB so reads never truncate.
+      if(!force&&built.live.revision&&built.live.revision===S.kajuAllRev)
+        built.live.allElements=undefined;
+      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,2600),
         viewport:{w:built.live.viewport.w,h:built.live.viewport.h,zoom:built.live.viewport.zoom,
           scrollX:built.live.viewport.scrollX,scrollY:built.live.viewport.scrollY},
         live:built.live,status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""};
-      var r=await fetch("/api/connector/state",{method:"POST",headers:kajuHeaders(p),body:JSON.stringify({state:state})});
+      var body=JSON.stringify({state:state});
+      while(body.length>48000&&built.live.allElements&&built.live.allElements.length>25){
+        built.live.allElements=built.live.allElements.slice(0,Math.floor(built.live.allElements.length*0.7));
+        built.live.allElementsTruncated=built.live.elementCount-built.live.allElements.length;
+        body=JSON.stringify({state:state});
+      }
+      var r=null;
+      for(var attempt=0;attempt<2;attempt++){
+        try{r=await fetch("/api/connector/state",{method:"POST",headers:kajuHeaders(p),body:body});break;}
+        catch(e){if(attempt===1)throw e;}
+      }
       if(r&&r.status===429)S.kajuBackoffUntil=Date.now()+2000;
-      else S.kajuLastSig=kajuSignature();
+      else{S.kajuLastSig=kajuSignature();
+        if(built.live.allElements)S.kajuAllRev=built.live.revision;}
     }catch(e){}finally{
       S.kajuPosting=false;
       if(S.kajuPostQueued){S.kajuPostQueued=false;kajuPostState();}
@@ -5447,7 +5486,12 @@
         // their path -- never a whole-DSL stamp. Scroll/zoom while
         // drawing only skips the trace overlay; elements keep
         // applying at the anchored place (PR #26 behaviour).
-        var compiled=window.SLBoardDSL.compile(draw);
+        var paperW;try{paperW=awarenessViewport(boardAppState(),innerWidth<900).usable.w;}catch(e){}
+        // knownIds: explicit laser/zoom/erase/highlight on existing
+        // elements must validate (declared ids still namespace-rename
+        // in planCompiled when they collide).
+        var knownIds=sceneElements().filter(function(e){return !(e.customData&&e.customData.slPulse);}).map(function(e){return e.id;});
+        var compiled=window.SLBoardDSL.compile(draw,{knownIds:knownIds,paperWidth:Number.isFinite(paperW)?Math.max(1180,Math.min(1500,paperW)):undefined});
         var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});
         var seq=(S.kajuDrawSeq=(S.kajuDrawSeq||0)+1);
         if(nb)await applyCompiledFlow(nb,compiled,
@@ -5490,7 +5534,7 @@
     S.kajuDeltaAt=now;
     try{
       var built=kajuLiveState(),live=built.live;
-      live.elements=undefined;live.recentElements=(live.recentElements||[]).slice(0,12);
+      live.elements=undefined;live.allElements=undefined;live.recentElements=(live.recentElements||[]).slice(0,8);
       S.kajuWs.send(JSON.stringify({type:"state",live:live,ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""}));
       S.kajuLastSig=kajuSignature();
       return true;

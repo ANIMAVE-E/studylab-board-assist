@@ -12,13 +12,17 @@ const ok = (n, c) => { assert(c, n); console.log('ok', n); };
 ok('live state builder', js.includes('function kajuLiveState()'));
 ok('signature check 80ms', js.includes('S.kajuStateTimer=setInterval') && js.includes('},80);'));
 ok('post throttle 300ms + heartbeat', js.includes('var wait=300-') && js.includes('>5000)kajuPostState(true)'));
-ok('viewport scroll/zoom in state', js.includes('visibleScene:{x:') && js.includes('scrollX:kajuRound(scrollX)'));
-ok('active tool + selection', js.includes('activeTool:(st.activeTool') && js.includes('selectedIds:selected'));
+ok('viewport scroll/zoom in state', js.includes('visibleScene:visibleScene') && js.includes('viewportSquare') && js.includes('scrollX:kajuRound(scrollX)'));
+ok('active tool + selection', js.includes('activeTool:(st.activeTool') && js.includes('selectedIds:selected.slice(0,40)'));
 ok('pointer tracking', js.includes('host.addEventListener("pointermove"') && js.includes('sceneX:sx,sceneY:sy'));
 ok('laser trail', js.includes('laserTrail') && js.includes('"laser: "'));
-ok('changed/deleted/recent first', js.includes('changedIds:changed') && js.includes('recentElements:recent') && js.includes('"changed: "'));
+ok('changed/deleted/recent first', js.includes('changedIds:changed.slice(0,40)') && js.includes('recentElements:recent') && js.includes('"changed: "'));
 ok('resume on mount/refresh', js.includes('startBoardWatcher(); kajuPollStart();'));
 ok('relay rate allows live posts', relay.includes('statePost: 300') && relay.includes('stateGet: 300'));
+ok('state summary small + allElements paging source', js.includes('allElements:ordered.slice(0,800)') && js.includes('elements:ordered.slice(0,20)') && relay.includes('function pageState') && relay.includes('elementsPage'));
+ok('state gzip + exact content-length', relay.includes('CompressionStream') && relay.includes('content-encoding'));
+ok('ui panels + viewport square in state', js.includes('openSidebar:st.openSidebar') && js.includes('viewportSquare='));
+ok('connector compile knownIds for laser/zoom/erase', js.includes('knownIds:knownIds,paperWidth'));
 
 // Issue 2: connector drawing goes through the traced native executor.
 ok('connector uses traced flow', js.includes('await applyCompiledFlow(nb,compiled,') && js.includes('{connector:true,'));

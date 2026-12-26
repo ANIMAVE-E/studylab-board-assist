@@ -24,6 +24,50 @@ const encoder = new TextEncoder();
 const json = (o, status = 200) => { const b = JSON.stringify(o);
   return new Response(b, { status, headers: { "content-type": "application/json",
     "cache-control": "no-store", "content-length": String(encoder.encode(b).length) } }); };
+// State reads: gzip when the client accepts it, with the compressed
+// byte length as content-length (never chunked/inferred), so strict
+// HTTP/1.1 readers cannot see a truncated body.
+async function jsonMaybeGzip(o, acceptEncoding) {
+  const b = JSON.stringify(o), bytes = encoder.encode(b);
+  if (bytes.length > 2048 && /\bgzip\b/.test(acceptEncoding || "") &&
+      typeof CompressionStream !== "undefined") {
+    try {
+      const stream = new Blob([bytes]).stream()
+        .pipeThrough(new CompressionStream("gzip"));
+      const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (gz.length < bytes.length)
+        return new Response(gz, { headers: { "content-type": "application/json",
+          "cache-control": "no-store", "content-encoding": "gzip",
+          "vary": "accept-encoding", "content-length": String(gz.length) } });
+    } catch {}
+  }
+  return new Response(bytes, { headers: { "content-type": "application/json",
+    "cache-control": "no-store", "content-length": String(bytes.length) } });
+}
+// Default state read is a small summary page (visible/recent first as
+// posted by the board); every element summary is reachable with
+// ?cursor=<offset>&limit=<1..100>, or all at once with ?full=1.
+function pageState(state, searchParams) {
+  const live = state && typeof state.live === "object" && state.live ? state.live : null;
+  const all = live && Array.isArray(live.allElements) ? live.allElements
+    : live && Array.isArray(live.elements) ? live.elements : [];
+  const full = searchParams.get("full") === "1";
+  let cursor = Math.max(0, Math.floor(Number(searchParams.get("cursor") || 0)) || 0);
+  if (cursor > all.length) cursor = all.length;
+  let limit = Math.floor(Number(searchParams.get("limit") || 25)) || 25;
+  limit = Math.max(1, Math.min(100, limit));
+  const page = full ? all : all.slice(cursor, cursor + limit);
+  const out = { ...state };
+  if (live) {
+    out.live = { ...live };
+    delete out.live.allElements;
+    if (full) out.live.allElements = all;
+  }
+  out.elementsPage = { cursor: full ? 0 : cursor, limit: full ? all.length : limit,
+    total: all.length, elements: page,
+    nextCursor: !full && cursor + limit < all.length ? cursor + limit : null };
+  return out;
+}
 const err = (error, status, extra = {}) => json({ error, ...extra }, status);
 async function sha256(t) {
   const buf = await crypto.subtle.digest("SHA-256", encoder.encode(t));
@@ -110,6 +154,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
   const headers = new Headers({
     "x-connector-relay": "1", "x-pairing-id": pairingId,
     "x-secret-hash": secretHash, "x-invite-expires": String(typeof inviteExpiresAt!=="undefined"?inviteExpiresAt:0), "content-type": "application/json",
+    "accept-encoding": request.headers.get("accept-encoding") || "",
   });
   const stub = env.CHAT_STORE.get(env.CHAT_STORE.idFromName("connector-relay-v1"));
   return stub.fetch(new Request(url, {
@@ -256,6 +301,14 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
       return json({ command: live[0][1] });
     }
     if (u.pathname === "/api/connector/state" && request.method === "POST") {
+      // Summary posts omit allElements when the revision is unchanged;
+      // keep the last full copy so cursor paging stays complete.
+      const prev = kv.get(stateKey);
+      if (stateBody.live && !Array.isArray(stateBody.live.allElements) &&
+          prev?.state?.live?.allElements &&
+          prev.state.live.revision === stateBody.live.revision)
+        stateBody = { ...stateBody, live: { ...stateBody.live,
+          allElements: prev.state.live.allElements } };
       kv.put(stateKey, { state: stateBody, updatedAt: now, updatedAtMs: Date.now() });
       kv.put(metaKey, meta);
       return json({ ok: true, updatedAt: now, serverAt: Date.now() });
@@ -268,12 +321,16 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
       let updatedAtMs = s.updatedAtMs || s.updatedAt * 1000;
       const cached = liveCache.get(pairingId);
       if (cached && cached.at > updatedAtMs) {
-        state.live = cached.live; updatedAtMs = cached.at;
+        const prevAll = state.live?.allElements;
+        state.live = { ...cached.live }; updatedAtMs = cached.at;
+        if (!Array.isArray(state.live.allElements) && prevAll)
+          state.live.allElements = prevAll;
         if (cached.ackNonce !== undefined) state.ackNonce = cached.ackNonce;
         if (cached.userMessage !== undefined) state.userMessage = cached.userMessage;
       }
-      return json({ state, updatedAt: s.updatedAt, updatedAtMs,
-        serverAt: Date.now(), stateAgeMs: Math.max(0, Date.now() - updatedAtMs) });
+      // Marker for the async gzip/paging wrapper below (transactionSync
+      // cannot await compression).
+      return { __statePage: { state, updatedAt: s.updatedAt, updatedAtMs } };
     }
     return err("not_found", 404);
   });
@@ -281,6 +338,13 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
   // the queued copy is dropped only when a socket actually took it.
   if (pushTarget && pushCommand(ctx, pairingId, pushTarget.queued) > 0)
     storage.kv.delete(pushTarget.qKey);
+  if (response && response.__statePage) {
+    const { state, updatedAt, updatedAtMs } = response.__statePage;
+    return jsonMaybeGzip({ state: pageState(state, u.searchParams),
+      updatedAt, updatedAtMs, serverAt: Date.now(),
+      stateAgeMs: Math.max(0, Date.now() - updatedAtMs) },
+      request.headers.get("accept-encoding"));
+  }
   return response;
 }
 
@@ -361,7 +425,10 @@ export async function connectorWsMessage(ws, message, storage, ctx) {
     if (urgent || nowMs - entry.persistedAt > 1000) {
       entry.persistedAt = nowMs;
       const sKey = "s:" + pairingId, cur = kv.get(sKey);
-      const state = { ...(cur?.state || {}), live: m.live, status: cur?.state?.status || "web" };
+      const live = { ...m.live };
+      if (!Array.isArray(live.allElements) && cur?.state?.live?.allElements)
+        live.allElements = cur.state.live.allElements;
+      const state = { ...(cur?.state || {}), live, status: cur?.state?.status || "web" };
       if (entry.ackNonce !== undefined) state.ackNonce = entry.ackNonce;
       if (entry.userMessage !== undefined) state.userMessage = entry.userMessage;
       kv.put(sKey, { state, updatedAt: Math.floor(nowMs / 1000), updatedAtMs: nowMs });

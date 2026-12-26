@@ -102,6 +102,58 @@ let s = await (await call('/api/connector/state')).json();
 assert.equal(s.state.boardStateText, 'a -> b'); assert(s.updatedAt >= now() - 2);
 assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).status, 400);
 
+// State paging + size + gzip (IncompleteRead fix): default read is a
+// small summary page, cursor pages reach every element, full returns
+// all, summary re-post keeps the full copy, gzip carries exact length.
+{
+  const allElements = Array.from({ length: 120 }, (_, i) => ({
+    id: 'el' + i, type: 'rectangle', x: i * 10, y: 0, w: 100, h: 60,
+    text: 'Element number ' + i + ' with some label text' }));
+  const bigState = { boardStateText: 'x'.repeat(2000), status: 'web',
+    live: { revision: 'r-big', elementCount: 120,
+      viewport: { viewportSquare: { x: 0, y: 0, w: 800, h: 600 } },
+      elements: allElements.slice(0, 20), allElements } };
+  assert.equal((await call('/api/connector/state', 'POST',
+    { state: bigState })).status, 200);
+  const def = await call('/api/connector/state');
+  const defText = await def.text();
+  const defJson = JSON.parse(defText);
+  assert(defText.length < 8000, 'default state page small: ' + defText.length);
+  assert.equal(Number(def.headers.get('content-length')),
+    new TextEncoder().encode(defText).length);
+  assert.equal(defJson.state.elementsPage.total, 120);
+  assert.equal(defJson.state.elementsPage.elements.length, 25);
+  assert.equal(defJson.state.elementsPage.nextCursor, 25);
+  assert.equal(defJson.state.live.allElements, undefined);
+  const page2 = await (await call(
+    '/api/connector/state?cursor=100&limit=100')).json();
+  assert.equal(page2.state.elementsPage.elements.length, 20);
+  assert.equal(page2.state.elementsPage.elements[0].id, 'el100');
+  assert.equal(page2.state.elementsPage.nextCursor, null);
+  const full = await (await call('/api/connector/state?full=1')).json();
+  assert.equal(full.state.live.allElements.length, 120);
+  assert.equal(full.state.elementsPage.elements.length, 120);
+  // Summary re-post (same revision, no allElements) keeps paging complete.
+  const summary = { ...bigState, live: { ...bigState.live } };
+  delete summary.live.allElements;
+  assert.equal((await call('/api/connector/state', 'POST',
+    { state: summary })).status, 200);
+  const afterSummary = await (await call(
+    '/api/connector/state?cursor=119&limit=1')).json();
+  assert.equal(afterSummary.state.elementsPage.total, 120);
+  assert.equal(afterSummary.state.elementsPage.elements[0].id, 'el119');
+  // Gzip: exact compressed content-length, decodes to the same JSON.
+  const gz = await call('/api/connector/state?full=1', 'GET', undefined,
+    { ...auth, 'accept-encoding': 'gzip' });
+  assert.equal(gz.headers.get('content-encoding'), 'gzip');
+  const gzBytes = new Uint8Array(await gz.arrayBuffer());
+  assert.equal(Number(gz.headers.get('content-length')), gzBytes.length);
+  const { gunzipSync } = await import('node:zlib');
+  const decoded = JSON.parse(gunzipSync(gzBytes).toString());
+  assert.equal(decoded.state.live.allElements.length, 120);
+  assert(gzBytes.length < JSON.stringify(decoded).length);
+}
+
 // Isolation: second pairing sees empty queue/state.
 const p2 = randomUUID(), s2 = randomBytes(32).toString('hex');
 const auth2 = { 'x-pairing-id': p2, authorization: 'Bearer ' + s2 };
