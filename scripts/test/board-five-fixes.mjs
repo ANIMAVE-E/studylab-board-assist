@@ -5,3 +5,8 @@ ok('vertical dots',js.includes('cx="12" cy="5" r="2.4"'));
 ok('log visible',css.includes('#bdMobileBody .bd-log__pre{min-height:120px'));
 ok('picker align',css.includes('.bd-form .bd-modelpop{right:0!important'));
 ok('kaju connect',js.includes('Connect Kaju')&&js.includes('/api/connector/next')&&js.includes('SLB1:'));
+ok('picker no blank string-model rows',js.includes('typeof m === "string" ? { id: m, name: m } : m')&&js.includes('META_MODELS.indexOf(m.id) >= 0'));
+ok('picker compact content-height',css.includes('.bd-form .bd-modelpop{left:0;width:auto')&&css.includes('height:auto;max-height:min(70dvh,560px)'));
+ok('picker rows never shrink',css.includes('.bd-form .bd-modelpop>*{flex:0 0 auto}'));
+ok('picker highlight covers subtitle',css.includes('.bd-form .bd-modelopt small{display:block'));
+ok('picker check centred',css.includes('.bd-form .bd-modelopt.is-on::after{top:50%'));
