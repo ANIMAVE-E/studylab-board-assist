@@ -1685,7 +1685,7 @@
         : Promise.resolve();
       return ready.then(function () {
         if (!current()) return null;
-        takePendingLibrary(); startBoardWatcher(); return S.api;
+        takePendingLibrary(); startBoardWatcher(); kajuPollStart(); return S.api;
       });
     }, function (err) {
       // Timeout/failure: a handle that still arrives late is destroyed,
@@ -5255,9 +5255,9 @@
     var link=location.origin+"/connect#SLB1:"+p.id+":"+p.secret;
     try{await navigator.clipboard.writeText(link);}catch(e){}
     if(navigator.share){try{await navigator.share({title:"Connect Kaju",text:link});}catch(e){}}
-    setStatus("Link copied — send it to Kaju (10 min, one-time)");paintKajuConnect();kajuPollStart();
+    setStatus("Link copied — send it to Kaju (10 min, one-time)");paintKajuConnect();kajuPollStart();S.kajuLastSig="";kajuPostState(true);
   }
-  async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S&&S.kajuTimer)clearInterval(S.kajuTimer);if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
+  async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S){clearInterval(S.kajuTimer);clearInterval(S.kajuStateTimer);S.kajuTimer=0;S.kajuStateTimer=0;S.kajuDrawSeq=(S.kajuDrawSeq||0)+1;}if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
   function paintKajuConnect(){
     var body=S&&S.el&&S.el.querySelector("#bdMobileBody");if(!body)return;
     var box=body.querySelector("#bdKajuBox");if(!box){box=document.createElement("div");box.id="bdKajuBox";body.appendChild(box);}
@@ -5268,30 +5268,191 @@
         :'<div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="kaju-share">Connect a Muse — share link</button></div>')+'</div>';
     if(p)kajuPollStart();
   }
-  function kajuSendMsg(){var i=S.el.querySelector("#bdKajuIn");if(!i||!i.value.trim())return;S.kajuUserMsg=i.value.trim();i.value="";kajuPostState();}
-  async function kajuPostState(extra){
-    var p=kajuPair();if(!p)return;
-    var state=Object.assign({boardStateText:boardStateText(),viewport:{w:innerWidth,h:innerHeight},status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""},extra||{});
-    fetch("/api/connector/state",{method:"POST",headers:kajuHeaders(p),body:JSON.stringify({state:state})}).catch(function(){});
+  function kajuSendMsg(){var i=S.el.querySelector("#bdKajuIn");if(!i||!i.value.trim())return;S.kajuUserMsg=i.value.trim();i.value="";kajuPostState(true);}
+  // Live connector state: Kaju must see what the user is doing NOW --
+  // viewport scroll/zoom, active tool, selection, pointer, laser trail
+  // and new/changed elements -- not only the snapshot from connect time.
+  // A 250ms signature check marks state dirty; posts are throttled to
+  // one per 300ms while things move (relay rate raised to match), with
+  // a 5s heartbeat when idle. Changed/recent elements are listed first
+  // so a new circle can never be truncated out of the summary.
+  function kajuRound(n){return Math.round(Number(n)||0);}
+  function kajuElSig(e){return [e.version||0,e.isDeleted?1:0,kajuRound(e.x),kajuRound(e.y),kajuRound(e.width),kajuRound(e.height),String(e.text||"").slice(0,60)].join("|");}
+  function kajuCompactEl(e){
+    var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height),version:e.version||0};
+    var t=e.text||(e.label&&e.label.text)||e.name||"";if(t)o.text=String(t).slice(0,120);
+    if(e.updated)o.updated=e.updated;
+    if(e.points&&e.points.length)o.points=e.points.slice(0,40).map(function(p){return [kajuRound(p[0]),kajuRound(p[1])];});
+    if(e.containerId)o.containerId=e.containerId;
+    if(e.frameId)o.frameId=e.frameId;
+    return o;
+  }
+  function kajuLiveState(){
+    var st=boardAppState()||{}, els=sceneElementsAll()||[];
+    var live=els.filter(function(e){return e&&e.id&&!e.isDeleted&&!(e.customData&&e.customData.slPulse);});
+    var v=null;try{v=awarenessViewport(st);}catch(e){}
+    var zoom=v?v.zoom:((st.zoom&&st.zoom.value)||1), scrollX=v?v.scrollX:(st.scrollX||0), scrollY=v?v.scrollY:(st.scrollY||0);
+    var usable=v?v.usable:{x:0,y:0,w:st.width||innerWidth,h:st.height||innerHeight};
+    var selected=Object.keys(st.selectedElementIds||{}).filter(function(id){return st.selectedElementIds[id];});
+    var prev=S.kajuPrevEls||{}, next={}, changed=[], deleted=[];
+    els.forEach(function(e){
+      if(!e||!e.id||(e.customData&&e.customData.slPulse))return;
+      var sig=kajuElSig(e);next[e.id]=sig;
+      if(prev[e.id]!==sig){if(e.isDeleted)deleted.push(e.id);else changed.push(e.id);}
+    });
+    Object.keys(prev).forEach(function(id){if(!(id in next))deleted.push(id);});
+    S.kajuPrevEls=next;
+    var recent=live.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0)||(b.version||0)-(a.version||0);}).slice(0,30).map(kajuCompactEl);
+    var pointer=S.kajuPointer||null, now=Date.now();
+    var laser=null;
+    if(pointer&&pointer.laserTrail&&pointer.laserTrail.length&&now-(pointer.laserAt||0)<6000)
+      laser={active:!!pointer.down,at:pointer.laserAt,ageMs:now-pointer.laserAt,points:pointer.laserTrail.slice(-60)};
+    var revision="";try{revision=window.SLBoardDSL.sceneRevision(els);}catch(e){}
+    var liveObj={
+      at:now,revision:revision,
+      viewport:{w:st.width||innerWidth,h:st.height||innerHeight,zoom:zoom,scrollX:kajuRound(scrollX),scrollY:kajuRound(scrollY),
+        usable:{x:kajuRound(usable.x),y:kajuRound(usable.y),w:kajuRound(usable.w),h:kajuRound(usable.h)},
+        visibleScene:{x:kajuRound(usable.x/zoom-scrollX),y:kajuRound(usable.y/zoom-scrollY),w:kajuRound(usable.w/zoom),h:kajuRound(usable.h/zoom)}},
+      activeTool:(st.activeTool&&st.activeTool.type)||"",toolLocked:!!(st.activeTool&&st.activeTool.locked),
+      selectedIds:selected,
+      pointer:pointer?{x:kajuRound(pointer.x),y:kajuRound(pointer.y),sceneX:kajuRound(pointer.sceneX),sceneY:kajuRound(pointer.sceneY),
+        down:!!pointer.down,pointerType:pointer.pointerType||"",at:pointer.at,ageMs:now-pointer.at}:null,
+      laser:laser,
+      elementCount:live.length,
+      changedIds:changed.slice(0,100),deletedIds:deleted.slice(0,100),
+      recentElements:recent,
+      elements:live.slice(0,300).map(kajuCompactEl)
+    };
+    var lines=["live: tool="+(liveObj.activeTool||"?")+" zoom="+Math.round(zoom*100)+"% scroll="+kajuRound(scrollX)+","+kajuRound(scrollY)+
+      " visibleScene="+liveObj.viewport.visibleScene.x+","+liveObj.viewport.visibleScene.y+" "+liveObj.viewport.visibleScene.w+"x"+liveObj.viewport.visibleScene.h+
+      " elements="+live.length+(selected.length?" selected="+selected.join(","):"")];
+    if(pointer)lines.push("pointer: scene "+kajuRound(pointer.sceneX)+","+kajuRound(pointer.sceneY)+(pointer.down?" down":"")+" ("+(pointer.pointerType||"pointer")+", "+Math.round((now-pointer.at)/100)/10+"s ago)");
+    if(laser)lines.push("laser: "+(laser.active?"active":"trail")+" points="+laser.points.map(function(p){return p[0]+","+p[1];}).join(" "));
+    if(changed.length)lines.push("changed: "+changed.slice(0,30).join(","));
+    if(deleted.length)lines.push("deleted: "+deleted.slice(0,30).join(","));
+    if(recent.length)lines.push("recent: "+recent.slice(0,12).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," ").slice(0,50):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
+    return {live:liveObj,text:lines.join("\n")};
+  }
+  function kajuSignature(){
+    try{
+      var st=boardAppState()||{}, els=sceneElementsAll()||[];
+      var sel=Object.keys(st.selectedElementIds||{}).filter(function(id){return st.selectedElementIds[id];}).join(",");
+      var p=S.kajuPointer;
+      return [kajuRound(st.scrollX),kajuRound(st.scrollY),Math.round(((st.zoom&&st.zoom.value)||1)*1000),
+        (st.activeTool&&st.activeTool.type)||"",sel,st.width||0,st.height||0,
+        p?[kajuRound(p.sceneX),kajuRound(p.sceneY),p.down?1:0,p.laserTrail?p.laserTrail.length:0].join(":"):"",
+        S.kajuUserMsg||"",S.kajuAck||"",
+        els.map(function(e){return e&&e.id?e.id+":"+(e.version||0)+":"+(e.isDeleted?1:0):"";}).join(",")].join("|");
+    }catch(e){return "";}
+  }
+  async function kajuPostState(force){
+    var p=kajuPair();if(!p||!S)return;
+    var now=Date.now();
+    if(!force&&now<(S.kajuBackoffUntil||0))return;
+    if(S.kajuPosting){S.kajuPostQueued=true;return;}
+    var wait=300-(now-(S.kajuLastPostAt||0));
+    if(wait>0&&!force){
+      if(!S.kajuPostTimer)S.kajuPostTimer=setTimeout(function(){S.kajuPostTimer=0;kajuPostState();},wait);
+      return;
+    }
+    S.kajuPosting=true;S.kajuLastPostAt=now;
+    try{
+      var built=kajuLiveState();
+      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,9000),
+        viewport:{w:built.live.viewport.w,h:built.live.viewport.h,zoom:built.live.viewport.zoom,
+          scrollX:built.live.viewport.scrollX,scrollY:built.live.viewport.scrollY},
+        live:built.live,status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""};
+      var r=await fetch("/api/connector/state",{method:"POST",headers:kajuHeaders(p),body:JSON.stringify({state:state})});
+      if(r&&r.status===429)S.kajuBackoffUntil=Date.now()+2000;
+      else S.kajuLastSig=kajuSignature();
+    }catch(e){}finally{
+      S.kajuPosting=false;
+      if(S.kajuPostQueued){S.kajuPostQueued=false;kajuPostState();}
+    }
+  }
+  function kajuTrackPointer(){
+    var host=S&&S.el&&S.el.querySelector(".bd-board");
+    if(!host||host._kajuTracked)return;
+    host._kajuTracked=true;
+    var mine=S;
+    function update(e,down){
+      if(S!==mine||!kajuPair())return;
+      var st=boardAppState()||{}, v=null;try{v=awarenessViewport(st);}catch(err){}
+      var zoom=v?v.zoom:((st.zoom&&st.zoom.value)||1);
+      var ox=v&&v.offsetLeft!=null?v.offsetLeft:host.getBoundingClientRect().left;
+      var oy=v&&v.offsetTop!=null?v.offsetTop:host.getBoundingClientRect().top;
+      var sx=(e.clientX-ox)/zoom-(v?v.scrollX:(st.scrollX||0));
+      var sy=(e.clientY-oy)/zoom-(v?v.scrollY:(st.scrollY||0));
+      var prev=S.kajuPointer||{};
+      var tool=(st.activeTool&&st.activeTool.type)||"";
+      var trail=prev.laserTrail||[];
+      if(tool==="laser"&&(down||prev.down)){
+        var pt=[kajuRound(sx),kajuRound(sy)], last=trail[trail.length-1];
+        if(!last||Math.hypot(pt[0]-last[0],pt[1]-last[1])>=4)trail=trail.concat([pt]).slice(-60);
+      }
+      S.kajuPointer={x:e.clientX,y:e.clientY,sceneX:sx,sceneY:sy,down:down,
+        pointerType:e.pointerType||"",at:Date.now(),laserTrail:trail,
+        laserAt:(tool==="laser"&&(down||prev.down))?Date.now():(prev.laserAt||0)};
+    }
+    host.addEventListener("pointermove",function(e){update(e,!!(S.kajuPointer&&S.kajuPointer.down)||e.buttons>0);},{capture:true,passive:true});
+    host.addEventListener("pointerdown",function(e){update(e,true);kajuPostState();},{capture:true,passive:true});
+    host.addEventListener("pointerup",function(e){update(e,false);kajuPostState(true);},{capture:true,passive:true});
+    host.addEventListener("pointercancel",function(e){update(e,false);},{capture:true,passive:true});
+  }
+  function kajuAnchor(){
+    try{var avp=awarenessViewport(boardAppState());
+      return {x:Math.round(avp.usable.x/avp.zoom-avp.scrollX+40/avp.zoom),
+              y:Math.round(avp.usable.y/avp.zoom-avp.scrollY+60/avp.zoom)};
+    }catch(e){return null;}
   }
   function kajuPollStart(){
-    if(!S||S.kajuTimer)return;
+    if(!S||!kajuPair())return;
+    kajuTrackPointer();
+    if(S.kajuTimer)return;
+    var mine=S;
     var tick=async function(){
+      if(S!==mine||S.kajuBusy)return;
       var p=kajuPair();if(!p)return;
       try{
         var r=await fetch("/api/connector/next",{headers:kajuHeaders(p)});if(!r.ok)return;
         var j=await r.json();var cmd=j.command||j.cmd||(j.dsl?j:null);
         if(cmd&&cmd.dsl){
-          var text=cmd.dsl,draw=text;
-          var m=text.match(/\[\[draw\]\]([\s\S]*?)\[\[\/draw\]\]/);if(m)draw=m[1];
-          var reply=text.replace(/\[\[draw\]\][\s\S]*?\[\[\/draw\]\]/,"").trim();
-          if(reply){S.kajuUserMsg="";var c=S.el.querySelector("#bdKajuChat");if(c)c.textContent+=(c.textContent?"\n":"")+"Kaju: "+reply;}
-          if(draw.trim()&&window.SLBoardDSL){var compiled=window.SLBoardDSL.compile(draw);var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});if(nb)await nb.applyCompiled(compiled,{});syncCanonicalFromLive&&syncCanonicalFromLive();}
-          S.kajuAck=cmd.nonce||cmd.id||"";kajuPostState();
+          S.kajuBusy=true;
+          try{
+            var text=cmd.dsl,draw=text;
+            var m=text.match(/\[\[draw\]\]([\s\S]*?)\[\[\/draw\]\]/);if(m)draw=m[1];
+            var reply=text.replace(/\[\[draw\]\][\s\S]*?\[\[\/draw\]\]/,"").trim();
+            if(reply){S.kajuUserMsg="";var c=S.el.querySelector("#bdKajuChat");if(c)c.textContent+=(c.textContent?"\n":"")+"Kaju: "+reply;}
+            if(draw.trim()&&window.SLBoardDSL){
+              // Same traced native executor as Assist: pointer glides,
+              // shapes stroke-by-stroke, text types, arrows draw along
+              // their path -- never a whole-DSL stamp. Scroll/zoom while
+              // drawing only skips the trace overlay; elements keep
+              // applying at the anchored place (PR #26 behaviour).
+              var compiled=window.SLBoardDSL.compile(draw);
+              var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});
+              var seq=(S.kajuDrawSeq=(S.kajuDrawSeq||0)+1);
+              if(nb)await applyCompiledFlow(nb,compiled,
+                {connector:true,turnId:"kaju-"+seq,allowClearAll:true,anchor:kajuAnchor(),actionIdPrefix:"kaju-"+seq},
+                {seq:seq});
+              syncCanonicalFromLive&&syncCanonicalFromLive();
+            }
+            S.kajuAck=cmd.nonce||cmd.id||"";
+          }finally{S.kajuBusy=false;kajuPostState(true);}
         } else if(S.kajuUserMsg){kajuPostState();}
-      }catch(e){}
+      }catch(e){S.kajuBusy=false;}
     };
-    S.kajuTimer=setInterval(tick,1200);tick();kajuPostState();
+    S.kajuTimer=setInterval(tick,1000);tick();
+    // Continuous live state: signature check 4x/s, post on any change
+    // (viewport, tool, selection, pointer/laser, elements), heartbeat 5s.
+    S.kajuStateTimer=setInterval(function(){
+      if(S!==mine||!kajuPair())return;
+      kajuTrackPointer();
+      var sig=kajuSignature();
+      if(sig&&sig!==S.kajuLastSig)kajuPostState();
+      else if(Date.now()-(S.kajuLastPostAt||0)>5000)kajuPostState(true);
+    },250);
+    kajuPostState(true);
   }
   function paintLog() {
     var box = S && S.el && S.el.querySelector("#bdLogBox");
@@ -6215,7 +6376,7 @@
       return direct?direct.applyCompiled(compiled,applyOpts):{ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
     }
     var gen=captureGen(),tx={gen:gen,changes:[],actionIds:{},unsettled:false},started=performance.now();
-    function current(){return genCurrent(gen)&&S.turnGen===gen.turnGen&&ctx.seq===S.askSeq&&ctx.seq>(S.stopSeq||0);}
+    function current(){return applyOpts.connector?genCurrent(gen)&&S.kajuDrawSeq===ctx.seq&&!!kajuPair():genCurrent(gen)&&S.turnGen===gen.turnGen&&ctx.seq===S.askSeq&&ctx.seq>(S.stopSeq||0);}
     if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
     S.nativeTxn=tx;S.nativePartial=false;
     var result;
