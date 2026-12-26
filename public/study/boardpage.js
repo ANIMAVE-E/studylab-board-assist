@@ -5854,9 +5854,7 @@
             // Own delayed appends/camera move the revision during the
             // trace animation; that is not a learner edit. Refresh and
             // continue unless the learner actually touched the board.
-            if (S.manualNavAt > turnStartedAt || S.learnerEditAt > turnStartedAt)
-              throw { code: "stale_revision", message: "Learner changed board; re-observe before drawing" };
-            revision = nb.revision();
+            revision = nb.revision(); // learner edit: re-observe and continue
           }
           var before = nativeSnapshot();
           tx.unsettled = true; tx.actionIds[action.actionId] = true;
@@ -5894,15 +5892,14 @@
           delta.unrelated = delta.unrelated.filter(function (id) {
             return !ownIds[id] && !/^(sl-|explain-|question-|region-)/.test(id);
           });
-          if (delta.unrelated.length) {
-            r = { ok: false, appliedIds: [], error: { code: "stale_revision",
-              message: "Learner modified board during native action: " + delta.unrelated.join(", ") } };
-          }
+          // Learner concurrent edits are kept; continue drawing.
           results.push(r);
           if (!r || !r.ok) break;
           revision = r.revision || nb.revision();
           await delay(reduced ? 0 : 90/speed);
         }
+        var appliedAll = results.reduce(function(ids,r){return ids.concat(r.appliedIds||[]);},[]);
+        if (current() && appliedAll.length) { try{ fitCamera(appliedAll,{focusIds:appliedAll}); }catch(e){} }
         return { ok: current() && !queue.length && results.every(function (r) { return r.ok; }),
           results: results, appliedIds: results.reduce(function (ids, r) {
             return ids.concat(r.appliedIds || []); }, []), observation: current() ? nb.observe() : null };

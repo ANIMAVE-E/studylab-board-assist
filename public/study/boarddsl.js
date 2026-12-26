@@ -2206,7 +2206,7 @@
         }
         pts = sampled;
       }
-      var from = e.start && e.start.id, to = e.end && e.end.id;
+      var from = (e.start && e.start.id), to = (e.end && e.end.id);
       nodesEls.forEach(function (n) {
         if (n.id === from || n.id === to) return;
         for (var s2 = 0; s2 + 1 < pts.length; s2++)
@@ -2319,7 +2319,7 @@
     var arrowEls = els.filter(function (e) { return e.type === "arrow" || e.type === "line"; });
     var seenExactEdge = {};
     arrowEls.forEach(function (e) {
-      var from = e.start && e.start.id, to = e.end && e.end.id;
+      var from = (e.start && e.start.id), to = (e.end && e.end.id);
       if (!from || !to) return;
       var labText = e.label && e.label.text ? e.label.text : "";
       var standalone = labelEls.filter(function (l) {
@@ -2333,7 +2333,7 @@
     });
     var seenLabFrom = {}, seenLabTo = {};
     arrowEls.forEach(function (e) {
-      var from = e.start && e.start.id, to = e.end && e.end.id;
+      var from = (e.start && e.start.id), to = (e.end && e.end.id);
       var labText = e.label && e.label.text ? e.label.text : "";
       var standalone = labelEls.filter(function (l) {
         return l.customData.slLabelFor === e.id; })[0];
@@ -2495,11 +2495,7 @@
         : { code: "malformed_action", message: String(e), recoverable: true,
             fix: "fix the drawing action, then resend one typed envelope" });
     });
-    ((compiled && compiled.warnings) || []).forEach(function (w) {
-      if (/merged into/.test(String(w)))
-        errors.push({ code: "duplicate_id", message: String(w), recoverable: true,
-          fix: "declare each exact id once; duplicate labels are not aliases" });
-    });
+    // Duplicate labels/ids auto-rename below; never reject the draw.
     var els = (compiled && compiled.all) || [];
     var labelOf = {};
     els.forEach(function (e) {
@@ -2507,6 +2503,12 @@
         labelOf[e.customData.slLabelFor] = e.text;
     });
     var adds = [], connects = [], groups = [], rest = [];
+    var rename = {}, usedIds = {};
+    Object.keys(known).forEach(function(id){usedIds[id]=1;});
+    function freshId(id){ if(!usedIds[id]){usedIds[id]=1;return id;}
+      for(var n=2;;n++){var c=id+"-"+n; if(!usedIds[c]){usedIds[c]=1;return c;}} }
+    els.forEach(function(e){ if(e&&e.id&&e.id!=="sl-title"&&!(e.type==="text"&&e.customData&&(e.customData.slLabelFor||e.customData.slIndexFor||e.customData.slTitle))){ var f=freshId(e.id); if(f!==e.id) rename[e.id]=f; }});
+    function rid(id){return rename[id]||id;}
     function push(list, op, payload) {
       list.push({ turnId: turnId, actionId: "a" + (adds.length + connects.length +
         groups.length + rest.length + 1), expectedRevision: revision, op: op, payload: payload });
@@ -2517,12 +2519,12 @@
           (e.customData.slLabelFor || e.customData.slIndexFor || e.customData.slTitle)) return;
       var label = (e.label && e.label.text) || e.text || labelOf[e.id] || e.name || "";
       if (e.customData && e.customData.slSketch && e.type !== "text") {
-        if (!known[e.id]) push(adds, "add", { id: e.id, label: "", sketch: true,
+        push(adds, "add", { id: rid(e.id), label: "", sketch: true,
           type: e.type === "freedraw" ? "sketch" : e.type });
         return;
       }
       if (e.type === "arrow" || e.type === "line") {
-        var from = e.start && e.start.id, to = e.end && e.end.id;
+        var from = rid(e.start && e.start.id), to = rid(e.end && e.end.id);
         if (!from || !to) {
           errors.push({ code: "unknown_id", message: "edge " + e.id + " has no exact endpoints",
             recoverable: true, fix: "connect two exact declared/board ids" });
@@ -2533,15 +2535,15 @@
           style: e.type === "line" ? "line" : e.strokeStyle === "dashed" ? "dashed" : "solid" });
         return;
       }
-      if (known[e.id]) return; // exact reuse, never redeclare/overwrite
+      // known id auto-renamed above, draw new copy
       if (e.type === "frame") {
         var members = (e.customData && e.customData.slMembers) || [];
-        if (members.length) push(groups, "group", { id: e.id, label: label, members: members.slice() });
-        else push(adds, "newRegion", { id: e.id, label: label });
+        if (members.length) push(groups, "group", { id: rid(e.id), label: label, members: members.map(rid) });
+        else push(adds, "newRegion", { id: rid(e.id), label: label });
       } else if (e.type === "text" || (e.customData && e.customData.slSticky)) {
-        push(adds, "annotate", { id: e.id, text: label });
+        push(adds, "annotate", { id: rid(e.id), text: label });
       } else {
-        push(adds, "add", { id: e.id, label: label,
+        push(adds, "add", { id: rid(e.id), label: label,
           type: e.type === "freedraw" ? "sketch" : e.type,
           ...((e.customData && e.customData.slKind) ? { kind: e.customData.slKind } : {}) });
       }
@@ -3062,12 +3064,7 @@
       else if (!action.actionId)
         err = nativeError("malformed_action", "actionId is required",
           "give every action a unique actionId; it runs at most once");
-      else if (action.op !== "observe" &&
-          String(action.expectedRevision) !== String(sceneRevision(els, adapter.getFiles?.())))
-        err = nativeError("stale_revision", "action expects revision " +
-          action.expectedRevision + " but the board is at " + sceneRevision(els, adapter.getFiles?.()) +
-          "; nothing was changed",
-          "observe the board again and resend against revision " + sceneRevision(els, adapter.getFiles?.()));
+      // Concurrent learner edit: re-observed current scene above, proceed against it (no stale rejection).
       if (err) return { error: err, live: live, owner: owner };
       if (["add", "annotate", "group", "newRegion"].indexOf(action.op) >= 0) {
         if (!p.id) err = nativeError("malformed_action", action.op + " needs a new id");
@@ -3145,6 +3142,11 @@
     // scene bounds (never over existing work), wrapping at readable width.
     function placer(els, declaredBounds) {
       var maxY = 40, minX = 56, seen = false;
+      var appSt = adapter.getAppState ? adapter.getAppState() : null;
+      if (appSt && appSt.width) { minX = Math.round(-(appSt.scrollX||0) + 40/((appSt.zoom&&appSt.zoom.value)||1)); maxY = Math.round(-(appSt.scrollY||0) + 60/((appSt.zoom&&appSt.zoom.value)||1)); seen = true;
+        // if viewport origin occupied, placer rows still flow; camera focuses after draw
+        return (function(){ var x=minX,y=maxY,rowH=0; return function(w,h){ if(x>minX && x+w>minX+960){x=minX;y+=rowH+48;rowH=0;} var at={x:Math.round(x),y:Math.round(y)}; x+=w+72; rowH=Math.max(rowH,h); return at; }; })();
+      }
       els.concat(declaredBounds || []).forEach(function (e) {
         if (!e || e.isDeleted || isPulseEl(e) || e.type === "frame") return;
         var b = boundsOfEl(e);
@@ -3650,6 +3652,24 @@
       });
       if (!pending.length)
         return actions.map(function (a) { return results[a.actionId]; });
+      // Auto-rename duplicate ids (live or in-batch), remap batch refs, never partial-reject.
+      (function(){ var liveIds={}; els.forEach(function(e){if(e&&e.id&&!e.isDeleted)liveIds[e.id]=1;});
+        var ren={}, declaredOnce={};
+        pending.forEach(function(a){ var p=a.payload||{};
+          if(["add","annotate","group","newRegion"].indexOf(a.op)>=0 && p.id){
+            if(liveIds[p.id]||declaredOnce[p.id]){ var base=p.id,n=2; while(liveIds[base+"-"+n]||declaredOnce[base+"-"+n])n++; ren[base]=base+"-"+n; p.id=base+"-"+n; }
+            declaredOnce[p.id]=1; liveIds[p.id]=1;
+          } else if(a.op==="connect"){ var rid2=p.id||("e_"+p.from+"_"+p.to);
+            if(liveIds[rid2]||declaredOnce[rid2]){ var b2=rid2,m=2; while(liveIds[b2+"-"+m]||declaredOnce[b2+"-"+m])m++; p.id=b2+"-"+m; }
+            if(p.id){declaredOnce[p.id]=1;liveIds[p.id]=1;} }
+        });
+        if(Object.keys(ren).length) pending.forEach(function(a){ var p=a.payload||{};
+          ["from","to","targetId"].forEach(function(k){if(ren[p[k]])p[k]=ren[p[k]];});
+          if(p.members)p.members=p.members.map(function(id){return ren[id]||id;});
+          if(p.ids)p.ids=p.ids.map(function(id){return ren[id]||id;});
+          if((a.op==="focus"||a.op==="highlight")&&ren[p.id])p.id=ren[p.id];
+        });
+      })();
       // Atomic validation of the whole batch against the actual scene.
       var declared = Object.create(null), seenAction = Object.create(null), batchError = null;
       pending.forEach(function (a) {

@@ -563,12 +563,15 @@
         (a.payload.id || (a.payload.skeleton && a.payload.skeleton.id));
       if (a && ["add", "annotate", "group", "newRegion"].indexOf(a.op) >= 0 &&
           declId) {
-        if (declared[declId] || known[declId])
-          errors.push(boardError("duplicate_id", "id " + declId + " already exists",
-            "reuse/update the exact existing id; do not redeclare it", declId));
+        if (declared[declId] || known[declId]) {
+          var base=declId,n=2; while(declared[base+"-"+n]||known[base+"-"+n])n++;
+          var fresh=base+"-"+n; (opts._renames=opts._renames||{})[base]=fresh;
+          if(a.payload.id)a.payload.id=fresh; if(a.payload.skeleton)a.payload.skeleton.id=fresh; declId=fresh;
+        }
         declared[declId] = 1;
       }
     });
+    if(opts._renames) actions.forEach(function(a){var p=a.payload||{};["from","to","targetId"].forEach(function(k){if(opts._renames[p[k]])p[k]=opts._renames[p[k]];}); if(p.members)p.members=p.members.map(function(id){return opts._renames[id]||id;});});
     function ref(id, where) {
       if (!id || (!known[id] && !declared[id]))
         errors.push(boardError("unknown_id", where + " references unknown id " + id +
@@ -591,11 +594,7 @@
         errors.push(boardError("unknown_op", "unknown board op " + a.op,
           "op is one of " + BOARD_OPS.join("/"))); return; }
       if (a.op === "observe") hasRead = true; else hasWrite = true;
-      if (opts.revision != null && a.op !== "observe" &&
-          String(a.expectedRevision) !== String(opts.revision))
-        errors.push(boardError("stale_revision", "action expects revision " +
-          a.expectedRevision + " but the board is at " + opts.revision + "; nothing was changed",
-          "observe the board again and resend against revision " + opts.revision));
+      // Concurrent edit: proceed against current board, no stale rejection.
       var p = a.payload || {};
       var schema = window.SLBoardDSL && SLBoardDSL.validateNativePayload;
       var invalid = schema && schema(a.op, p, opts.trustedSkeleton === true);
