@@ -74,7 +74,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
       return err("bad_pairing", 400,
         { message: "pairingId 16-64 chars, secret 32-128 chars, [A-Za-z0-9_-]." });
     secretHash = await sha256(secret);
-    body = { inviteExpiresAt: Number(b?.inviteExpiresAt || 0) || 0 };
+    body = null; var inviteExpiresAt = Number(b?.inviteExpiresAt || 0) || 0;
   } else {
     pairingId = request.headers.get("x-pairing-id") || "";
     const auth = request.headers.get("authorization") || "";
@@ -92,7 +92,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
   }
   const headers = new Headers({
     "x-connector-relay": "1", "x-pairing-id": pairingId,
-    "x-secret-hash": secretHash, "content-type": "application/json",
+    "x-secret-hash": secretHash, "x-invite-expires": String(typeof inviteExpiresAt!=="undefined"?inviteExpiresAt:0), "content-type": "application/json",
   });
   const stub = env.CHAT_STORE.get(env.CHAT_STORE.idFromName("connector-relay-v1"));
   return stub.fetch(new Request(url, {
@@ -176,7 +176,7 @@ export async function connectorStoreFetch(request, storage) {
       }
       if (g.pairings >= MAX_PAIRINGS) { kv.put("g:connector", g); return err("quota", 413); }
       g.pairings++; kv.put("g:connector", g);
-      const inviteExpiresAt = Number(body?.inviteExpiresAt || 0);
+      const inviteExpiresAt = Number(request.headers.get("x-invite-expires") || 0);
       kv.put(metaKey, { secretHash, createdAt: now, lastSeen: now, seq: 0,
         inviteExpiresAt: inviteExpiresAt > now && inviteExpiresAt <= now + 900 ? inviteExpiresAt : 0,
         claimedAt: inviteExpiresAt ? 0 : now,
