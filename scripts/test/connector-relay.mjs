@@ -102,9 +102,9 @@ let s = await (await call('/api/connector/state')).json();
 assert.equal(s.state.boardStateText, 'a -> b'); assert(s.updatedAt >= now() - 2);
 assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).status, 400);
 
-// State paging + size + gzip (IncompleteRead fix): default read is a
+// State paging + size (IncompleteRead fix): default read is a
 // small summary page, cursor pages reach every element, full returns
-// all, summary re-post keeps the full copy, gzip carries exact length.
+// all, summary re-post keeps the full copy, identity carries exact length.
 {
   const allElements = Array.from({ length: 120 }, (_, i) => ({
     id: 'el' + i, type: 'rectangle', x: i * 10, y: 0, w: 100, h: 60,
@@ -142,16 +142,16 @@ assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).sta
     '/api/connector/state?cursor=119&limit=1')).json();
   assert.equal(afterSummary.state.elementsPage.total, 120);
   assert.equal(afterSummary.state.elementsPage.elements[0].id, 'el119');
-  // Gzip: exact compressed content-length, decodes to the same JSON.
+  // No manual gzip (live PR#32 bug: edge rewrote encoding/length,
+  // helper saw gzip magic / IncompleteRead). Even when gzip is
+  // accepted: identity body, no content-encoding, exact length, JSON.
   const gz = await call('/api/connector/state?full=1', 'GET', undefined,
     { ...auth, 'accept-encoding': 'gzip' });
-  assert.equal(gz.headers.get('content-encoding'), 'gzip');
-  const gzBytes = new Uint8Array(await gz.arrayBuffer());
-  assert.equal(Number(gz.headers.get('content-length')), gzBytes.length);
-  const { gunzipSync } = await import('node:zlib');
-  const decoded = JSON.parse(gunzipSync(gzBytes).toString());
-  assert.equal(decoded.state.live.allElements.length, 120);
-  assert(gzBytes.length < JSON.stringify(decoded).length);
+  assert.equal(gz.headers.get('content-encoding'), null);
+  const gzText = await gz.text();
+  assert.equal(Number(gz.headers.get('content-length')),
+    new TextEncoder().encode(gzText).length);
+  assert.equal(JSON.parse(gzText).state.live.allElements.length, 120);
 }
 
 // Isolation: second pairing sees empty queue/state.

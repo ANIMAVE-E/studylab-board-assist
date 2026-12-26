@@ -20,7 +20,7 @@ ok('changed/deleted/recent first', js.includes('changedIds:changed.slice(0,40)')
 ok('resume on mount/refresh', js.includes('startBoardWatcher(); kajuPollStart();'));
 ok('relay rate allows live posts', relay.includes('statePost: 300') && relay.includes('stateGet: 300'));
 ok('state summary small + allElements paging source', js.includes('allElements:ordered.slice(0,800)') && js.includes('elements:ordered.slice(0,20)') && relay.includes('function pageState') && relay.includes('elementsPage'));
-ok('state gzip + exact content-length', relay.includes('CompressionStream') && relay.includes('content-encoding'));
+ok('state identity + exact content-length (no manual gzip)', !relay.includes('CompressionStream') && relay.includes('content-length'));
 ok('ui panels + viewport square in state', js.includes('openSidebar:st.openSidebar') && js.includes('viewportSquare='));
 ok('connector compile knownIds for laser/zoom/erase', js.includes('knownIds:knownIds,paperWidth'));
 
