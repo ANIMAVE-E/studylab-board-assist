@@ -1990,5 +1990,55 @@ function visualTestLayout(w) {
   check('real code fence stays prose', code.blocks.length === 0 && code.prose.includes('const x'))
 }
 
+
+// Level 5 free-writing (2026-12-26): shape-keyword aliases, long
+// punctuation labels, semicolons, missing arrow targets. Model writes
+// as it wants; no safe-label restriction.
+{
+  const shapes = DSL.compile([
+    'title: Level 5','layout: tb',
+    'ellipse lv5in((Request from L4));',
+    'rectangle lv5val[Validate Clean Enrich];',
+    'diamond lv5dec{Need fast reply};',
+    'rectangle lv5sync[Sync REST call];',
+    'rectangle lv5kafka[Kafka MQ Topic];',
+    'rectangle lv5worker[Worker Saga Orchestrator];',
+    'rectangle lv5core[Call Core Banking];',
+    'rectangle lv5dlq[DLQ Retry 3 times];',
+    'ellipse lv5out((Reply to L4 plus Audit));',
+    'lv5in -> lv5val -> lv5dec','lv5dec -> lv5sync',
+    'lv5dec -> lv5kafka -> lv5worker -> lv5core',
+    'lv5worker -> lv5dlq','lv5sync -> lv5out'].join('\n'))
+  check('level5 shape aliases zero-error', shapes.errors.length === 0, shapes.errors.join('; '))
+  check('level5 shape types kept',
+    byId(shapes,'lv5in')?.type==='ellipse' && byId(shapes,'lv5val')?.type==='rectangle' &&
+    byId(shapes,'lv5dec')?.type==='diamond' && byId(shapes,'lv5out')?.type==='ellipse',
+    shapes.all.map(e=>e.id+':'+e.type).join(','))
+  check('level5 labels unbracketed',
+    /Validate Clean\s+Enrich/.test(byId(shapes,'lv5val')?.label?.text||'') &&
+    !/[\[\]{}]/.test(byId(shapes,'lv5val')?.label?.text||''),
+    byId(shapes,'lv5val')?.label?.text)
+  const notes = DSL.compile([
+    'title: Level 5 Notes','layout: tb',
+    'text lv5d_n1[1. Validate: check schema, clean fields, add trace id; reject bad input];',
+    'text lv5d_n2[2. Sync = wait for answer. Async = drop in queue; worker picks it later];',
+    'text lv5d_n3[3. DLQ = dead letter queue. Failed 3x goes here; inspect, fix, replay]'].join('\n'))
+  check('level5 long text notes zero-error', notes.errors.length === 0, notes.errors.join('; '))
+  check('level5 note punctuation kept',
+    /Validate: check schema,\s+clean fields/.test(byId(notes,'lv5d_n1')?.text||''),
+    byId(notes,'lv5d_n1')?.text)
+  const one = DSL.compile('ellipse a1((Start here)); rectangle b1[Do work: step 1, step 2; retry 3x]; diamond c1{OK?}; a1 -> b1 -> c1')
+  check('level5 semicolon one-liner zero-error', one.errors.length === 0 && !!byId(one,'c1'), one.errors.join('; '))
+  const miss = DSL.compile('lv5val[Validate] -> lv5dec2\nlv5dec2 -> lv5out[Reply]')
+  check('missing arrow target auto-created', miss.errors.length === 0 && !!byId(miss,'lv5dec2'), miss.errors.join('; '))
+  const dec = DSL.decisionFromCompiled({errors:[],steps:[],
+    all:[{id:'e1',type:'arrow',start:{id:'a'},end:{id:'lv5dec2'}}]},{})
+  check('decision auto-creates missing connect target',
+    dec.ok && dec.decision.actions.some(x=>x.op==='add'&&x.payload.id==='lv5dec2'),
+    JSON.stringify(dec.errors))
+  const sk = DSL.compile('ellipse sun yellow fill gold at 500,120 r60\npath trunk brown w6: 500,600 500,300')
+  check('sketch geometry still sketch', sk.errors.length === 0 && byId(sk,'sun')?.type==='ellipse' && byId(sk,'trunk')?.type==='freedraw', sk.errors.join('; '))
+}
+
 console.log(`\nboarddsl tests: ${passed} passed, ${failed} failed, ${knownFails} known-fail (N0 strict)`)
 process.exit(failed ? 1 : 0)

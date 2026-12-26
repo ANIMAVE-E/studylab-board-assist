@@ -85,7 +85,7 @@
 (function (root) {
   "use strict";
 
-  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 160, MAX_RECT_LABEL = 480, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
+  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 480, MAX_RECT_LABEL = 480, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
   var GAP_MAIN = 104, GAP_CROSS = 52; // channel fits a wrapped 22px edge label between boxes
   var PORT_SPACING = 26, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
@@ -393,7 +393,7 @@
     var fontSize = 20;
     var chars = n.type === "diamond" ? [13, 16, 19, 22] : n.type === "ellipse" ? [14, 17, 20, 23]
       : n.type === "stickynote" ? [24, 28, 32] : [16, 20, 24, 28];
-    var wrapped = n.type==="rectangle"&&label.length>90?wrapLabel(label,48,40):bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
+    var wrapped = n.type==="rectangle"&&label.length>90?wrapLabel(label,48,40):bestWrap(chars, label.length>90?40:n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
     var textW = Math.max.apply(null, wrapped.lines.map(function (l) { return measure(l, fontSize); }));
     var textH = wrapped.lines.length * (fontSize + 6);
     var w, h;
@@ -404,7 +404,7 @@
     } else if (n.type === "stickynote") {
       w = Math.max(200, Math.min(420, textW + 44)); h = Math.max(88, textH + 44);
     } else {
-      w = Math.max(112, Math.min(n.type==="rectangle"&&label.length>90?680:340, textW + 40)); h = Math.max(76, textH + 38);
+      w = Math.max(112, Math.min(label.length>90?680:340, textW + 40)); h = Math.max(76, textH + 38);
     }
     return { w: snap(w), h: snap(h), text: wrapped.text, fontSize: fontSize, truncated: wrapped.truncated };
   }
@@ -436,15 +436,28 @@
   // Parse one node token: id[Label|kind] id{Label} id((Label)) id(Label),
   // optionally prefixed by sticky/text/image/frame. Returns null if not a node.
   function parseNode(tok) {
+    tok = String(tok == null ? "" : tok).trim().replace(/;+\s*$/, "");
     // Tolerant aliases models naturally emit: box dns "DNS",
     // rectangle api API Server, ellipse start Start, diamond ok OK?
     var am = /^(box|rectangle|rect|ellipse|oval|circle|diamond|rounded)\s+([A-Za-z][A-Za-z0-9_-]{0,23})\s*:?\s*(?:"([^"]+)"|'([^']+)'|(.+))?$/i.exec(tok.trim());
     if (am) {
       var at = /ellipse|oval|circle/i.test(am[1]) ? "ellipse"
         : /diamond/i.test(am[1]) ? "diamond" : "rectangle";
-      var al = clean(scrubPlain(am[3] || am[4] || am[5] || am[2]), at==="rectangle"?MAX_RECT_LABEL:MAX_LABEL);
+      var rawAl = am[3] || am[4] || am[5] || am[2];
+      // rectangle lv5val[Validate: clean, enrich; retry] / ellipse a((Start)) /
+      // diamond d{Need fast reply?} -- bracketed label after shape keyword.
+      var bracketed = /^\(\(([\s\S]*)\)\)$/.exec(rawAl.trim()) ||
+        /^\[([\s\S]*)\]$/.exec(rawAl.trim()) ||
+        /^\{([\s\S]*)\}$/.exec(rawAl.trim()) ||
+        /^\(([\s\S]*)\)$/.exec(rawAl.trim());
+      var kindPart = "";
+      if (bracketed) {
+        var innerParts = bracketed[1].split("|");
+        rawAl = innerParts[0]; kindPart = clean(innerParts[1] || "", 32).toLowerCase();
+      }
+      var al = normaliseLabel(clean(scrubPlain(rawAl), MAX_LABEL)).label;
       return { id: am[2], type: at, label: al || am[2],
-        kind: inferKind(al, false), dashed: false, bold: false,
+        kind: kindPart || inferKind(al, false), dashed: false, bold: false,
         faded: false, round: /rounded/i.test(am[1]), members: [] };
     }
     var m = /^(?:(sticky|text|image|frame|sketch|freedraw)\s+)?([A-Za-z][A-Za-z0-9_-]{0,23})\s*(\(\(|\[|\{|[(])(.*)$/.exec(tok.trim());
@@ -476,7 +489,7 @@
       if (fm) members = fm[1].split(",").map(function (s) { return s.trim(); }).filter(function (s) { return ID_RE.test(s); });
       tail = "";
     }
-    if (tail) return null; // trailing junk: not a plain node statement
+    if (tail && !/^;+$/.test(tail)) return null; // trailing junk: not a plain node statement
     return { id: id, type: type, label: label || id, kind: kind, dashed: dashed || type === "image",
              bold: bold, faded: faded, round: open === "(" && !kw, members: members };
   }
@@ -660,11 +673,21 @@
     if (/^#[0-9a-f]{3}$/.test(t)) return "#" + t[1]+t[1]+t[2]+t[2]+t[3]+t[3];
     return SKETCH_COLORS[t] || null;
   }
-  var SKETCH_LINE_RE = /^(path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b/i;
-  var SKETCH_TEXT_RE = /^text\s+([A-Za-z][\w-]{0,23})\b[^:]*\bat\s+-?\d/i;
+  // Sketch = geometry-bearing lines only. Diagram shape aliases
+  // (ellipse lv5in((Request)); rectangle lv5val[Validate]; diamond
+  // lv5dec{Fast?}) and long text notes are diagram statements, never
+  // sketch strokes -- routing them to sketchElement was the Level 5
+  // "unparsed sketch line" failure (2026-12-26). A shape word is a
+  // sketch only with explicit `at cx,cy` coordinates; path/curve/
+  // poly/polygon/blob/triangle keep their coordinate forms.
+  var SKETCH_LINE_RE = /^(path|curve|poly|polygon)\s+([A-Za-z][\w-]{0,23})\b[^:]*:\s*-?\d/i;
+  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_TEXT_RE = /^text\s+([A-Za-z][\w-]{0,23})\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_TEXT_LABEL_RE = /^text\s+[A-Za-z][\w-]{0,23}\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   function isSketchLine(line) {
-    var t = String(line || "").trim();
-    return SKETCH_LINE_RE.test(t) || SKETCH_TEXT_RE.test(t);
+    var t = String(line || "").trim().replace(/;+\s*$/, "");
+    return SKETCH_LINE_RE.test(t) || SKETCH_SHAPE_RE.test(t) ||
+      SKETCH_TEXT_RE.test(t) || SKETCH_TEXT_LABEL_RE.test(t);
   }
   function parseSketchStyle(rest) {
     var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false };
@@ -709,7 +732,7 @@
     return out.slice(0, 160);
   }
   function sketchElement(line) {
-    var t = String(line || "").trim(), m;
+    var t = String(line || "").trim().replace(/;+\s*$/, ""), m;
     if ((m = /^text\s+([A-Za-z][\w-]{0,23})\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*$/i.exec(t))) {
       var fs0 = Math.max(12, Math.min(64, Number(m[5] || 24)));
       var txt0 = clean(scrubPlain(m[2]), 980);
@@ -825,7 +848,20 @@
     // Free sketch lines bypass diagram layout entirely (a sketch is its
     // geometry). Mixed blocks: diagram compiles normally, sketch lands
     // as its own step below it.
-    var rawLines = String(src == null ? "" : src).split("\n");
+    var rawLines = [];
+    String(src == null ? "" : src).split("\n").forEach(function (l) {
+      var t = l.trim();
+      // One line may carry several statements separated by semicolons
+      // (ellipse a((Start)); rectangle b[Work: x, y; retry]; a -> b).
+      // Semicolons inside [labels] are data (surfaceSplit is bracket
+      // aware). Title/layout/step/narration lines keep their prose.
+      if (!t || /^(title|layout|step\d*)\s*:/i.test(t) || t.indexOf("::") >= 0 || isSketchLine(t)) {
+        rawLines.push(l); return;
+      }
+      surfaceSplit(l, "semicolon").forEach(function (part) {
+        if (part.trim()) rawLines.push(part.trim());
+      });
+    });
     // text id[label] at x,y in a diagram block is a heading/annotation,
     // not a sketch stroke: keep it in flow order and let paper layout
     // place it readably (log 2026-12-25: headings failed to parse and
@@ -2548,6 +2584,18 @@
           ...((e.customData && e.customData.slKind) ? { kind: e.customData.slKind } : {}) });
       }
     });
+    // Missing arrow target/source: auto-create it (label = id) instead
+    // of rejecting the whole draw (Level 5 lv5dec2, 2026-12-26).
+    var declaredEarly = {};
+    adds.forEach(function (a) { declaredEarly[a.payload.id] = 1; });
+    connects.slice().forEach(function (a) {
+      [a.payload.from, a.payload.to].forEach(function (id) {
+        if (id && !known[id] && !declaredEarly[id]) {
+          declaredEarly[id] = 1;
+          push(adds, "add", { id: id, label: id, type: "rectangle" });
+        }
+      });
+    });
     var groupN = 0;
     ((compiled && compiled.steps) || []).forEach(function (st) {
       (st.actions || []).forEach(function (a) {
@@ -3520,7 +3568,14 @@
           var bound = (readElements() || []).find(function (e) { return !e.isDeleted && e.containerId === item.id && e.type === "text"; });
           var actualText = bound ? bound.text : item.type === "frame" ? item.name :
             item.text != null ? item.text : item.label && item.label.text;
-          if (normalized(actualText) !== normalized(desiredText)) missing.push(p.id + " (exact text)");
+          var na = normalized(actualText), nd = normalized(desiredText);
+          // Element is present: wrapped, ellipsized, or id-labelled
+          // text is partial success, never a whole-draw failure
+          // (missing lv5dec2 (exact text), 2026-12-26).
+          var textOk = na === nd || nd === p.id ||
+            (na && nd.indexOf(na.replace(/\u2026$/, "")) === 0) ||
+            (nd && na.indexOf(nd.replace(/\u2026$/, "")) === 0);
+          if (!textOk) missing.push(p.id + " (exact text)");
         }
         if (!sk) placementFields.forEach(function (k) {
           if (p[k] == null) return;
