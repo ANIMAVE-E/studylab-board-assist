@@ -5257,7 +5257,7 @@
     if(navigator.share){try{await navigator.share({title:"Connect Kaju",text:link});}catch(e){}}
     setStatus("Link copied — send it to Kaju (10 min, one-time)");paintKajuConnect();kajuPollStart();S.kajuLastSig="";kajuPostState(true);
   }
-  async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S){clearInterval(S.kajuTimer);clearInterval(S.kajuStateTimer);S.kajuTimer=0;S.kajuStateTimer=0;S.kajuDrawSeq=(S.kajuDrawSeq||0)+1;}if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
+  async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S){clearInterval(S.kajuTimer);clearInterval(S.kajuStateTimer);S.kajuTimer=0;S.kajuStateTimer=0;if(S.kajuWs){try{S.kajuWs.close();}catch(e){}S.kajuWs=null;S.kajuWsReady=false;}S.kajuDrawSeq=(S.kajuDrawSeq||0)+1;}if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
   function paintKajuConnect(){
     var body=S&&S.el&&S.el.querySelector("#bdMobileBody");if(!body)return;
     var box=body.querySelector("#bdKajuBox");if(!box){box=document.createElement("div");box.id="bdKajuBox";body.appendChild(box);}
@@ -5319,9 +5319,15 @@
         down:!!pointer.down,pointerType:pointer.pointerType||"",at:pointer.at,ageMs:now-pointer.at}:null,
       laser:laser,
       elementCount:live.length,
+      library:(Array.isArray(S.library)?S.library:[]).slice(0,60).map(function(it,i){
+        var nm="";try{nm=(it.elements||[]).map(elText).filter(Boolean)[0]||it.name||"";}catch(e){}
+        return {n:i+1,id:it.id||"",name:String(nm).slice(0,80),
+          elements:(it.elements||[]).length};}),
+      libraryCount:(Array.isArray(S.library)?S.library.length:0),
+      lastAction:S.kajuLastAction||null,
       changedIds:changed.slice(0,100),deletedIds:deleted.slice(0,100),
       recentElements:recent,
-      elements:live.slice(0,300).map(kajuCompactEl)
+      elements:live.slice(0,60).map(kajuCompactEl)
     };
     var lines=["live: tool="+(liveObj.activeTool||"?")+" zoom="+Math.round(zoom*100)+"% scroll="+kajuRound(scrollX)+","+kajuRound(scrollY)+
       " visibleScene="+liveObj.viewport.visibleScene.x+","+liveObj.viewport.visibleScene.y+" "+liveObj.viewport.visibleScene.w+"x"+liveObj.viewport.visibleScene.h+
@@ -5330,6 +5336,7 @@
     if(laser)lines.push("laser: "+(laser.active?"active":"trail")+" points="+laser.points.map(function(p){return p[0]+","+p[1];}).join(" "));
     if(changed.length)lines.push("changed: "+changed.slice(0,30).join(","));
     if(deleted.length)lines.push("deleted: "+deleted.slice(0,30).join(","));
+    lines.push("library: "+liveObj.libraryCount+" item(s)"+(liveObj.library.length?" -- "+liveObj.library.slice(0,20).map(function(it){return it.n+":"+(it.name||it.id);}).join("; ")+" (action: insert-library <n>)":""));
     if(recent.length)lines.push("recent: "+recent.slice(0,12).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," ").slice(0,50):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
     return {live:liveObj,text:lines.join("\n")};
   }
@@ -5358,7 +5365,7 @@
     S.kajuPosting=true;S.kajuLastPostAt=now;
     try{
       var built=kajuLiveState();
-      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,9000),
+      var state={boardStateText:(built.text+"\n"+boardStateText()).slice(0,6000),
         viewport:{w:built.live.viewport.w,h:built.live.viewport.h,zoom:built.live.viewport.zoom,
           scrollX:built.live.viewport.scrollX,scrollY:built.live.viewport.scrollY},
         live:built.live,status:"web",ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""};
@@ -5405,53 +5412,120 @@
               y:Math.round(avp.usable.y/avp.zoom-avp.scrollY+60/avp.zoom)};
     }catch(e){return null;}
   }
+  async function kajuApplyCommand(cmd){
+    if(!cmd||!cmd.dsl)return;
+    if(S.kajuBusy){(S.kajuQueue=S.kajuQueue||[]).push(cmd);return;}
+    S.kajuBusy=true;
+    try{
+      var text=cmd.dsl,draw=text;
+      var m=text.match(/\[\[draw\]\]([\s\S]*?)\[\[\/draw\]\]/);if(m)draw=m[1];
+      var reply=text.replace(/\[\[draw\]\][\s\S]*?\[\[\/draw\]\]/,"").trim();
+      // Native board actions through the connector (same executor as
+      // Assist): action: open-library / browse-libraries /
+      // insert-library <n> / close-sidebar / clear-board / erase etc.
+      // Connector commands are explicit owner orders, so clear/reset
+      // pass explicitReset=true. Action lines are removed from the
+      // DSL; clear:/erase: stay for the DSL compiler/flow.
+      var actionLines=[];
+      draw=draw.split("\n").filter(function(line){
+        var am=/^\s*action\s*:\s*([A-Za-z][\w-]*)\s*(.*)$/.exec(line);
+        if(am){actionLines.push([am[1],am[2]||""]);return false;}
+        var cm=/^\s*(clear-board|reset-canvas|delete-selected|open-library|close-sidebar|browse-libraries|insert-library)\s*:?\s*(.*)$/i.exec(line);
+        if(cm){actionLines.push([cm[1],cm[2]||""]);return false;}
+        return true;
+      }).join("\n");
+      for(var ai=0;ai<actionLines.length;ai++){
+        try{var ar=boardAction(actionLines[ai][0],actionLines[ai][1],true);
+          blog("board-action","connector action: "+actionLines[ai][0]+" "+actionLines[ai][1]+" -> "+(ar&&ar.line||"done"));
+          S.kajuLastAction={name:actionLines[ai][0],arg:actionLines[ai][1],ok:!!(ar&&ar.ok!==false),line:(ar&&ar.line)||"",at:Date.now()};
+        }catch(e){S.kajuLastAction={name:actionLines[ai][0],ok:false,line:String(e&&e.message||e),at:Date.now()};}
+      }
+      if(reply){S.kajuUserMsg="";var c=S.el.querySelector("#bdKajuChat");if(c)c.textContent+=(c.textContent?"\n":"")+"Kaju: "+reply;}
+      if(draw.trim()&&window.SLBoardDSL){
+        // Same traced native executor as Assist: pointer glides,
+        // shapes stroke-by-stroke, text types, arrows draw along
+        // their path -- never a whole-DSL stamp. Scroll/zoom while
+        // drawing only skips the trace overlay; elements keep
+        // applying at the anchored place (PR #26 behaviour).
+        var compiled=window.SLBoardDSL.compile(draw);
+        var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});
+        var seq=(S.kajuDrawSeq=(S.kajuDrawSeq||0)+1);
+        if(nb)await applyCompiledFlow(nb,compiled,
+          {connector:true,turnId:"kaju-"+seq,allowClearAll:true,anchor:kajuAnchor(),actionIdPrefix:"kaju-"+seq},
+          {seq:seq});
+        syncCanonicalFromLive&&syncCanonicalFromLive();
+      }
+      S.kajuAck=cmd.nonce||cmd.id||"";
+    }finally{
+      S.kajuBusy=false;kajuPostState(true);kajuSendDelta(true);
+      var q=S.kajuQueue||[];if(q.length)kajuApplyCommand(q.shift());
+    }
+  }
+  // Push channel: commands arrive instantly over WebSocket (no 1s
+  // poll); small live deltas stream back on the same socket. HTTP
+  // poll/post remains as automatic fallback (and for Android).
+  function kajuWsStart(){
+    if(!S||S.kajuWs||!kajuPair()||typeof WebSocket==="undefined")return;
+    var mine=S,p=kajuPair();
+    var ws;try{ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/api/connector/ws");}catch(e){return;}
+    S.kajuWs=ws;
+    ws.onopen=function(){try{ws.send(JSON.stringify({type:"auth",pairingId:p.id,secret:p.secret}));}catch(e){}};
+    ws.onmessage=function(ev){
+      if(S!==mine)return;
+      var m;try{m=JSON.parse(ev.data);}catch(e){return;}
+      if(m.type==="ready"){S.kajuWsReady=true;S.kajuWsBackoff=0;kajuSendDelta(true);}
+      else if(m.type==="command"&&m.command)kajuApplyCommand(m.command);
+    };
+    ws.onclose=function(){
+      if(S!==mine)return;
+      S.kajuWs=null;S.kajuWsReady=false;
+      if(kajuPair()){var wait=Math.min(10000,1000*Math.pow(2,S.kajuWsBackoff||0));S.kajuWsBackoff=(S.kajuWsBackoff||0)+1;setTimeout(function(){if(S===mine)kajuWsStart();},wait);}
+    };
+    ws.onerror=function(){try{ws.close();}catch(e){}};
+  }
+  function kajuSendDelta(force){
+    if(!S||!S.kajuWsReady||!S.kajuWs)return false;
+    var now=Date.now();
+    if(!force&&now-(S.kajuDeltaAt||0)<80)return true; // ~12/s while moving
+    S.kajuDeltaAt=now;
+    try{
+      var built=kajuLiveState(),live=built.live;
+      live.elements=undefined;live.recentElements=(live.recentElements||[]).slice(0,12);
+      S.kajuWs.send(JSON.stringify({type:"state",live:live,ackNonce:S.kajuAck||"",userMessage:S.kajuUserMsg||""}));
+      S.kajuLastSig=kajuSignature();
+      return true;
+    }catch(e){return false;}
+  }
   function kajuPollStart(){
     if(!S||!kajuPair())return;
-    kajuTrackPointer();
+    kajuTrackPointer();kajuWsStart();
     if(S.kajuTimer)return;
     var mine=S;
     var tick=async function(){
-      if(S!==mine||S.kajuBusy)return;
+      if(S!==mine)return;
+      // Socket push is primary; poll is a slow safety net while it is
+      // up, and the fast path only when the socket is down.
+      if(S.kajuWsReady&&Date.now()-(S.kajuLastPollAt||0)<15000)return;
+      S.kajuLastPollAt=Date.now();
       var p=kajuPair();if(!p)return;
       try{
         var r=await fetch("/api/connector/next",{headers:kajuHeaders(p)});if(!r.ok)return;
         var j=await r.json();var cmd=j.command||j.cmd||(j.dsl?j:null);
-        if(cmd&&cmd.dsl){
-          S.kajuBusy=true;
-          try{
-            var text=cmd.dsl,draw=text;
-            var m=text.match(/\[\[draw\]\]([\s\S]*?)\[\[\/draw\]\]/);if(m)draw=m[1];
-            var reply=text.replace(/\[\[draw\]\][\s\S]*?\[\[\/draw\]\]/,"").trim();
-            if(reply){S.kajuUserMsg="";var c=S.el.querySelector("#bdKajuChat");if(c)c.textContent+=(c.textContent?"\n":"")+"Kaju: "+reply;}
-            if(draw.trim()&&window.SLBoardDSL){
-              // Same traced native executor as Assist: pointer glides,
-              // shapes stroke-by-stroke, text types, arrows draw along
-              // their path -- never a whole-DSL stamp. Scroll/zoom while
-              // drawing only skips the trace overlay; elements keep
-              // applying at the anchored place (PR #26 behaviour).
-              var compiled=window.SLBoardDSL.compile(draw);
-              var nb=nativeBoard({trustedSkeleton:true,allowClearAll:true});
-              var seq=(S.kajuDrawSeq=(S.kajuDrawSeq||0)+1);
-              if(nb)await applyCompiledFlow(nb,compiled,
-                {connector:true,turnId:"kaju-"+seq,allowClearAll:true,anchor:kajuAnchor(),actionIdPrefix:"kaju-"+seq},
-                {seq:seq});
-              syncCanonicalFromLive&&syncCanonicalFromLive();
-            }
-            S.kajuAck=cmd.nonce||cmd.id||"";
-          }finally{S.kajuBusy=false;kajuPostState(true);}
-        } else if(S.kajuUserMsg){kajuPostState();}
-      }catch(e){S.kajuBusy=false;}
+        if(cmd&&cmd.dsl)kajuApplyCommand(cmd);
+        else if(S.kajuUserMsg){kajuPostState();}
+      }catch(e){}
     };
     S.kajuTimer=setInterval(tick,1000);tick();
-    // Continuous live state: signature check 4x/s, post on any change
-    // (viewport, tool, selection, pointer/laser, elements), heartbeat 5s.
+    // Continuous live state: signature check ~12x/s; deltas stream
+    // over the socket (80ms throttle), HTTP post throttled 300ms as
+    // fallback, 5s heartbeat full state either way.
     S.kajuStateTimer=setInterval(function(){
       if(S!==mine||!kajuPair())return;
       kajuTrackPointer();
       var sig=kajuSignature();
-      if(sig&&sig!==S.kajuLastSig)kajuPostState();
+      if(sig&&sig!==S.kajuLastSig){if(!kajuSendDelta())kajuPostState();}
       else if(Date.now()-(S.kajuLastPostAt||0)>5000)kajuPostState(true);
-    },250);
+    },80);
     kajuPostState(true);
   }
   function paintLog() {

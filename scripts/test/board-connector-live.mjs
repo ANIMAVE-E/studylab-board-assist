@@ -10,7 +10,7 @@ const ok = (n, c) => { assert(c, n); console.log('ok', n); };
 
 // Issue 1: continuous live state, not connect-time snapshot only.
 ok('live state builder', js.includes('function kajuLiveState()'));
-ok('signature check 250ms', js.includes('S.kajuStateTimer=setInterval') && js.includes('},250);'));
+ok('signature check 80ms', js.includes('S.kajuStateTimer=setInterval') && js.includes('},80);'));
 ok('post throttle 300ms + heartbeat', js.includes('var wait=300-') && js.includes('>5000)kajuPostState(true)'));
 ok('viewport scroll/zoom in state', js.includes('visibleScene:{x:') && js.includes('scrollX:kajuRound(scrollX)'));
 ok('active tool + selection', js.includes('activeTool:(st.activeTool') && js.includes('selectedIds:selected'));

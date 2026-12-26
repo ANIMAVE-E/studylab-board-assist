@@ -6,7 +6,8 @@
 // change). Only SHA-256(secret) is stored; the raw pairing secret is
 // hashed in the Worker and never persisted or logged. Commands are
 // short-lived queue entries (600s TTL), state is latest-only (3600s TTL),
-// nonces are single-use, and destructive DSL is refused server-side.
+// nonces are single-use. No directive filtering: clear/erase/reset/
+// action lines execute on the paired board when the owner orders them.
 const MAX_BODY = 64 * 1024, MAX_DSL = 32768, QUEUE_MAX = 20;
 const CMD_TTL = 600, STATE_TTL = 3600, PAIR_TTL = 90 * 24 * 3600;
 const TS_SKEW = 300, MAX_PAIRINGS = 512;
@@ -16,11 +17,14 @@ const RATE = { command: 60, next: 180, statePost: 300, stateGet: 300, pair: 60 }
 const PAIRING_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const SECRET = /^[A-Za-z0-9_-]{32,128}$/;
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
-const DESTRUCTIVE = /^\s*(?:action\s*:\s*)?(clear|delete|erase|reset|load-scene|delete-chat|delete-all-chats|web-embed|insert-image|export|share)\b\s*(?::|\s|$)/i;
-const json = (o, status = 200) => new Response(JSON.stringify(o),
-  { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-const err = (error, status, extra = {}) => json({ error, ...extra }, status);
 const encoder = new TextEncoder();
+// Explicit content-length: state payloads grew with live elements and
+// some HTTP/1.1 clients (python urllib) saw truncated bodies
+// (IncompleteRead) when length was left to the edge to infer.
+const json = (o, status = 200) => { const b = JSON.stringify(o);
+  return new Response(b, { status, headers: { "content-type": "application/json",
+    "cache-control": "no-store", "content-length": String(encoder.encode(b).length) } }); };
+const err = (error, status, extra = {}) => json({ error, ...extra }, status);
 async function sha256(t) {
   const buf = await crypto.subtle.digest("SHA-256", encoder.encode(t));
   return Array.from(new Uint8Array(buf)).map(x => x.toString(16).padStart(2, "0")).join("");
@@ -49,7 +53,7 @@ async function readBounded(req, cap) {
 const ROUTES = {
   "/api/connector/pair": "POST", "/api/connector/unpair": "POST",
   "/api/connector/command": "POST", "/api/connector/next": "GET",
-  "/api/connector/claim": "POST",
+  "/api/connector/claim": "POST", "/api/connector/ws": "GET",
   "/api/connector/state": null, // GET or POST
 };
 
@@ -65,6 +69,17 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
   const origin = request.headers.get("origin");
   if (origin && origin !== url.origin) return err("origin_denied", 403);
 
+  if (url.pathname === "/api/connector/ws") {
+    // Push channel: browser WebSocket cannot set auth headers, so the
+    // board authenticates in its first message inside the DO. Origin
+    // is checked above; nothing is trusted until that auth succeeds.
+    if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket")
+      return err("upgrade_required", 426);
+    const stub = env.CHAT_STORE.get(env.CHAT_STORE.idFromName("connector-relay-v1"));
+    const headers = new Headers(request.headers);
+    headers.set("x-connector-relay", "1");
+    return stub.fetch(new Request(request, { headers }));
+  }
   let pairingId, secretHash, body = null;
   if (url.pathname === "/api/connector/pair") {
     const raw = await readBounded(request, 4096);
@@ -106,8 +121,16 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
 // DO side (called from BoardChatStore.fetch for the relay instance).
 // All check+write sequences run in transactionSync so nonce replay,
 // queue caps, rate limits and unpair cannot race.
-export async function connectorStoreFetch(request, storage) {
+export async function connectorStoreFetch(request, storage, ctx = null) {
   const u = new URL(request.url), kv = storage.kv;
+  if (u.pathname === "/api/connector/ws") {
+    if (!ctx || typeof ctx.acceptWebSocket !== "function" ||
+        typeof WebSocketPair === "undefined")
+      return err("push_unavailable", 501);
+    const pair = new WebSocketPair();
+    ctx.acceptWebSocket(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
   const pairingId = request.headers.get("x-pairing-id") || "";
   const secretHash = request.headers.get("x-secret-hash") || "";
   if (!PAIRING_ID.test(pairingId) || !/^[a-f0-9]{64}$/.test(secretHash))
@@ -133,10 +156,9 @@ export async function connectorStoreFetch(request, storage) {
     if (b.dsl.length > MAX_DSL) return err("too_large", 413);
     if (Math.abs(now - b.ts) > TS_SKEW) return err("stale_timestamp", 400);
     if (!hashEq(await sha256(b.dsl), b.sha256)) return err("hash_mismatch", 400);
-    for (const line of b.dsl.split("\n")) {
-      const m = DESTRUCTIVE.exec(line);
-      if (m) return err("destructive_refused", 422, { directive: m[1].toLowerCase() });
-    }
+    // No destructive refusal: the paired board owner ordered Kaju to
+    // be able to clear/erase/reset/open-library etc. through the
+    // connector. Pairing auth is the gate, not directive filtering.
     envelope = { v: 1, nonce: b.nonce, ts: b.ts, kind: "teach", dsl: b.dsl,
       sha256: b.sha256, nonceHash: await sha256(b.nonce) };
   } else if (u.pathname === "/api/connector/state" && request.method === "POST") {
@@ -148,7 +170,8 @@ export async function connectorStoreFetch(request, storage) {
     stateBody = b.state;
   }
 
-  return storage.transactionSync(() => {
+  let pushTarget = null;
+  const response = storage.transactionSync(() => {
     const pruneQueue = () => { // drop expired, return live [key,cmd] pairs
       const live = [];
       for (const [k, c] of kv.list({ prefix: queuePrefix, limit: QUEUE_MAX + 5 })) {
@@ -217,11 +240,13 @@ export async function connectorStoreFetch(request, storage) {
       if (pruneQueue().length >= QUEUE_MAX) { kv.put(metaKey, meta); return err("queue_full", 429); }
       const id = crypto.randomUUID(), expiresAt = now + CMD_TTL;
       const { nonceHash, ...cmd } = envelope;
-      kv.put(queuePrefix + String(++meta.seq).padStart(12, "0"),
-        { id, ...cmd, receivedAt: now, expiresAt });
+      const queued = { id, ...cmd, receivedAt: now, receivedAtMs: Date.now(), expiresAt };
+      const qKey = queuePrefix + String(++meta.seq).padStart(12, "0");
+      kv.put(qKey, queued);
       meta.nonces[nonceHash] = now + CMD_TTL;
       kv.put(metaKey, meta);
-      return json({ ok: true, id, expiresAt }, 202);
+      pushTarget = { qKey, queued };
+      return json({ ok: true, id, expiresAt, serverAt: Date.now() }, 202);
     }
     if (u.pathname === "/api/connector/next") {
       const live = pruneQueue();
@@ -231,18 +256,32 @@ export async function connectorStoreFetch(request, storage) {
       return json({ command: live[0][1] });
     }
     if (u.pathname === "/api/connector/state" && request.method === "POST") {
-      kv.put(stateKey, { state: stateBody, updatedAt: now });
+      kv.put(stateKey, { state: stateBody, updatedAt: now, updatedAtMs: Date.now() });
       kv.put(metaKey, meta);
-      return json({ ok: true, updatedAt: now });
+      return json({ ok: true, updatedAt: now, serverAt: Date.now() });
     }
     if (u.pathname === "/api/connector/state") {
       const s = kv.get(stateKey);
       kv.put(metaKey, meta);
-      if (!s || now - s.updatedAt > STATE_TTL) return json({ state: null, updatedAt: null });
-      return json({ state: s.state, updatedAt: s.updatedAt });
+      if (!s || now - s.updatedAt > STATE_TTL) return json({ state: null, updatedAt: null, serverAt: Date.now() });
+      const state = { ...s.state };
+      let updatedAtMs = s.updatedAtMs || s.updatedAt * 1000;
+      const cached = liveCache.get(pairingId);
+      if (cached && cached.at > updatedAtMs) {
+        state.live = cached.live; updatedAtMs = cached.at;
+        if (cached.ackNonce !== undefined) state.ackNonce = cached.ackNonce;
+        if (cached.userMessage !== undefined) state.userMessage = cached.userMessage;
+      }
+      return json({ state, updatedAt: s.updatedAt, updatedAtMs,
+        serverAt: Date.now(), stateAgeMs: Math.max(0, Date.now() - updatedAtMs) });
     }
     return err("not_found", 404);
   });
+  // Push instantly to a connected board; deliver-once like /next, so
+  // the queued copy is dropped only when a socket actually took it.
+  if (pushTarget && pushCommand(ctx, pairingId, pushTarget.queued) > 0)
+    storage.kv.delete(pushTarget.qKey);
+  return response;
 }
 
 export function connectPage() {
@@ -255,4 +294,77 @@ export function connectPage() {
 <p>Link expires in 10 minutes and works once. Revoke anytime in the app: Connect Kaju → Revoke shared links / Stop.</p>
 </body>`;
   return new Response(html,{headers:{"content-type":"text/html;charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"}});
+}
+
+// ---- Push channel (WebSocket, hibernation API) ---------------------
+// Board holds one socket open; commands are pushed the moment they are
+// queued (no 1s poll), and the board streams small live-state deltas
+// (pointer/laser/viewport/tool/recent) over the same socket. HTTP
+// endpoints stay fully compatible for Android and as fallback.
+// Live deltas are cached in memory and merged into GET state; the
+// persisted state is refreshed at most 1/s from the socket.
+const liveCache = new Map(); // pairingId -> {live, at, ackNonce, userMessage, persistedAt}
+function socketsFor(ctx, pairingId) {
+  if (!ctx || typeof ctx.getWebSockets !== "function") return [];
+  return ctx.getWebSockets().filter(ws => {
+    try { return ws.deserializeAttachment()?.pairingId === pairingId; }
+    catch { return false; }
+  });
+}
+function pushCommand(ctx, pairingId, cmd) {
+  let sent = 0;
+  for (const ws of socketsFor(ctx, pairingId)) {
+    try { ws.send(JSON.stringify({ type: "command", command: cmd, pushedAt: Date.now() })); sent++; }
+    catch {}
+  }
+  return sent;
+}
+export async function connectorWsMessage(ws, message, storage, ctx) {
+  const kv = storage.kv;
+  let m; try { m = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); }
+  catch { return; }
+  if (!m || typeof m !== "object") return;
+  const att = (() => { try { return ws.deserializeAttachment() || {}; } catch { return {}; } })();
+  if (m.type === "ping") { try { ws.send(JSON.stringify({ type: "pong", t: m.t || 0, serverAt: Date.now() })); } catch {} return; }
+  if (m.type === "auth") {
+    const pairingId = String(m.pairingId || ""), secret = String(m.secret || "");
+    if (!PAIRING_ID.test(pairingId) || !SECRET.test(secret)) { try { ws.close(4401, "unauthorized"); } catch {} return; }
+    const meta = kv.get("p:" + pairingId);
+    if (!meta || !hashEq(meta.secretHash, await sha256(secret))) { try { ws.close(4401, "unauthorized"); } catch {} return; }
+    try { ws.serializeAttachment({ pairingId, msgs: 0, windowAt: Date.now() }); } catch {}
+    try { ws.send(JSON.stringify({ type: "ready", serverAt: Date.now() })); } catch {}
+    // Flush anything queued while the board was away (deliver-once,
+    // same semantics as GET /next).
+    const now = Math.floor(Date.now() / 1000), prefix = "q:" + pairingId + ":";
+    for (const [k, c] of kv.list({ prefix, limit: QUEUE_MAX + 5 })) {
+      if (c.expiresAt <= now) { kv.delete(k); continue; }
+      kv.delete(k);
+      try { ws.send(JSON.stringify({ type: "command", command: c, pushedAt: Date.now() })); } catch {}
+    }
+    return;
+  }
+  const pairingId = att.pairingId;
+  if (!pairingId) return; // unauthenticated socket: ignore everything else
+  // Flood guard: ~40 msgs/s sustained per socket, extras dropped.
+  const nowMs = Date.now();
+  if (nowMs - (att.windowAt || 0) > 1000) { att.windowAt = nowMs; att.msgs = 0; }
+  if (++att.msgs > 40) return;
+  try { ws.serializeAttachment(att); } catch {}
+  if (m.type === "state" && m.live && typeof m.live === "object") {
+    const prev = liveCache.get(pairingId) || {};
+    const entry = { live: m.live, at: nowMs,
+      ackNonce: typeof m.ackNonce === "string" ? m.ackNonce : prev.ackNonce,
+      userMessage: typeof m.userMessage === "string" ? m.userMessage : prev.userMessage,
+      persistedAt: prev.persistedAt || 0 };
+    liveCache.set(pairingId, entry);
+    const urgent = entry.ackNonce !== prev.ackNonce || entry.userMessage !== prev.userMessage;
+    if (urgent || nowMs - entry.persistedAt > 1000) {
+      entry.persistedAt = nowMs;
+      const sKey = "s:" + pairingId, cur = kv.get(sKey);
+      const state = { ...(cur?.state || {}), live: m.live, status: cur?.state?.status || "web" };
+      if (entry.ackNonce !== undefined) state.ackNonce = entry.ackNonce;
+      if (entry.userMessage !== undefined) state.userMessage = entry.userMessage;
+      kv.put(sKey, { state, updatedAt: Math.floor(nowMs / 1000), updatedAtMs: nowMs });
+    }
+  }
 }

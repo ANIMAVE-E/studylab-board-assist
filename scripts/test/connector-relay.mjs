@@ -84,16 +84,17 @@ assert.equal((await call('/api/connector/command', 'POST',
 for (const bad of ['clear:', 'action: delete-all-chats', 'reset: board',
     'title: ok\ninsert-image: https://x.test/a.png', 'export: png']) {
   r = await call('/api/connector/command', 'POST', envelope(bad));
-  assert.equal(r.status, 422, bad); assert.equal((await r.json()).error, 'destructive_refused');
+  assert.equal(r.status, 202, bad + ' must execute, not be refused'); await r.json();
 }
 // Non-destructive lookalikes pass: label text and node ids.
 assert.equal((await call('/api/connector/command', 'POST',
   envelope('note: delete means remove\ndelete[Delete node]'))).status, 202);
-while ((await (await call('/api/connector/next')).json()).command) { /* drain */ }
+while ((await (await call('/api/connector/next')).json()).command) { /* drain */ } // incl. clear/erase/action lines
 
 // State post/get, overwrite, bad shape.
-assert.deepEqual(await (await call('/api/connector/state')).json(),
-  { state: null, updatedAt: null });
+const emptyState = await (await call('/api/connector/state')).json();
+assert.equal(emptyState.state, null); assert.equal(emptyState.updatedAt, null);
+assert(typeof emptyState.serverAt === 'number'); // latency timestamps
 r = await call('/api/connector/state', 'POST',
   { state: { boardStateText: 'a -> b', ackNonce: e1.nonce, status: 'idle' } });
 assert.equal(r.status, 200);
