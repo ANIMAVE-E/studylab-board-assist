@@ -3139,3 +3139,34 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
 }
 [data-theme="dark"] .bd-pane{--pane-card:#0a0a0a;--pane-control:#141414;--pane-control-line:#1c1c1c;background:#050505}
 [data-theme="dark"] .bd-chat-delete-dialog{--bd-delete-bg:#111111;--bd-delete-edge:#262626;--bd-delete-cancel:#1c1c1c}
+
+/* Picker/menu card alignment (2026-12-27 phone screenshots 31275/31276):
+   Excalidraw main menu was a huge stretched card with empty gaps,
+   the Assist error card overlapped the open menu, and the shelf
+   "Please enter your API in settings" label was cramped at the right
+   edge. Composer card design untouched. */
+body.is-board .bd-board .excalidraw :is(.dropdown-menu,.dropdown-menu-container){
+  height:auto!important;max-height:min(72dvh,580px);overflow-y:auto;
+  justify-content:flex-start;align-content:flex-start;
+  width:min(300px,86vw);box-sizing:border-box;scrollbar-width:none}
+body.is-board .bd-board .excalidraw :is(.dropdown-menu,.dropdown-menu-container)::-webkit-scrollbar{display:none}
+body.is-board .bd-board .excalidraw :is(.dropdown-menu-item,.context-menu-item){
+  flex:0 0 auto;min-height:44px;padding:6px 12px;gap:12px;box-sizing:border-box}
+body.is-board .bd-board .excalidraw .dropdown-menu-item-separator,
+body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;margin:6px 4px}
+/* open board menu wins: Assist message/error cards never overlap it */
+.bd:has(.bd-board .dropdown-menu) .bd-msgs{visibility:hidden;pointer-events:none}
+.bd.is-sheet .bd-board .excalidraw :is(.dropdown-menu,.popover-content){z-index:120!important}
+/* picker: first row fully visible, never clipped under the card top */
+.bd-form .bd-modelpop{scroll-padding-top:6px}
+.bd-form .bd-modelpop__sec:first-child{margin-top:2px}
+/* shelf model label: clean placement, room before the dots */
+.bd-form .bd-shelf .bd-modelbtn{margin-left:auto;margin-right:2px;padding:0 6px;min-width:0}
+.bd-form .bd-shelf .bd-modelbtn .bd-model-name{
+  display:block;max-width:min(46vw,220px);overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;text-align:right}
+.bd-form .bd-shelf .bd-modelbtn.is-nokey .bd-model-name{font-size:12px;letter-spacing:-.01em}
+@media (max-width:420px){
+  .bd-form .bd-shelf .bd-modelbtn .bd-model-name{max-width:44vw}
+  .bd-form .bd-shelf .bd-modelbtn.is-nokey .bd-model-name{font-size:11.5px}
+}
