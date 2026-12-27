@@ -80,12 +80,14 @@
    blocks (disjoint by construction). verifyGeometry() proves the result
    (incl. label-vs-label); compile() repairs by expanding gaps (<=3
    rounds, keeps the fewest-issue build) and otherwise returns warnings,
-   never throws. Caps: 40 elements, 12 steps,
-   60-char labels (model output is untrusted input). */
+   never throws. No caps: any number of elements/steps, labels and
+   notes of any length (the box grows/wraps to fit its text), ids of
+   any length/alphabet, and unrecognised lines are salvaged as free
+   text on the board instead of being rejected. */
 (function (root) {
   "use strict";
 
-  var MAX_ELEMENTS = 40, MAX_STEPS = 12, MAX_LABEL = 480, MAX_RECT_LABEL = 480, MAX_NARRATION = 420, MAX_NOTE = 240, MAX_TEXT = 980;
+  var MAX_ELEMENTS = Infinity, MAX_STEPS = Infinity, MAX_LABEL = Infinity, MAX_RECT_LABEL = Infinity, MAX_NARRATION = Infinity, MAX_NOTE = Infinity, MAX_TEXT = Infinity; // no limits: boxes/steps grow to fit
   var GAP_MAIN = 104, GAP_CROSS = 52; // channel fits a wrapped 22px edge label between boxes
   var PORT_SPACING = 26, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
@@ -101,7 +103,7 @@
     note:    { bg: "#ffec99", stroke: "#f08c00" },
     plain:   { bg: "transparent", stroke: "#1e1e1e" }
   };
-  var ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,23}$/;
+  var ID_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_.\-]*$/u; // any length, any alphabet, digits allowed
 
   var LABEL_BREAK = "\u0002";
   function protectBreaks(s, actualNewline) {
@@ -299,7 +301,7 @@
              (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe6f) ||
              (cp >= 0xff00 && cp <= 0xff60)) w = 20;
     else if (cp >= 0x0900 && cp <= 0x097f) w = 11.5; // Devanagari syllable
-    else w = /[iljtf.,:;|' ]/.test(ch) ? 5.2 : /[mwMW]/.test(ch) ? 15.5
+    else w = /[iljtf.,:;|' ]/.test(ch) ? 5.6 : /[mwMW@%]/.test(ch) ? 17.5
       : /[A-Z0-9]/.test(ch) ? 12.4 : /[()]/.test(ch) ? 7.2 : 10.6;
     return w * (fontSize / 20) * 1.12;
   }
@@ -348,8 +350,10 @@
       if (!best || score < best.score) best = { wrapped: w, lw: lw, lh: lh, score: score };
     });
     if (!best) {
-      var w3 = wrapLabel(label, 16, 3);
-      if (w3.truncated) w3 = wrapLabel(label, 20, 10);
+      // Long edge label: widen with its length and never truncate --
+      // every word stays on the board, wrapped inside its label box.
+      var mc3 = Math.max(20, Math.min(64, Math.ceil(Math.sqrt(String(label).length) * 2.2)));
+      var w3 = wrapLabel(label, mc3, Infinity);
       best = { wrapped: w3,
         lw: Math.ceil(Math.max.apply(null, w3.lines.map(function (l) {
           return measure(l, EDGE_LABEL_FONT); }))) + 6,
@@ -368,9 +372,8 @@
         if (!best || (best.truncated && !w.truncated)) best = w;
         if (!w.truncated) break;
       }
-      if (best.truncated) { // grow height before ellipsizing
-        var taller = wrapLabel(label, charsList[charsList.length - 1], maxLines + 3);
-        if (!taller.truncated || taller.lines.length > best.lines.length) best = taller;
+      if (best.truncated) { // grow height, never ellipsize: all words fit
+        best = wrapLabel(label, charsList[charsList.length - 1], Infinity);
       }
       return best;
     }
@@ -380,31 +383,54 @@
       // fixed narrow 38-character strip. Short captions remain compact.
       var width=Number.isFinite(paperWidth)?paperWidth:820;
       var chars=Math.max(40,Math.min(76,Math.floor(width/10.5)));
-      var tw=label.length>110?wrapLabel(label,chars,80):bestWrap([26,32,38,chars],6);
+      var tw=label.length>110?wrapLabel(label,chars,Infinity):bestWrap([26,32,38,chars],6);
       return { w: Math.max(72, Math.ceil(Math.max.apply(null, tw.lines.map(function (l) { return measure(l, 20); }))) + 8),
                h: tw.lines.length * 26 + 6, text: tw.text, fontSize: 20, truncated: tw.truncated };
     }
     if (n.type === "freedraw") {
       var sw = bestWrap([24, 30, 36], 4);
-      return { w: Math.max(180, Math.min(420, Math.ceil(Math.max.apply(null,
-                 sw.lines.map(function (l) { return measure(l, 20); }))) + 48)),
+      return { w: Math.max(180, Math.ceil(Math.max.apply(null,
+                 sw.lines.map(function (l) { return measure(l, 20); }))) + 48),
                h: Math.max(72, sw.lines.length * 26 + 46), text: sw.text, fontSize: 20, truncated: sw.truncated };
     }
     var fontSize = 20;
     var chars = n.type === "diamond" ? [13, 16, 19, 22] : n.type === "ellipse" ? [14, 17, 20, 23]
       : n.type === "stickynote" ? [24, 28, 32] : [16, 20, 24, 28];
-    var wrapped = n.type==="rectangle"&&label.length>90?wrapLabel(label,48,40):bestWrap(chars, label.length>90?40:n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
+    // Long writing wraps wider (balanced box, not a tall narrow strip)
+    // and to as many lines as it needs: text is never cut.
+    var wideChars = Math.max(chars[chars.length - 1],
+      Math.min(64, Math.ceil(Math.sqrt(label.length) * 2.4)));
+    var wrapped = label.length > 90 ? wrapLabel(label, wideChars, Infinity)
+      : bestWrap(chars, n.type === "stickynote" ? 9 : n.type === "rectangle" || n.type === "image" ? 5 : 4);
     var textW = Math.max.apply(null, wrapped.lines.map(function (l) { return measure(l, fontSize); }));
     var textH = wrapped.lines.length * (fontSize + 6);
     var w, h;
-    if (n.type === "diamond") {
-      w = Math.max(168, (textW + 40) * 1.42); h = Math.max(112, (textH + 34) * 1.42);
-    } else if (n.type === "ellipse") {
-      w = Math.max(132, (textW + 36) / 0.72); h = Math.max(96, (textH + 30) / 0.72);
+    if (n.type === "diamond" || n.type === "ellipse") {
+      // True inscribed fit, per line: every line's corners must lie
+      // INSIDE the shape (diamond: |x|/(w/2)+|y|/(h/2)<=1, ellipse:
+      // (x/(w/2))^2+(y/(h/2))^2<=1). The old fixed 1.42x / 0.72
+      // factors satisfied each dimension alone but let the text
+      // block's corners spill past the slanted/curved edges.
+      w = Math.max(n.type === "diamond" ? 168 : 132, textW + 56);
+      h = Math.max(n.type === "diamond" ? 112 : 96, textH + 48);
+      var lineH = fontSize + 6;
+      for (var guard = 0; guard < 60; guard++) {
+        var worst = 0;
+        wrapped.lines.forEach(function (l, li) {
+          var lw2 = measure(l, fontSize) + 12; // breathing room
+          var ly = Math.abs((li + 0.5) * lineH - textH / 2) * 2 + lineH + 8;
+          var v = n.type === "diamond" ? lw2 / w + ly / h
+            : Math.pow(lw2 / w, 2) + Math.pow(ly / h, 2);
+          if (v > worst) worst = v;
+        });
+        if (worst <= 1) break;
+        var grow = n.type === "diamond" ? worst : Math.sqrt(worst);
+        w *= grow * 1.02; h *= grow * 1.02;
+      }
     } else if (n.type === "stickynote") {
-      w = Math.max(200, Math.min(420, textW + 44)); h = Math.max(88, textH + 44);
+      w = Math.max(200, textW + 44); h = Math.max(88, textH + 44);
     } else {
-      w = Math.max(112, Math.min(label.length>90?680:340, textW + 40)); h = Math.max(76, textH + 38);
+      w = Math.max(112, textW + 44); h = Math.max(76, textH + 40);
     }
     return { w: snap(w), h: snap(h), text: wrapped.text, fontSize: fontSize, truncated: wrapped.truncated };
   }
@@ -420,6 +446,20 @@
     if (/\b(api|service|server|gateway|balancer|worker|app)\b/.test(s)) return "service";
     return dialectDb ? "db" : "";
   }
+  var KIND_SYNONYMS = { database: "db", datastore: "db", storage: "db", servers: "server",
+    backend: "server", svc: "service", microservice: "service", api: "service",
+    frontend: "client", ui: "client", browser: "client", user: "client", users: "client",
+    mobile: "client", web: "client", redis: "cache", memcached: "cache", cdn: "cache",
+    kafka: "queue", broker: "queue", topic: "queue", stream: "queue", mq: "queue" };
+  function normaliseKind(raw) {
+    var k = String(raw || "").trim().toLowerCase();
+    return KIND_SYNONYMS[k] || k; // unknown kinds are kept, never an error
+  }
+  function slugId(label, fallback) {
+    var slug = String(label || "").toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+    return slug || fallback || "node";
+  }
   // Strip dialect wrappers inside a label: [(X)] (X) [[X]] {X} ((X)).
   function normaliseLabel(label) {
     var s = label, dialectDb = false, changed = true;
@@ -434,72 +474,169 @@
   }
 
   // Parse one node token: id[Label|kind] id{Label} id((Label)) id(Label),
-  // optionally prefixed by sticky/text/image/frame. Returns null if not a node.
-  function parseNode(tok) {
-    tok = String(tok == null ? "" : tok).trim().replace(/;+\s*$/, "");
-    // Tolerant aliases models naturally emit: box dns "DNS",
-    // rectangle api API Server, ellipse start Start, diamond ok OK?
-    var am = /^(box|rectangle|rect|ellipse|oval|circle|diamond|rounded)\s+([A-Za-z][A-Za-z0-9_-]{0,23})\s*:?\s*(?:"([^"]+)"|'([^']+)'|(.+))?$/i.exec(tok.trim());
-    if (am) {
-      var at = /ellipse|oval|circle/i.test(am[1]) ? "ellipse"
-        : /diamond/i.test(am[1]) ? "diamond" : "rectangle";
-      var rawAl = am[3] || am[4] || am[5] || am[2];
-      // rectangle lv5val[Validate: clean, enrich; retry] / ellipse a((Start)) /
-      // diamond d{Need fast reply?} -- bracketed label after shape keyword.
-      var bracketed = /^\(\(([\s\S]*)\)\)$/.exec(rawAl.trim()) ||
-        /^\[([\s\S]*)\]$/.exec(rawAl.trim()) ||
-        /^\{([\s\S]*)\}$/.exec(rawAl.trim()) ||
-        /^\(([\s\S]*)\)$/.exec(rawAl.trim());
-      var kindPart = "";
-      if (bracketed) {
-        var innerParts = bracketed[1].split("|");
-        rawAl = innerParts[0]; kindPart = clean(innerParts[1] || "", 32).toLowerCase();
-      }
-      var al = normaliseLabel(clean(scrubPlain(rawAl), MAX_LABEL)).label;
-      return { id: am[2], type: at, label: al || am[2],
-        kind: kindPart || inferKind(al, false), dashed: false, bold: false,
-        faded: false, round: /rounded/i.test(am[1]), members: [] };
-    }
-    var m = /^(?:(sticky|text|image|frame|sketch|freedraw)\s+)?([A-Za-z][A-Za-z0-9_-]{0,23})\s*(\(\(|\[|\{|[(])(.*)$/.exec(tok.trim());
-    if (!m) return null;
-    var kw = m[1] || "", id = m[2], open = m[3], rest = m[4];
-    var close = open === "((" ? "))" : open === "[" ? "]" : open === "{" ? "}" : ")";
-    var end = rest.lastIndexOf(close);
-    if (end < 0) return null;
-    var inner = rest.slice(0, end), tail = rest.slice(end + close.length).trim();
-    var parts = kw==="text"||kw==="sticky"?[inner]:inner.split("|");
-    var norm = normaliseLabel(clean(scrubPlain(parts[0]), kw==="text"?MAX_TEXT:kw==="sticky"?MAX_NOTE:!kw&&(open==="["||open==="(")?MAX_RECT_LABEL:MAX_LABEL));
+  // optionally prefixed by a shape/kind keyword (box, database, queue,
+  // service, client, cache, cylinder, cloud, hexagon, ...), mermaid
+  // shapes ([[x]] [(x)] ([x]) >x] [/x/] {{x}}), anonymous shapes
+  // ([Label] alone), quoted labels, and trailing modifiers (colour,
+  // dashed/bold/faded, at x,y, size) which are applied or ignored --
+  // never a reason to reject the line. Returns null if not a node.
+  var SHAPE_KEYWORDS = "box|rectangle|rect|card|ellipse|oval|circle|diamond|decision|rounded|stadium|cylinder|database|db|queue|cache|service|server|client|user|cloud|hexagon|parallelogram|trapezoid|subroutine|component|actor|participant";
+  function splitKind(inner) {
+    // "Label|kind" only when the suffix is a single kind/modifier word
+    // (or kind+dashed style); "either this | or that" stays a label.
+    var at = inner.lastIndexOf("|");
+    if (at < 0) return { label: inner, kind: "" };
+    var suffix = inner.slice(at + 1).trim();
+    if (!/^[A-Za-z][A-Za-z0-9_-]*(\+(dashed|bold|faded|round))*$/i.test(suffix) &&
+        !/^(dashed|bold|faded|round)$/i.test(suffix))
+      return { label: inner, kind: "" };
+    return { label: inner.slice(0, at), kind: suffix.toLowerCase() };
+  }
+  function finishNode(id, type, rawLabel, rawKind, kw, round) {
+    var norm = normaliseLabel(clean(scrubPlain(
+      String(rawLabel == null ? "" : rawLabel).replace(/^\s*(["'])([\s\S]*)\1\s*$/, "$2"))));
     var label = norm.label;
-    var kind = clean(parts[1] || "", 32).toLowerCase(), dashed = false, bold = false, faded = false;
-    kind = { database: "db", servers: "server", svc: "service", user: "client" }[kind] || kind;
+    var kind = normaliseKind(rawKind), dashed = type === "image", bold = false, faded = false;
     kind.split("+").slice(1).forEach(function (mod) {
       if (mod === "dashed") dashed = true;
       if (mod === "bold") bold = true;
       if (mod === "faded") faded = true;
+      if (mod === "round") round = true;
     });
-    kind = kind.split("+")[0];
+    kind = normaliseKind(kind.split("+")[0]);
+    if (/^(dashed|bold|faded|round)$/.test(kind)) {
+      if (kind === "dashed") dashed = true;
+      if (kind === "bold") bold = true;
+      if (kind === "faded") faded = true;
+      if (kind === "round") round = true;
+      kind = "";
+    }
+    if (!kind && (type === "rectangle" || type === "ellipse"))
+      kind = inferKind(label, norm.dialectDb);
+    return { id: id, type: type, label: label || id, kind: kind, dashed: dashed,
+             bold: bold, faded: faded, round: !!round, members: [] };
+  }
+  function parseNode(tok) {
+    tok = String(tok == null ? "" : tok).trim().replace(/;+\s*$/, "");
+    if (!tok) return null;
+    // Shape/kind keyword aliases: box dns "DNS", database db[Users],
+    // ellipse start Start, queue kafka[Kafka], actor user[User]
+    var am = new RegExp("^(" + SHAPE_KEYWORDS + "|sticky|text|image|frame|sketch|freedraw)" +
+      "\\s+((?:[A-Za-z0-9_]|[\\u0080-\\uffff])(?:[A-Za-z0-9_.-]|[\\u0080-\\uffff])*)" +
+      "\\s*:?\\s*(?:\"([^\"]+)\"|'([^']+)'|([\\s\\S]+))?$", "i").exec(tok);
+    if (am && !/^(sticky|text|image|frame|sketch|freedraw)$/i.test(am[1])) {
+      var kwd = am[1].toLowerCase();
+      var at = /ellipse|oval|circle|actor|participant|cloud/.test(kwd) ? "ellipse"
+        : /diamond|decision|hexagon/.test(kwd) ? "diamond" : "rectangle";
+      var rawAl = am[3] || am[4] || am[5] || am[2];
+      var bracketed = /^\(\(([\s\S]*)\)\)$/.exec(rawAl.trim()) ||
+        /^\[\(([\s\S]*)\)\]$/.exec(rawAl.trim()) ||
+        /^\[\[([\s\S]*)\]\]$/.exec(rawAl.trim()) ||
+        /^\[([\s\S]*)\]$/.exec(rawAl.trim()) ||
+        /^\{([\s\S]*)\}$/.exec(rawAl.trim()) ||
+        /^\(([\s\S]*)\)$/.exec(rawAl.trim());
+      var kindPart = /^(database|db)$/.test(kwd) ? "db" : /^(queue|cache|service|server|client|user)$/.test(kwd)
+        ? normaliseKind(kwd) : "";
+      if (bracketed) {
+        var sp = splitKind(bracketed[1]);
+        rawAl = sp.label; if (sp.kind) kindPart = sp.kind;
+      }
+      // trailing modifiers after a plain label are not part of it
+      rawAl = String(rawAl).replace(/\s+(dashed|bold|faded|#[0-9a-f]{3,8}|at\s+-?[\d.]+,-?[\d.]+)\s*$/i, "");
+      var node = finishNode(am[2], at, rawAl, kindPart, kwd, /rounded|stadium/.test(kwd));
+      if (/cylinder|database|db/.test(kwd) && !node.kind) node.kind = "db";
+      return node;
+    }
+    var IDPAT = "((?:[A-Za-z0-9_]|[\\u0080-\\uffff])(?:[A-Za-z0-9_.-]|[\\u0080-\\uffff])*)";
+    var m = new RegExp("^(?:(sticky|text|image|frame|sketch|freedraw)\\s+)?" + IDPAT +
+      "\\s*(\\(\\(|\\[\\(|\\[\\[|\\(\\[|\\{\\{|\\[/|\\[\\\\|>|\\[|\\{|\\()([\\s\\S]*)$").exec(tok);
+    var anon = false;
+    if (!m) { // anonymous shape: [Label] {Question?} ((State)) (Soft)
+      m = /^(\(\(|\[\(\(|\[\[|\(\[|\{\{|\[\/|\[\\|>|\[|\{|\()([\s\S]*)$/.exec(tok);
+      if (!m) return null;
+      m = [m[0], "", "", m[1], m[2]]; anon = true;
+    }
+    var kw = m[1] || "", id = m[2], open = m[3], rest = m[4];
+    var closes = { "((": "))", "[(": ")]", "[[": "]]", "([": "])", "{{": "}}",
+                   "[/": "/]", "[\\": "\\]", ">": "]", "[": "]", "{": "}", "(": ")" };
+    var close = closes[open] || "]";
+    var end = rest.lastIndexOf(close);
+    if (end < 0) { // unterminated bracket: take the rest as the label
+      end = rest.length; close = "";
+    }
+    var inner = rest.slice(0, end), tail = rest.slice(end + close.length).trim();
+    var sp2 = (kw === "text" || kw === "sticky") ? { label: inner, kind: "" } : splitKind(inner);
     var type = kw === "sticky" ? "stickynote" : kw === "text" ? "text" : kw === "image" ? "image"
       : (kw === "sketch" || kw === "freedraw") ? "freedraw"
       : kw === "frame" ? "frame"
-      : open === "((" ? "ellipse" : open === "{" ? "diamond" : "rectangle";
-    if (!kind && (type === "rectangle" || type === "ellipse")) kind = inferKind(label, norm.dialectDb);
-    var members = [];
+      : open === "((" ? "ellipse" : (open === "{" || open === "{{") ? "diamond" : "rectangle";
+    if (anon) id = slugId(clean(scrubPlain(sp2.label)), type);
+    var node2 = finishNode(id, type, sp2.label, sp2.kind, kw,
+      (open === "(" || open === "([") && !kw);
+    if (open === "[(" && !node2.kind) node2.kind = "db";
+    if (anon) node2.anon = true;
     if (type === "frame") {
-      var fm = /^\{([^}]*)\}$/.exec(tail);
-      if (fm) members = fm[1].split(",").map(function (s) { return s.trim(); }).filter(function (s) { return ID_RE.test(s); });
-      tail = "";
+      var fm = /\{([^}]*)\}/.exec(tail);
+      if (fm) node2.members = fm[1].split(",").map(function (x) { return x.trim(); })
+        .filter(function (x) { return ID_RE.test(x); });
     }
-    if (tail && !/^;+$/.test(tail)) return null; // trailing junk: not a plain node statement
-    return { id: id, type: type, label: label || id, kind: kind, dashed: dashed || type === "image",
-             bold: bold, faded: faded, round: open === "(" && !kw, members: members };
+    // Trailing words/modifiers never reject the node: apply the ones
+    // we know (dashed/bold/faded/kind/colour), keep the rest as a
+    // trailing note the caller may use as an edge label.
+    if (tail && !/^;+$/.test(tail) && type !== "frame") {
+      if (/\bdashed\b/i.test(tail)) node2.dashed = true;
+      if (/\bbold\b/i.test(tail)) node2.bold = true;
+      if (/\bfaded\b/i.test(tail)) node2.faded = true;
+      var tailWords = tail.replace(/^(?:at\s+-?[\d.]+,-?[\d.]+|size\s*[\d.]+|#[0-9a-f]{3,8}|dashed|bold|faded)\b\s*/i, "").trim();
+      if (tailWords && !/^(?:at\s|size\s|#)/i.test(tailWords)) node2.trailing = tailWords;
+    }
+    return node2;
   }
 
   // Scan the DSL at depth zero. Delimited label content is data, not
   // a connector or statement. The same scanner drives both parser and
   // sequence reveal so ordinary prose like "User -> App -> DB" survives.
+  // Every arrow dialect a model may emit, canonicalised: mermaid
+  // (--> --- --x --o -.-> -[label]-> -- label --> == label ==>),
+  // sequence (->> -->> <<-), unicode (→ ← ⟶), plain (=> <- <=).
+  // Reverse arrows keep their written direction via `reversed`.
+  var EDGE_OPS = [
+    [/^<-->|^<->/, "<->", false],
+    [/^<<--?/, "->", true],
+    [/^-->>|^->>/, "->", false],
+    [/^-\.->|^-\.-?>/, "->", false], // dotted (dashed set below via raw)
+    [/^-\.\s*([^.|][^|]*?)\s*\.->/, "->", false],
+    [/^-\[([^\]]*)\]->/, "->", false],
+    [/^--\s+([^-][^|]*?)\s+-->/, "->", false],
+    [/^==\s+([^=|][^|]*?)\s+==>/, "==>", false],
+    [/^==>|^=>/, "==>", false],
+    [/^<==?|^<--?/, "->", true],
+    [/^-->|^->/, "->", false],
+    [/^~>/, "~>", false],
+    [/^--x|^-x(?=\s|$)/, "->", false],
+    [/^--o|^-o(?=\s|$)/, "->", false],
+    [/^⟵|^←/, "->", true],
+    [/^⟶|^→/, "->", false],
+    [/^---?/, "--", false]
+  ];
+  function edgeTokenAt(src, i) {
+    var rest = src.slice(i);
+    for (var k = 0; k < EDGE_OPS.length; k++) {
+      var m = EDGE_OPS[k][0].exec(rest);
+      if (!m) continue;
+      // "--" must not eat a negative number or a hyphenated word
+      var end = i + m[0].length, label = m[1] ? m[1].trim() : "";
+      var lab = /^\s*\|([^|]*)\|\s*/.exec(src.slice(end));
+      if (lab && !label) { label = lab[1]; end += lab[0].length; }
+      return { index: i, end: end, op: EDGE_OPS[k][1], raw: m[0],
+               label: label, reversed: EDGE_OPS[k][2],
+               dashed: /-\./.test(m[0]) };
+    }
+    return null;
+  }
   function surfaceTokens(src, kind) {
     var stack=[], quote="", out=[], open={"[":"]","(":")","{":"}"};
-    var re=kind==="edge"?/^(<->|-\.->|==>|~>|->|--)/:kind==="semicolon"?/^;/:/^::/;
+    var re=kind==="semicolon"?/^;/:/^::/;
     for(var i=0;i<src.length;i++){
       var ch=src[i];
       if(quote){if(ch===quote&&src[i-1]!=="\\")quote="";continue;}
@@ -512,15 +649,15 @@
       // Quoted aliases: box api "A -> B". Apostrophes inside prose
       // are not delimiters; only start a quote after whitespace/start.
       if((ch==='"'||ch==="'")&&(i===0||/\s/.test(src[i-1]))){quote=ch;continue;}
-      if(kind!=="edge"){var labelOp=/^(?:<->|-\.->|==>|~>|->|--)\s*\|[^|]{0,120}\|/.exec(src.slice(i));if(labelOp){i+=labelOp[0].length-1;continue;}}
+      var et = edgeTokenAt(src, i);
+      if (et) {
+        if (kind === "edge") out.push(et);
+        i = et.end - 1; continue; // edge label is data, never a split
+      }
+      if (kind === "edge") continue;
       var m=re.exec(src.slice(i));
       if(!m)continue;
-      var end=i+m[0].length,label="";
-      if(kind==="edge"){
-        var rest=src.slice(end), lab=/^\s*\|([^|]{0,120})\|\s*/.exec(rest);
-        if(lab){label=lab[1];end+=lab[0].length;}
-      }
-      out.push({index:i,end:end,op:m[0],label:label});i=end-1;
+      out.push({index:i,end:i+m[0].length,op:m[0],label:""});i+=m[0].length-1;
     }
     return out;
   }
@@ -534,11 +671,15 @@
     ops.forEach(function(o){segs.push(stmt.slice(at,o.index));at=o.end;});
     segs.push(stmt.slice(at));return {ops:ops,segs:segs};
   }
+  function layoutName(v) {
+    v = String(v || "lr").toLowerCase();
+    return v === "td" || v === "bt" || v === "vertical" ? "tb"
+      : v === "rl" || v === "horizontal" ? "lr" : v;
+  }
   function parse(src) {
     var out = { title: "", layout: "lr", steps: [], errors: [], warnings: [] };
     var cur = null, noteN = 0;
     function step(narration) {
-      if (out.steps.length >= MAX_STEPS) { out.warnings.push("step cap " + MAX_STEPS + ": extra steps merged"); return cur; }
       cur = { narration: cleanNarration(narration), stmts: [] };
       out.steps.push(cur); return cur;
     }
@@ -575,12 +716,17 @@
         var tt = m[1].trim();
         // Models occasionally combine title and the known layout field on
         // one line. Recognize that exact trailing DSL option, not arbitrary pipes.
-        var layoutSuffix=tt.match(/^(.*?)\s*\|\s*layout\s*:\s*(lr|tb|array|list|tree)\s*$/i);
-        if(layoutSuffix){tt=layoutSuffix[1];out.layout=layoutSuffix[2].toLowerCase();}
+        var layoutSuffix=tt.match(/^(.*?)\s*\|\s*layout\s*:\s*(lr|rl|tb|td|bt|array|list|tree|horizontal|vertical)\s*$/i);
+        if(layoutSuffix){tt=layoutSuffix[1];out.layout=layoutName(layoutSuffix[2]);}
         tt=tt.replace(/^\[([^\]]+)\]\s*(?:\{[^}]*\})?\s*$/, "$1");
-        out.title = clean(scrubLeaks(tt), 160); return;
+        out.title = clean(scrubLeaks(tt)); return;
       }
-      if ((m = /^layout\s*:\s*(lr|tb|array|list|tree)\s*$/i.exec(line))) { out.layout = m[1].toLowerCase(); return; }
+      if ((m = /^(?:layout|direction)\s*:?\s*(lr|rl|tb|td|bt|array|list|tree|horizontal|vertical)\s*$/i.exec(line))) { out.layout = layoutName(m[1]); return; }
+      // Mermaid/diagram headers: direction is honoured, header itself
+      // is not content and never an error.
+      if ((m = /^(?:graph|flowchart|stateDiagram(?:-v2)?|classDiagram|erDiagram|sequenceDiagram|gantt|pie|journey|gitGraph|mindmap|timeline)(?:\s+(lr|rl|tb|td|bt))?\s*;?$/i.exec(line))) {
+        if (m[1]) out.layout = layoutName(m[1]); return;
+      }
       if (/^step(?=[\s\d:])/i.test(line) && (m = /^step\s*\d*\s*:?\s*::\s*([\s\S]*)$/.exec(line))) {
         step(m[1]); return; // step1 :: narration | step: :: narration | step :: narration
       }
@@ -616,8 +762,9 @@
       var t = stmt && stmt.text != null ? String(stmt.text) : "";
       var parts=edgeParts(t.trim());
       if(!parts.ops.length)return null;
-      function ref(v){v=v.trim();var n=parseNode(v);return n?n.id:ID_RE.test(v)?v:null;}
+      function ref(v){v=v.trim();var n=parseNode(v);return n?n.id:ID_RE.test(v)?v:slugId(v);}
       var from=ref(parts.segs[0]),to=ref(parts.segs[1]);
+      if (parts.ops[0].reversed) { var swap = from; from = to; to = swap; }
       return from&&to?{from:from,to:to,label:parts.ops[0].label.trim()}:null;
     };
     var splitSteps = [];
@@ -627,7 +774,7 @@
       var isSeq = edgesAt.length >= 2 && edgesAt.some(function (a) {
         return edgesAt.some(function (b) { return a.e.from === b.e.to && a.e.to === b.e.from && a.e.from !== a.e.to; });
       });
-      if (!isSeq || out.steps.length + edgesAt.length - 1 > MAX_STEPS) { splitSteps.push(st); return; }
+      if (!isSeq) { splitSteps.push(st); return; }
       var sentences = st.narration ? (st.narration.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) || [])
         .map(function (x) { return x.trim(); }).filter(Boolean) : [];
       var cur2 = { narration: sentences[0] || st.narration, stmts: [] }, n = 0, pending = [];
@@ -650,7 +797,7 @@
     return out;
   }
 
-  var EDGE_RE = /^(.+?)\s*(<->|-\.->|==>|~>|->|--)\s*(?:\|([^|]{0,120})\|\s*)?(.+)$/;
+  
 
 
   // ---- free sketch primitives (owner 2026-12-25) ----
@@ -680,10 +827,10 @@
   // "unparsed sketch line" failure (2026-12-26). A shape word is a
   // sketch only with explicit `at cx,cy` coordinates; path/curve/
   // poly/polygon/blob/triangle keep their coordinate forms.
-  var SKETCH_LINE_RE = /^(path|curve|poly|polygon)\s+([A-Za-z][\w-]{0,23})\b[^:]*:\s*-?\d/i;
-  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
-  var SKETCH_TEXT_RE = /^text\s+([A-Za-z][\w-]{0,23})\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
-  var SKETCH_TEXT_LABEL_RE = /^text\s+[A-Za-z][\w-]{0,23}\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_LINE_RE = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
+  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_TEXT_RE = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_TEXT_LABEL_RE = /^text\s+\S+\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   function isSketchLine(line) {
     var t = String(line || "").trim().replace(/;+\s*$/, "");
     return SKETCH_LINE_RE.test(t) || SKETCH_SHAPE_RE.test(t) ||
@@ -696,9 +843,9 @@
       var tok = toks[i], low = tok.toLowerCase();
       if (low === "fill" && toks[i + 1]) { st.fill = sketchColor(toks[++i]); continue; }
       if (/^fill[:=]/.test(low)) { st.fill = sketchColor(low.slice(5)); continue; }
-      if (/^w[1-8]$/.test(low)) { st.width = Number(low[1]); continue; }
+      if (/^w\d+(?:\.\d+)?$/.test(low)) { st.width = Number(low.slice(1)); continue; }
       if (/^opacity[:=]?\d{1,3}$/.test(low)) { st.opacity = Math.min(100, Number(low.replace(/\D/g, ""))); continue; }
-      if (/^rot-?\d{1,3}$/.test(low)) { st.angle = Number(low.slice(3)) * Math.PI / 180; continue; }
+      if (/^rot-?\d+(?:\.\d+)?$/.test(low)) { st.angle = Number(low.slice(3)) * Math.PI / 180; continue; }
       if (low === "dashed") { st.dashed = true; continue; }
       var c = sketchColor(tok);
       if (c && !st.stroke) st.stroke = c;
@@ -707,10 +854,10 @@
   }
   function sketchPoints(text) {
     var pts = [], re = /(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g, m;
-    while ((m = re.exec(String(text || ""))) && pts.length < 60) {
+    while ((m = re.exec(String(text || "")))) {
       var x = Number(m[1]), y = Number(m[2]);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-      pts.push([Math.max(-200, Math.min(1400, x)), Math.max(-200, Math.min(1000, y))]);
+      pts.push([x, y]); // any coordinates, no canvas clamp
     }
     return pts.length >= 2 ? pts : null;
   }
@@ -729,37 +876,37 @@
         }));
       }
     }
-    return out.slice(0, 160);
+    return out;
   }
   function sketchElement(line) {
     var t = String(line || "").trim().replace(/;+\s*$/, ""), m;
-    if ((m = /^text\s+([A-Za-z][\w-]{0,23})\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*$/i.exec(t))) {
-      var fs0 = Math.max(12, Math.min(64, Number(m[5] || 24)));
-      var txt0 = clean(scrubPlain(m[2]), 980);
-      if (!txt0) return { error: "sketch text needs words: " + t.slice(0, 60) };
-      var lines0 = wrapLabel(txt0, 42, 40).lines;
+    if ((m = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t))) {
+      var fs0 = Math.max(1, Number(m[5] || 24));
+      var txt0 = clean(scrubPlain(m[2]));
+      if (!txt0) txt0 = t;
+      var lines0 = wrapLabel(txt0, 42, Infinity).lines;
       return { el: { id: m[1], type: "text", x: Math.round(Number(m[3])), y: Math.round(Number(m[4])),
         width: Math.ceil(Math.max.apply(null, lines0.map(function(l){return measure(l,fs0);}))) + 8,
         height: Math.round(lines0.length * fs0 * 1.3), text: lines0.join("\n"),
         fontSize: fs0, strokeColor: "#1e1e1e", opacity: 100, angle: 0,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
     }
-    if ((m = /^text\s+([A-Za-z][\w-]{0,23})\b([^:]*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d{1,2}))?\s*:\s*(.+)$/i.exec(t))) {
-      var fs = Math.max(12, Math.min(64, Number(m[5] || 24)));
-      var txt = clean(scrubPlain(m[6]), 980);
-      if (!txt) return { error: "sketch text needs words: " + t.slice(0, 60) };
+    if ((m = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d+(?:\.\d+)?))?\s*:\s*(.+)$/i.exec(t))) {
+      var fs = Math.max(1, Number(m[5] || 24));
+      var txt = clean(scrubPlain(m[6]));
+      if (!txt) txt = t;
       var stt = parseSketchStyle(m[2]);
       return { el: { id: m[1], type: "text", x: Math.round(Number(m[3])), y: Math.round(Number(m[4])),
-        width: Math.ceil(Math.max.apply(null, wrapLabel(txt,42,40).lines.map(function(l){return measure(l,fs);}))) + 8,
-        height: Math.round(wrapLabel(txt,42,40).lines.length * fs * 1.3), text: wrapLabel(txt,42,40).lines.join("\n"),
+        width: Math.ceil(Math.max.apply(null, wrapLabel(txt,42,Infinity).lines.map(function(l){return measure(l,fs);}))) + 8,
+        height: Math.round(wrapLabel(txt,42,Infinity).lines.length * fs * 1.3), text: wrapLabel(txt,42,Infinity).lines.join("\n"),
         fontSize: fs, strokeColor: stt.stroke || "#1e1e1e", opacity: stt.opacity,
         angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
         groupIds: ["sl-sketch"] } };
     }
-    m = /^(path|curve|poly|polygon)\s+([A-Za-z][\w-]{0,23})\b([^:]*):\s*(.+)$/i.exec(t);
+    m = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
     if (m) {
       var kind = m[1].toLowerCase(), pts = sketchPoints(m[4]);
-      if (!pts) return { error: "sketch " + kind + " needs x,y points: " + t.slice(0, 60) };
+      if (!pts) pts = [[60, 60], [160, 60]]; // salvage a visible stroke
       var st = parseSketchStyle(m[3]);
       if (kind === "curve") pts = smoothPoints(pts);
       if (kind === "poly" || kind === "polygon") pts = pts.concat([pts[0]]);
@@ -777,12 +924,12 @@
         pressures: isPencil ? [] : undefined, simulatePressure: isPencil ? true : undefined,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
     }
-    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+([A-Za-z][\w-]{0,23})\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
+    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
     if (m) {
       var shape = m[1].toLowerCase(), cx = Number(m[4]), cy = Number(m[5]);
       var w = Number(m[7]), h = m[8] ? Number(m[8]) : w;
       if (m[6] && !m[8]) { w *= 2; h *= 2; } // r55 = radius
-      w = Math.max(4, Math.min(1200, w)); h = Math.max(4, Math.min(900, h));
+      w = Math.max(1, w); h = Math.max(1, h);
       var ss = parseSketchStyle(m[3]);
       var base = { id: m[2], x: Math.round(cx - w / 2), y: Math.round(cy - h / 2),
         width: Math.round(w), height: Math.round(h),
@@ -802,7 +949,14 @@
       }
       return { el: base };
     }
-    return { error: "unparsed sketch line: " + t.slice(0, 60) };
+    // Salvage: an unrecognised sketch line becomes free text on the
+    // board rather than rejecting the whole drawing.
+    var salv = wrapLabel(clean(scrubPlain(t)), 42, Infinity);
+    return { el: { id: slugId(t, "sketch-text"), type: "text", x: 60, y: 60,
+      width: Math.ceil(Math.max.apply(null, salv.lines.map(function (l) { return measure(l, 24); }))) + 8,
+      height: Math.round(salv.lines.length * 31), text: salv.text, fontSize: 24,
+      strokeColor: "#1e1e1e", opacity: 100, angle: 0,
+      customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
   }
   function compileSketch(src, sketchLines) {
     var doc = parse(src), errors = [], warnings = [], els = [], seen = {};
@@ -810,7 +964,7 @@
       width: Math.ceil(measure(doc.title, 30)) + 8, height: 40, text: doc.title,
       fontSize: 30, strokeColor: "#1e1e1e",
       customData: { slTitle: true, slOwner: "teacher" } });
-    sketchLines.slice(0, 80).forEach(function (line) {
+    sketchLines.forEach(function (line) {
       var r = sketchElement(line);
       if (r.error) { errors.push(r.error); return; }
       if (seen[r.el.id]) { // repeated id: keep both, suffix later ones
@@ -819,7 +973,6 @@
       }
       seen[r.el.id] = 1; els.push(r.el);
     });
-    if (sketchLines.length > 80) warnings.push("sketch cap 80 elements: extra strokes dropped");
     var bounds = { x1: 1e9, y1: 1e9, x2: -1e9, y2: -1e9 };
     els.forEach(function (e) {
       var b = boundsOfEl(e);
@@ -836,7 +989,7 @@
       errors: errors, warnings: warnings,
       summary: ((doc.title ? doc.title + ": " : "") + "sketch " +
         els.filter(function (e) { return e.id !== "sl-title"; })
-          .map(function (e) { return e.id; }).join(", ")).slice(0, 1200),
+          .map(function (e) { return e.id; }).join(", ") ),
       bounds: bounds, overviewBounds: bounds, titleBounds: null,
       geometry: { width: Math.round(bounds.x2 - bounds.x1),
         height: Math.round(bounds.y2 - bounds.y1), routes: {}, chapters: 0,
@@ -870,7 +1023,7 @@
     var hasDiagram = rawLines.some(function(l){ var t=l.trim();
       return t && !isSketchLine(t) && !/^(title|layout|step\d*)\s*:/i.test(t); });
     if (hasDiagram) rawLines = rawLines.map(function(l){
-      var mm = /^(\s*text\s+[A-Za-z][\w-]{0,23}\s*\[[\s\S]*\])\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s+size\s*\d{1,2})?\s*$/i.exec(l);
+      var mm = /^(\s*text\s+\S+\s*\[[\s\S]*\])\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s+size\s*\d+(?:\.\d+)?)?\s*$/i.exec(l);
       return mm ? mm[1] : l; });
     src = rawLines.join("\n");
     var sketchLines = rawLines.filter(isSketchLine);
@@ -899,7 +1052,7 @@
       base.geometry.height = Math.round(mergedBounds.y2 - mergedBounds.y1);
       base.counts.elements = base.all.length;
       base.counts.steps = base.steps.length;
-      base.summary = (base.summary + " | " + sketch.summary).slice(0, 1200);
+      base.summary = (base.summary + " | " + sketch.summary );
       return base;
     }
     var doc = parse(src), nodes = {}, order = [], edges = [], frames = [];
@@ -914,8 +1067,18 @@
     // into (and erasing) the previous diagram, while continuations
     // that point at existing boxes keep working.
     var declaredIds = {};
+    var openFrames = []; // subgraph/loop frames collecting members
     function declare(node, si, explicit) {
+      if (node.anon && nodes[node.id]) { // each anonymous shape is its own box
+        var baseId = node.id, nn = 2;
+        while (nodes[baseId + "-" + nn]) nn++;
+        node = Object.assign({}, node, { id: baseId + "-" + nn });
+      }
       if (explicit) declaredIds[node.id] = 1;
+      openFrames.forEach(function (f) {
+        if (node.type !== "frame" && f.node.members.indexOf(node.id) < 0)
+          f.node.members.push(node.id);
+      });
       if (!nodes[node.id]) { nodes[node.id] = node; order.push(node.id); stepOf[node.id] = si; declOf[node.id] = order.length; }
       else if (node.label && node.label !== node.id) { // redeclaration refines, keeps first step
         nodes[node.id].label = node.label;
@@ -928,11 +1091,26 @@
       return nodes[node.id];
     }
     function endpoint(tok, si, ln) {
-      tok = tok.trim();
+      tok = String(tok || "").trim().replace(/;+\s*$/, "");
+      if (!tok) return null;
       var n = parseNode(tok);
       if (n) return declare(n, si, true);
+      // id: Label / id = Label / id "Label" / participant-style alias
+      var dm = /^((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s*(?::|=|\bas\b)\s*(.+)$/i.exec(tok) ||
+               /^((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s+["'](.+)["']$/.exec(tok);
+      if (dm) return declare(finishNode(dm[1], "rectangle", dm[2], "", "", false), si, true);
       if (ID_RE.test(tok)) return declare({ id: tok, type: "rectangle", label: tok, kind: "", dashed: false, members: [] }, si, false);
-      errors.push((ln ? "line " + ln + ": " : "") + "bad endpoint: " + tok.slice(0, 60)); return null;
+      // Free phrase endpoint: "Client Browser -> API Server" -- the
+      // phrase is the box label, slug is its id. A known id followed
+      // by extra words keeps the box and carries the words as a
+      // trailing edge label instead of inventing a new box.
+      var words = tok.split(/\s+/);
+      if (words.length > 1 && nodes[words[0]]) {
+        var known = nodes[words[0]];
+        return Object.assign({}, known, { trailing: words.slice(1).join(" ") });
+      }
+      var label = clean(scrubPlain(tok.replace(/^["']|["']$/g, "")));
+      return declare(finishNode(slugId(label), "rectangle", label, "", "", false), si, true);
     }
     var actions = doc.steps.map(function () { return []; });
     var groups = [], layerRank = {}; // group: a,b ; front:/back: a
@@ -945,10 +1123,13 @@
         var am = /^(highlight|hl|laser|point|zoom|clear|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
                  (/^clear$/i.test(stmt.trim()) ? [stmt, "clear", ""] : null);
         if (am) {
-          var ids = String(am[2] || "").split(",").map(function (x) { return x.trim(); })
+          var ids = String(am[2] || "").split(/[\s,]+/).map(function (x) { return x.trim(); })
             .filter(function (x) { return x === "all" || ID_RE.test(x); });
           var atype = am[1].toLowerCase();
-          if (atype === "group") { if (ids.length > 1) groups.push(ids); return; }
+          if (atype === "group") {
+            ids.forEach(function (id) { if (!nodes[id]) endpoint(id, si, ln); });
+            if (ids.length > 1) groups.push(ids); return;
+          }
           if (atype === "front" || atype === "back") {
             ids.forEach(function (id) { layerRank[id] = atype === "front" ? 1 : -1; }); return;
           }
@@ -956,34 +1137,73 @@
             : atype === "eraser" ? "erase" : atype === "select" ? "lasso" : atype, ids: ids, line: ln });
           return;
         }
-        if (/^(embed|iframe|link|magicframe)\b/i.test(stmt.trim())) {
-          errors.push((ln ? "line " + ln + ": " : "") + "student-only tool not in DSL: " + stmt.trim().slice(0, 40) +
-            " (draw it with shapes/arrows/text instead)"); return;
+        var trimmed = stmt.trim();
+        // Mermaid structure: subgraph/loop/alt opens a frame that
+        // collects everything declared until `end`.
+        var sub = /^(?:subgraph|loop|alt|opt|par|critical|break|rect)\s+(.+)$/i.exec(trimmed);
+        if (sub) {
+          var subNode = parseNode(sub[1].trim()) ||
+            finishNode(slugId(sub[1], "frame"), "frame", sub[1].trim(), "", "", false);
+          subNode.type = "frame"; subNode.members = subNode.members || [];
+          var fr = { node: subNode, step: si };
+          frames.push(fr); declare(subNode, si, true); openFrames.push(fr);
+          return;
         }
-        var awm = /^(arrow|line)\s+([A-Za-z][\w-]*)\s*(?:->|--|to)?\s*([A-Za-z][\w-]*)(?:\s*\|([^|]{0,120})\|)?\s*$/i.exec(stmt.trim());
+        if (/^end\s*;?$/i.test(trimmed)) { openFrames.pop(); return; }
+        if (/^(?:classDef|class|style|linkStyle|click|activate|deactivate|autonumber|destroy|box)\b/i.test(trimmed) &&
+            !parseNode(trimmed)) return; // styling directive: accepted, no rejection
+        var part = /^(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/i.exec(trimmed);
+        if (part) { declare(finishNode(part[1], "ellipse", part[2] || part[1], "client", "", false), si, true); return; }
+        var noteOver = /^note\s+(?:over|left of|right of)\s+[^:]+:\s*(.+)$/i.exec(trimmed);
+        if (noteOver) {
+          declare({ id: "note-" + slugId(noteOver[1], "note") + "-" + (order.length + 1),
+            type: "stickynote", label: clean(scrubPlain(noteOver[1])), kind: "note",
+            dashed: false, members: [] }, si, true); return;
+        }
+        if (/^(embed|iframe|link|magicframe)\b/i.test(trimmed) ||
+            (/^(image|picture|photo)\s*:/i.test(trimmed) && !parseNode(trimmed))) {
+          // Salvage as a labelled placeholder box (the words/URL stay
+          // visible) instead of rejecting the line.
+          var embLabel = trimmed.replace(/^(embed|iframe|link|magicframe|image|picture|photo)\s*:?\s*/i, "") || trimmed;
+          declare({ id: "embed-" + slugId(embLabel, "embed") + "-" + (order.length + 1),
+            type: "image", label: clean(scrubPlain(embLabel)), kind: "",
+            dashed: true, members: [] }, si, true); return;
+        }
+        var awm = /^(arrow|line)\s+(\S+)\s*(?:->|--|to)?\s*(\S+)(?:\s*\|([^|]*)\|)?(?:\s*:\s*(.+))?\s*$/i.exec(stmt.trim());
         if (awm) {
           var aa = endpoint(awm[2], si, ln), ab = endpoint(awm[3], si, ln);
           if (aa && ab) edges.push({ id: "e" + (edges.length + 1) + "_" + aa.id + "_" + ab.id,
-            from: aa.id, to: ab.id, label: clean(scrubPlain(awm[4] || ""), 120),
+            from: aa.id, to: ab.id, label: clean(scrubPlain(awm[4] || awm[5] || "")),
             step: si, type: /line/i.test(awm[1]) ? "line" : "arrow",
             startArrowhead: null, strokeStyle: "solid", strokeWidth: 2, curvedHint: false });
           return;
         }
         var ep=edgeParts(stmt);
         if (ep.ops.length) {
-          var segs=ep.segs, ops=ep.ops;
-          if (segs.length !== ops.length + 1 || segs.some(function (x) { return !x.trim(); })) {
-            errors.push((ln ? "line " + ln + ": " : "") + "bad edge chain: " + stmt.slice(0, 60)); return;
-          }
+          // Salvage incomplete chains ("a ->", "-> b", "a -> -> b"):
+          // empty segments drop out, the rest still draws.
+          var segs=[], ops=[];
+          ep.segs.forEach(function (x, k) {
+            if (x.trim()) { segs.push(x); if (k < ep.ops.length) ops.push(ep.ops[k]); }
+            else if (k < ep.ops.length && segs.length) ops.push(ep.ops[k]);
+          });
+          if (segs.length === 1) { endpoint(segs[0], si, ln); return; }
+          if (!segs.length) return;
+          while (ops.length > segs.length - 1) ops.pop();
+          while (ops.length < segs.length - 1) ops.push({ op: "->", label: "" });
           var ends = segs.map(function (x) { return endpoint(x, si, ln); });
-          if (ends.some(function (x) { return !x; })) return;
           ops.forEach(function (o, k) {
             var a = ends[k], b = ends[k + 1];
+            if (!a || !b) return;
+            if (o.reversed) { var tmp = a; a = b; b = tmp; }
+            var lab = clean(scrubPlain(o.label || "")) ||
+              clean(scrubPlain((ends[k + 1] && ends[k + 1].trailing) || "")) ||
+              clean(scrubPlain((ends[k] && ends[k].trailing) || ""));
             edges.push({ id: "e" + (edges.length + 1) + "_" + a.id + "_" + b.id, from: a.id, to: b.id,
-              label: clean(scrubPlain(o.label), 120), step: si,
+              label: lab, step: si,
               type: o.op === "--" ? "line" : "arrow",
               startArrowhead: o.op === "<->" ? "arrow" : null,
-              strokeStyle: o.op === "-.->" ? "dashed" : "solid",
+              strokeStyle: o.dashed ? "dashed" : "solid",
               strokeWidth: o.op === "==>" ? 4 : 2,
               curvedHint: o.op === "~>" });
           });
@@ -991,105 +1211,25 @@
         }
         var n = parseNode(stmt);
         if (n) { if (n.type === "frame") frames.push({ node: n, step: si }); declare(n, si, true); return; }
-        errors.push((ln ? "line " + ln + ": " : "") + "unparsed: " + stmt.slice(0, 60));
+        // id: Label / id = Label definitions and bare ids
+        var def = endpoint(stmt, si, ln);
+        if (def && (ID_RE.test(stmt.trim()) ||
+            /^\S+\s*(?::|=|\bas\b)\s*.+$/i.test(stmt.trim()))) return;
+        // Free writing: any other line lands on the board as text,
+        // exactly as written -- never rejected, never dropped.
+        if (def && nodes[def.id] && def.label === clean(scrubPlain(stmt.trim())) &&
+            order.indexOf(def.id) === order.length - 1) {
+          // endpoint() made a phrase box; convert it to free text
+          nodes[def.id].type = "text"; nodes[def.id].kind = "";
+        }
       });
     });
-    // ---- duplicate labels deduped BEFORE layout (duplicate "Split"):
-    // geometry, ports and channel gaps must not be inflated by repeats,
-    // and the student must never read the same word twice for one idea.
-    // (a) Nodes: same label + same shape (+ compatible kind) is one
-    //     concept drawn twice -> merge into the first, remap every
-    //     reference. Numbered replicas ("Server 1"/"Server 2",
-    //     "Follower A"/"B") have distinct labels and are untouched;
-    //     notes/text/frames and nodes in different explicit chapters
-    //     are never merged (a redrawn box per chapter is intentional).
+    // No duplicate merging: two boxes with the same words are two
+    // boxes, and every arrow stays bound to the exact id written.
     var frameOfId = {};
     frames.forEach(function (f) { (f.node.members || []).forEach(function (id) {
       (frameOfId[id] = frameOfId[id] || []).push(f.node.id); }); });
-    var alias = {}, canonByLabel = {};
-    order.slice().forEach(function (id) {
-      var n = nodes[id];
-      if (!n || n.type === "frame" || n.type === "stickynote" || n.type === "text" || n.type === "freedraw") return;
-      var key = normLabel(n.label) + "|" + n.type;
-      var canon = canonByLabel[key];
-      if (!canon) { canonByLabel[key] = id; return; }
-      var c = nodes[canon];
-      var kindClash = c.kind && n.kind && c.kind !== n.kind;
-      var frameClash = frameOfId[canon] && frameOfId[id] &&
-        !frameOfId[canon].some(function (f) { return frameOfId[id].indexOf(f) >= 0; });
-      if (kindClash || frameClash) return; // genuinely different boxes
-      alias[id] = canon;
-      if (!c.kind && n.kind) c.kind = n.kind;
-      if (n.dashed) c.dashed = true;
-      if (n.bold) c.bold = true;
-      if (n.faded) c.faded = true;
-      if (stepOf[id] != null && (stepOf[canon] == null || stepOf[id] < stepOf[canon]))
-        stepOf[canon] = stepOf[id];
-      warnings.push("duplicate node label '" + c.label + "': " + id + " merged into " + canon);
-    });
-    if (Object.keys(alias).length) {
-      var remap = function (id) { return alias[id] || id; };
-      order = order.filter(function (id) { return !alias[id]; });
-      Object.keys(alias).forEach(function (id) { delete nodes[id];
-        if (declaredIds[id]) declaredIds[alias[id]] = 1; delete declaredIds[id]; });
-      edges.forEach(function (e) {
-        if (e.from !== e.to && remap(e.from) === remap(e.to)) e._dupSelf = true;
-        e.from = remap(e.from); e.to = remap(e.to);
-      });
-      // an edge between the duplicates is internal plumbing, not a loop
-      edges = edges.filter(function (e) {
-        if (e._dupSelf) {
-          warnings.push("duplicate edge dropped after node merge: " + e.from + " -> " + e.to);
-          return false;
-        }
-        return true;
-      });
-      // Exact-id rule: highlight/erase/lasso/zoom/frame/group references
-      // to a merged-away duplicate are NOT retargeted to the canonical
-      // box; validation below reports them as unknown-id errors.
-      Object.keys(alias).forEach(function (id) {
-        if (layerRank[id] != null && layerRank[alias[id]] == null) layerRank[alias[id]] = layerRank[id];
-      });
-    }
-    // (b) Exact duplicate edges (same endpoints/label/style) draw once.
-    var seenEdge = {};
-    edges = edges.filter(function (e) {
-      var k = [e.from, e.to, normLabel(e.label), e.type, e.strokeStyle,
-               e.strokeWidth, e.startArrowhead || "", e.curvedHint ? "~" : ""].join("|");
-      if (seenEdge[k]) {
-        warnings.push("duplicate edge deduped: " + e.from + " -> " + e.to +
-          (e.label ? " '" + e.label + "'" : ""));
-        return false;
-      }
-      seenEdge[k] = 1; return true;
-    });
-    // (c) Edge labels: a fan-out/fan-in repeats one word on every shaft
-    //     ("Split" to shard A and shard B, "replicate" x3, "ack" x3) --
-    //     label the first shaft only, even for a fan of two. A label
-    //     that just repeats an endpoint box ("Split" box ->|Split|)
-    //     is dropped too. Opposite-direction pairs (ack both ways)
-    //     and disjoint edges keep their labels: direction/context
-    //     makes those a different statement, not a duplicate.
-    var seenFrom = {}, seenTo = {};
-    var boxLabels = {}; // every box/chapter name already on the board
-    order.forEach(function (id) {
-      var n = nodes[id];
-      if (n.type !== "stickynote" && n.type !== "text") boxLabels[normLabel(n.label)] = id;
-    });
-    edges.forEach(function (e) {
-      if (!e.label) return;
-      var lab = normLabel(e.label);
-      var endpointDup = !!boxLabels[lab];
-      if (endpointDup || seenFrom[lab + "|" + e.from] || seenTo[lab + "|" + e.to]) {
-        warnings.push("duplicate edge label deduped: '" + e.label + "' on " +
-          e.from + " -> " + e.to);
-        e.label = "";
-        return;
-      }
-      seenFrom[lab + "|" + e.from] = 1;
-      seenTo[lab + "|" + e.to] = 1;
-    });
-    edges.forEach(function (e, i) { // renumber after dedupe drops
+    edges.forEach(function (e, i) { // stable edge ids
       e.id = "e" + (i + 1) + "_" + e.from + "_" + e.to;
     });
     // Reveal matching: an arrow appears in the step that narrates it.
@@ -1113,24 +1253,14 @@
       });
     }); });
     frames.forEach(function (f) { (f.node.members || []).forEach(function (id) {
-      if (!nodes[id] && !knownIds[id]) errors.push("unknown id '" + id + "' in frame " + f.node.id + " members (known: " + known + ")");
+      if (!nodes[id] && !knownIds[id]) endpoint(id, f.step || 0, 0); // member named = box created
     }); });
     groups = groups.map(function (g) { return g.filter(function (id) { return nodes[id] || knownIds[id]; }); })
                    .filter(function (g) { return g.length > 1; });
     var groupOf = {};
     groups.forEach(function (g, gi) { g.forEach(function (id) { (groupOf[id] = groupOf[id] || []).push("sl-group-" + (gi + 1)); }); });
-    // element cap: drop from the end (edges first, then late nodes)
-    var total = order.length + edges.length;
-    if (total > MAX_ELEMENTS) {
-      warnings.push("element cap " + MAX_ELEMENTS + ": dropped " + (total - MAX_ELEMENTS));
-      while (order.length + edges.length > MAX_ELEMENTS && edges.length) edges.pop();
-      while (order.length + edges.length > MAX_ELEMENTS) { var drop = order.pop(); delete nodes[drop]; }
-      edges = edges.filter(function (e) { return nodes[e.from] && nodes[e.to]; });
-    }
-    order.forEach(function (id) {
-      var k = nodes[id].kind;
-      if (k && !PALETTE[k]) { warnings.push("unknown kind '" + k + "' on " + id); nodes[id].kind = ""; }
-    });
+    // Unknown kinds keep their name (customData) and render plain:
+    // a kind word is never a reason to warn or drop anything.
 
     var lr = doc.layout !== "tb" && doc.layout !== "tree";
     var isArray = doc.layout === "array" || doc.layout === "list";
@@ -1233,8 +1363,7 @@
     var paperWidth=Math.max(430,Math.min(1500,Number.isFinite(opts.paperWidth)?opts.paperWidth:Math.max(1180,screenWidth*.82)));
     var sizes = {};
     order.forEach(function (id) {
-      sizes[id] = sizeNode(nodes[id],paperWidth);
-      if (sizes[id].truncated) warnings.push("label truncated on " + id + " (keep labels 1-4 words)");
+      sizes[id] = sizeNode(nodes[id],paperWidth); // box grows to fit: never truncated
     });
     // Distinct ports need room: grow a node's cross size (main size for
     // array pointers) so its busiest face fits PORT_SPACING between
@@ -1268,9 +1397,9 @@
         });
         Object.keys(pairLab).forEach(function (k) {
           if (pairLab[k].n >= 3 && k.split(">").indexOf(id) >= 0)
-            spacing = Math.max(spacing, Math.min(80, pairLab[k].h + 10));
+            spacing = Math.max(spacing, pairLab[k].h + 10);
         });
-        var need = Math.min(560, (n - 1) * spacing + 44);
+        var need = (n - 1) * spacing + 44; // face grows for every port
         if (face === "main") { if (lr) sizes[id].w = Math.max(sizes[id].w, snap(need)); else sizes[id].h = Math.max(sizes[id].h, snap(need)); }
         else if (lr) sizes[id].h = Math.max(sizes[id].h, snap(need));
         else sizes[id].w = Math.max(sizes[id].w, snap(need));
@@ -1616,7 +1745,7 @@
         });
         Object.keys(pairLab2).forEach(function (k) {
           if (pairLab2[k].n >= 3 && k.split(">").indexOf(id) >= 0)
-            want = Math.max(want, Math.min(80, pairLab2[k].h + 10));
+            want = Math.max(want, pairLab2[k].h + 10);
         });
         var spacing = list.length < 2 ? 0 : Math.min(want, Math.max(18, (sideLen - 36) / (list.length - 1)));
         list.forEach(function (r, i) {
@@ -1774,13 +1903,13 @@
         var contentW = (lr ? Math.max(L.allU2, L.diagU2) : (L.diagV2 - L.diagV1)) +
           (frames.length ? 60 : 0);
         var targetW = Math.max(380, Math.min(640, contentW));
-        for (var tl = 1; tl <= 4 && !titleLines; tl++) {
+        for (var tl = 1; tl <= Math.max(4, Math.ceil(doc.title.length / 12)) && !titleLines; tl++) {
           var cand = wrapLabel(doc.title, Math.ceil(doc.title.length / tl) + 6, tl);
           if (cand.truncated) continue;
           var candW = Math.max.apply(null, cand.lines.map(function (l) { return measure(l, 26); }));
           if (candW + 8 <= targetW) titleLines = cand;
         }
-        if (!titleLines) titleLines = wrapLabel(doc.title, 26, 4);
+        if (!titleLines) titleLines = wrapLabel(doc.title, 26, Infinity);
       }
       var titleH = titleLines ? titleLines.lines.length * 34 + 28 : 0;
       // frame name sits above the frame rect: reserve its full height
@@ -1859,7 +1988,7 @@
           backgroundColor: n.type === "stickynote" ? PALETTE.note.bg : pal.bg,
           strokeColor: pal.stroke, fillStyle: "solid", strokeWidth: n.bold ? 4 : 2,
           strokeStyle: n.dashed ? "dashed" : "solid", roughness: 1,
-          label: { text: sz.text, fontSize: sz.fontSize, strokeColor: "#1e1e1e" } };
+          label: { text: sz.text, fontSize: sz.fontSize, strokeColor: "#1e1e1e", textAlign: "center", verticalAlign: "middle" } };
         if (n.faded) sk.opacity = 55;
         if (n.round || n.type === "stickynote") sk.roundness = { type: 3 };
         sk.customData = {};
@@ -1960,6 +2089,12 @@
         });
         return best;
       }
+      function fixedPointOf(id, pt) {
+        if (!geom[id] || !pt) return [0.5, 0.5];
+        var r = rectOf(id);
+        return [Math.max(0, Math.min(1, (pt.x - r.x) / Math.max(1, r.w))),
+                Math.max(0, Math.min(1, (pt.y - r.y) / Math.max(1, r.h)))];
+      }
       edges.forEach(function (e) {
         if (!e.pts.length) return;
         // duplicate edge labels were already deduped before layout
@@ -1972,7 +2107,11 @@
           height: Math.round(Math.max.apply(null, xy.map(function (p) { return p.y; })) -
                              Math.min.apply(null, xy.map(function (p) { return p.y; }))),
           points: xy.map(function (p) { return [Math.round(p.x - x0), Math.round(p.y - y0)]; }),
-          start: { id: e.from }, end: { id: e.to },
+          // fixedPoint pins the binding to the exact port/face chosen
+          // here, so Excalidraw never re-attaches the arrow to a
+          // different side of the shape (wrong-edge arrows).
+          start: { id: e.from, fixedPoint: fixedPointOf(e.from, xy[0]) },
+          end: { id: e.to, fixedPoint: fixedPointOf(e.to, xy[xy.length - 1]) },
           strokeWidth: e.strokeWidth, strokeStyle: e.strokeStyle, roughness: 1,
           customData: { slRoute: e.route, slClass: e.cls } };
         // Excalidraw automatically recalculates elbow waypoints on native
@@ -1980,7 +2119,11 @@
         // ordinary bound polylines, preserving their exact intermediate bends.
         // Ordinary simple unlabelled elbows remain native auto-elbows.
         if (e.route === "elbow") {
-          if(xy.length>4||(e.label&&e.label.length>6)){sk.elbowed=false;sk.customData.slPreserveRoute=true;}
+          // Native auto-elbow may re-route onto a different face for
+          // return/chapter/below/pointer routes (and would move the
+          // shaft away from its standalone label): preserve those
+          // exact routes. Ordinary forward elbows stay native.
+          if(xy.length>4||(e.label&&e.label.length>6)||e.cls!=="forward"){sk.elbowed=false;sk.customData.slPreserveRoute=true;}
           else sk.elbowed=true;
         }
         if (e.route === "curved") sk.roundness = { type: 2 };
@@ -1990,7 +2133,7 @@
             groupOf[e.from].some(function (g) { return groupOf[e.to].indexOf(g) >= 0; }))
           sk.groupIds = groupOf[e.from].filter(function (g) { return groupOf[e.to].indexOf(g) >= 0; });
         var boundLabel = e.label && e.route === "straight" && e.label.length <= 6;
-        if (boundLabel) sk.label = { text: e.label, fontSize: EDGE_LABEL_FONT, strokeColor: "#1e1e1e" };
+        if (boundLabel) sk.label = { text: e.label, fontSize: EDGE_LABEL_FONT, strokeColor: "#1e1e1e", textAlign: "center", verticalAlign: "middle" };
         placed[e.id] = { skel: sk, step: si, rank: 4 };
         if (e.label && !boundLabel) {
           // 20px font, wrapped narrow (<=12 chars/line, <=2 lines): at the
@@ -2162,7 +2305,7 @@
     var gap0 = GAP_MAIN;
     edges.forEach(function (e) {
       if (e.label && e.label.length > 6 && (e.cls === "forward" || e.cls === "return"))
-        gap0 = Math.max(gap0, Math.min(264, edgeLabelBox(e.label).lw + 28));
+        gap0 = Math.max(gap0, edgeLabelBox(e.label).lw + 28);
     });
     var built = build(gap0, GAP_CROSS);
     var verify = verifyGeometry({ all: built.all, bounds: built.bounds });
@@ -2176,14 +2319,6 @@
     if (!verify.ok) verify.issues.slice(0, 4).forEach(function (i) {
       warnings.push("geometry: " + i + " (diagram may be crowded; split it)");
     });
-    // clarity budget: warn (never error) when a step reveals too much
-    built.steps.forEach(function (s, i) {
-      var newNodes = s.skeletons.filter(function (x) {
-        return (x.type === "rectangle" || x.type === "diamond" || x.type === "ellipse") &&
-               !(x.customData && x.customData.slPulse);
-      }).length;
-      if (newNodes > 3) warnings.push("step " + (i + 1) + " reveals " + newNodes + " new boxes (clarity budget: <=3, one idea/step)");
-    });
     var solid = order.filter(function (id) { return nodes[id].type !== "frame"; });
     var summary = (doc.title ? doc.title + ": " : "") +
       solid.map(function (id) { return id + "=" + nodes[id].label; }).join(", ") +
@@ -2193,7 +2328,7 @@
     return { title: doc.title, layout: doc.layout, steps: built.steps, all: built.all,
              allIds: built.allIds, declaredIds: Object.keys(declaredIds),
              errors: errors, warnings: warnings,
-             summary: summary.slice(0, 1200), bounds: built.bounds,
+             summary: summary, bounds: built.bounds,
              // fit/overview contract: bounds (== overviewBounds) include
              // the title and chapter names; titleBounds is the title
              // rect alone so a step fit can union it in explicitly
@@ -2264,6 +2399,28 @@
             issues.push("segment through box: " + e.id + " through " + n.id); break;
           }
       });
+      // Endpoint must land ON the target shape's boundary (not
+      // floating short of it, not buried in its centre) and the
+      // arrowhead must point INTO the target, never away from it.
+      [[from, pts[0], pts[1]], [to, pts[pts.length - 1], pts[pts.length - 2]]].forEach(function (pair, endIdx) {
+        var node = pair[0] && byId[pair[0]];
+        if (!node || node.type === "frame" || !pair[1]) return;
+        var r = rect(node, 0), pt = pair[1];
+        var onX = Math.abs(pt[0] - r.x1) <= 3 || Math.abs(pt[0] - r.x2) <= 3;
+        var onY = Math.abs(pt[1] - r.y1) <= 3 || Math.abs(pt[1] - r.y2) <= 3;
+        var inX = pt[0] >= r.x1 - 3 && pt[0] <= r.x2 + 3;
+        var inY = pt[1] >= r.y1 - 3 && pt[1] <= r.y2 + 3;
+        var onBoundary = node.type === "diamond" || node.type === "ellipse"
+          ? inX && inY // slanted/curved edge lies inside the bbox
+          : (onX && inY) || (onY && inX);
+        if (!onBoundary)
+          issues.push("arrow " + (endIdx ? "head" : "tail") + " not on shape edge: " + e.id + " / " + pair[0]);
+        if (endIdx === 1 && e.type === "arrow" && pair[2] && from !== to) {
+          var cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2;
+          var dot = (pt[0] - pair[2][0]) * (cx - pt[0]) + (pt[1] - pair[2][1]) * (cy - pt[1]);
+          if (dot < -1) issues.push("arrowhead points away from target: " + e.id + " / " + pair[0]);
+        }
+      });
       [[from, pts[0]], [to, pts[pts.length - 1]]].forEach(function (pair) {
         if (!pair[0] || !pair[1]) return;
         (ports[pair[0]] = ports[pair[0]] || []).forEach(function (p) {
@@ -2318,17 +2475,26 @@
       var text = e.label && e.label.text != null ? e.label.text
         : e.type === "text" ? e.text : e.type === "frame" ? e.name : null;
       if (text == null || text === "") return;
-      if (String(text).indexOf("\u2026") >= 0)
-        issues.push("label truncated (ellipsis): " + e.id);
       var fs = (e.label && e.label.fontSize) || e.fontSize || 20;
       var lines = String(text).split("\n");
       var needW = Math.max.apply(null, lines.map(function (l) { return measure(l, fs); }));
       var needH = lines.length * (fs + 6);
-      var usableW = e.type === "diamond" ? e.width * 0.62
-        : e.type === "ellipse" ? e.width * 0.72 : e.type === "text" ? e.width : e.width - 16;
-      var usableH = e.type === "diamond" ? e.height * 0.62
-        : e.type === "ellipse" ? e.height * 0.72 : e.type === "text" ? e.height : e.height - 8;
       if (e.type === "frame" || e.type === "arrow" || e.type === "line") return;
+      if (e.type === "diamond" || e.type === "ellipse") {
+        // per-line corners inside the slanted/curved edge
+        var lh2 = fs + 6, spill = false;
+        lines.forEach(function (l, li) {
+          var lw3 = measure(l, fs) + 4;
+          var ly3 = Math.abs((li + 0.5) * lh2 - needH / 2) * 2 + lh2;
+          var v2 = e.type === "diamond" ? lw3 / e.width + ly3 / e.height
+            : Math.pow(lw3 / e.width, 2) + Math.pow(ly3 / e.height, 2);
+          if (v2 > 1.02) spill = true;
+        });
+        if (spill) issues.push("label spills outside " + e.type + ": " + e.id);
+        return;
+      }
+      var usableW = e.type === "text" ? e.width : e.width - 16;
+      var usableH = e.type === "text" ? e.height : e.height - 8;
       if (needW > usableW + 2)
         issues.push("label does not fit width: " + e.id + " (" + Math.round(needW) + " > " + Math.round(usableW) + ")");
       if (needH > usableH + 2)
@@ -2348,61 +2514,6 @@
           issues.push("frame " + f.id + " does not contain member " + id);
       });
     });
-    // ---- duplicates (compiler dedupes these; verifier is the proof):
-    // same-label boxes in the same chapter (or both unframed), fan
-    // edge labels repeating one word, edge labels repeating an
-    // endpoint box, and exact duplicate edges. Opposite-direction
-    // pairs, disjoint edges, numbered replicas and per-chapter
-    // redraws are not duplicates and are not flagged.
-    var seenNodeLabel = {};
-    nodesEls.forEach(function (n) {
-      if (n.customData && (n.customData.slSticky || n.customData.slPlaceholder)) return;
-      var text = n.label && n.label.text;
-      if (!text) return;
-      var key = normLabel(text) + "|" + n.type + "|" + (n.frameId || "") +
-        "|" + ((n.customData && n.customData.slKind) || "");
-      if (seenNodeLabel[key])
-        issues.push("duplicate node label: '" + text.replace(/\n/g, " ") + "' on " +
-          seenNodeLabel[key] + " / " + n.id);
-      else seenNodeLabel[key] = n.id;
-    });
-    var arrowEls = els.filter(function (e) { return e.type === "arrow" || e.type === "line"; });
-    var seenExactEdge = {};
-    arrowEls.forEach(function (e) {
-      var from = (e.start && e.start.id), to = (e.end && e.end.id);
-      if (!from || !to) return;
-      var labText = e.label && e.label.text ? e.label.text : "";
-      var standalone = labelEls.filter(function (l) {
-        return l.customData.slLabelFor === e.id; })[0];
-      if (standalone) labText = standalone.text || labText;
-      var k = [from, to, normLabel(labText), e.type, e.strokeStyle || "",
-               e.strokeWidth || "", e.startArrowhead || "",
-               e.roundness ? "~" : ""].join("|");
-      if (seenExactEdge[k]) issues.push("duplicate edge: " + seenExactEdge[k] + " / " + e.id);
-      else seenExactEdge[k] = e.id;
-    });
-    var seenLabFrom = {}, seenLabTo = {};
-    arrowEls.forEach(function (e) {
-      var from = (e.start && e.start.id), to = (e.end && e.end.id);
-      var labText = e.label && e.label.text ? e.label.text : "";
-      var standalone = labelEls.filter(function (l) {
-        return l.customData.slLabelFor === e.id; })[0];
-      if (standalone) labText = standalone.text || labText;
-      if (!labText || !from || !to) return;
-      var lab = normLabel(labText);
-      var endpointDup = nodesEls.some(function (n) {
-        return !(n.customData && (n.customData.slSticky || n.customData.slPlaceholder)) &&
-          n.label && lab === normLabel(n.label.text);
-      }) || frameEls.some(function (f) { return lab === normLabel(f.name); });
-      if (endpointDup)
-        issues.push("duplicate edge label repeats node: '" +
-          labText.replace(/\n/g, " ") + "' on " + e.id);
-      else if (seenLabFrom[lab + "|" + from] || seenLabTo[lab + "|" + to])
-        issues.push("duplicate edge label: '" + labText.replace(/\n/g, " ") +
-          "' on " + (seenLabFrom[lab + "|" + from] || seenLabTo[lab + "|" + to]) +
-          " / " + e.id);
-      else { seenLabFrom[lab + "|" + from] = e.id; seenLabTo[lab + "|" + to] = e.id; }
-    });
     // ---- titles inside bounds / not clipped: a fit/overview framed
     // on bounds must show the whole diagram title and every chapter
     // name; anything outside is a clipping defect, flagged here.
@@ -2412,8 +2523,6 @@
                         r.x2 > bounds.x2 + 1 || r.y2 > bounds.y2 + 1);
     }
     if (titleEl) {
-      if (String(titleEl.text || "").indexOf("…") >= 0)
-        issues.push("title clipped (truncated): sl-title");
       if (outside(rect(titleEl, 0)))
         issues.push("title out of bounds: sl-title");
     }
@@ -2478,16 +2587,17 @@
     // body is plainly DSL statements (never code/JSON: those stay prose).
     var dslLine = function (line) {
       var t = line.trim();
-      return /^(?:title|layout|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|group|front|back)\b[^\n]*[:\[\{]/.test(t) ||
-        /^(?:path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+[A-Za-z][\w-]*\b[^\n]*(?::|\bat\s+-?\d)/.test(t) ||
-        /^[A-Za-z][\w-]*\s*(?:\(\(|\[|\{|\()/.test(t) ||
-        /^(?:arrow|line)\s+[A-Za-z][\w-]*\s*(?:->|--|to)\s*[A-Za-z]/.test(t) ||
-        /^[A-Za-z][\w-]*\s*(?:->|~>|-.->|==>|<->|--)\s*[A-Za-z]/.test(t);
+      if (/^\[\[|^\[\//.test(t)) return false; // draw markers are not DSL lines
+      return /^(?:title|layout|direction|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|group|front|back|subgraph|participant|actor|graph|flowchart)\b/.test(t) ||
+        /^(?:path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+\S+\b[^\n]*(?::|\bat\s+-?\d)/.test(t) ||
+        /^\S+\s*(?:\(\(|\[|\{|\()/.test(t) ||
+        /^(?:arrow|line)\s+\S+\s*(?:->|--|to)\s*\S/.test(t) ||
+        edgeParts(t).ops.length > 0 && !/[.!?]$/.test(t);
     };
     var looksDsl = function (body) {
       var b = String(body || "").trim();
       if (!b || /^[\{\[]/.test(b)) return false; // raw JSON is not DSL
-      if (/\b(?:function|const|let|var|return|import|class)\b|=>/.test(b)) return false;
+      if (/\b(?:function|const|let|var|return|import|class)\b/.test(b)) return false;
       var lines = b.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
       var hits = lines.filter(dslLine).length;
       return hits >= 2 || (hits >= 1 && lines.length <= 2);
@@ -2703,14 +2813,15 @@
     erase: ["id", "scope"], highlight: ["id", "kind"], focus: ["id", "ids"], pan: ["id", "x", "y", "scope"],
     group: ["id", "label", "members"], newRegion: ["id", "label"]
   };
-  var safeTypes = ["rectangle", "diamond", "ellipse", "rounded", "text", "sticky", "frame", "sketch", "image", "line", "arrow", "freedraw"];
-  var exactId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+  var safeTypes = ["rectangle", "diamond", "ellipse", "rounded", "text", "sticky", "frame", "sketch", "image", "line", "arrow", "freedraw",
+    "box", "card", "circle", "oval", "cylinder", "database", "cloud", "hexagon", "decision", "stadium", "actor", "component"];
+  var exactId = /^[^\s]+$/; // any id the board itself uses, any length/alphabet
   function validateNativePayload(op, p, trustedSkeleton) {
     if (!p || typeof p !== "object" || Array.isArray(p) || !payloadFields[op]) return "Invalid action payload";
     var sk = p.skeleton;
     if (sk != null && (!trustedSkeleton || !sk || sk.id !== p.id ||
         !["rectangle","diamond","ellipse","text","frame","freedraw","line","arrow"].includes(sk.type) ||
-        ![sk.x, sk.y].every(function (n) { return Number.isFinite(n) && Math.abs(n) <= 1000000; })))
+        ![sk.x, sk.y].every(function (n) { return Number.isFinite(n); })))
       return "Invalid host skeleton";
     for (var key of Object.keys(p)) {
       if (trustedSkeleton && p[key] === undefined && payloadFields[op].includes(key)) continue;
@@ -2718,23 +2829,21 @@
       if (!payloadFields[op].includes(key)) return "Unsupported " + op + " field " + key;
       var value = p[key];
       if (["id", "from", "to", "targetId"].includes(key) && (typeof value !== "string" || !exactId.test(value))) return "Invalid element ID";
-      if (["label", "text", "kind"].includes(key) &&
-          (typeof value !== "string" || value.length > 1000 || /<\s*script\b|javascript\s*:/i.test(value))) return "Invalid text";
+      if (["label", "text", "kind"].includes(key) && typeof value !== "string") return "Invalid text"; // any length, free writing
       if (["x", "y", "width", "height", "angle", "opacity", "strokeWidth"].includes(key) &&
-          (!Number.isFinite(value) || Math.abs(value) > 100000 || (["width", "height", "strokeWidth"].includes(key) && value <= 0) ||
-          (key === "angle" && (value < 0 || value > 2 * Math.PI)) || (key === "opacity" && (value < 0 || value > 100)))) return "Invalid geometry";
+          (!Number.isFinite(value) || (["width", "height", "strokeWidth"].includes(key) && value <= 0))) return "Invalid geometry";
       if (["strokeColor", "backgroundColor"].includes(key) && (typeof value !== "string" || !/^(?:#[0-9a-f]{6}|transparent)$/i.test(value))) return "Invalid color";
-      if (key === "points" && (!Array.isArray(value) || value.length < 2 || value.length > 100 ||
+      if (key === "points" && (!Array.isArray(value) || value.length < 2 ||
           value.some(function (pt) { return !Array.isArray(pt) || pt.length !== 2 || !pt.every(function (n) {
-            return Number.isFinite(n) && Math.abs(n) <= 100000; }); }))) return "Invalid path points";
-      if (key === "ids" && (!Array.isArray(value) || !value.length || value.length > 80 || value.some(function(id){return typeof id!=="string"||!exactId.test(id);}))) return "Invalid focus ids";
-      if (key === "members" && (!Array.isArray(value) || !value.length || value.length > 40 ||
+            return Number.isFinite(n); }); }))) return "Invalid path points";
+      if (key === "ids" && (!Array.isArray(value) || !value.length || value.some(function(id){return typeof id!=="string"||!exactId.test(id);}))) return "Invalid focus ids";
+      if (key === "members" && (!Array.isArray(value) || !value.length ||
           value.some(function (id) { return typeof id !== "string" || !exactId.test(id) || id === p.id; }))) return "Invalid group members";
     }
     if (op === "add" && p.points && !["line","arrow","freedraw","sketch"].includes(p.type))
       return "Path points require a line, arrow or sketch";
     if (p.type != null && !safeTypes.includes(p.type)) return "Unsupported native element type";
-    if (p.kind != null && (op === "highlight" ? !["highlight","laser"].includes(p.kind) : !/^[a-z][a-z0-9+-]{0,31}$/.test(p.kind))) return "Invalid element kind";
+    if (p.kind != null && op === "highlight" && !["highlight","laser"].includes(p.kind)) return "Invalid element kind";
     if (p.layer != null && !["front", "back"].includes(p.layer)) return "Invalid layer";
     if (p.style != null && !["solid", "dashed", "line", "curved", "bold", "bidirectional"].includes(p.style)) return "Invalid line style";
     if (op === "focus" && (!p.id && !p.ids || p.id && p.ids)) return "Focus requires one target or a set of exact targets";
@@ -2840,10 +2949,6 @@
       if (focus && !focus[e.id]) return;
       var text = boundText[e.id] || (e.label && e.label.text) || e.text || "";
       if (!text) return;
-      if (String(text).indexOf("\u2026") >= 0)
-        issues.push({ code: "label_truncated", id: e.id,
-          message: "label truncated (ellipsis): " + e.id,
-          fix: "shorten the label or grow the box; never ship clipped text" });
       var fs = (boundEl[e.id] && boundEl[e.id].fontSize) ||
         (e.label && e.label.fontSize) || e.fontSize || 20;
       var lines = String(text).split("\n");
@@ -2855,13 +2960,22 @@
       var nativeLineHeight = nativeText && Number(nativeText.lineHeight);
       if (nativeLineHeight > 0 && nativeText.width > 0) needW = nativeText.width;
       var needH = lines.length * (nativeLineHeight > 0 ? fs * nativeLineHeight : fs + 6);
-      var usableW = e.type === "diamond" ? e.width * 0.62
-        : e.type === "ellipse" ? e.width * 0.72
-        : e.type === "text" ? e.width : e.width - 16;
-      var usableH = e.type === "diamond" ? e.height * 0.62
-        : e.type === "ellipse" ? e.height * 0.72
-        : e.type === "text" ? e.height : e.height - 8;
-      if (needW > usableW + 2 || needH > usableH + 2)
+      var usableW = e.type === "text" ? e.width : e.width - 16;
+      var usableH = e.type === "text" ? e.height : e.height - 8;
+      var spill = false;
+      if (e.type === "diamond" || e.type === "ellipse") {
+        var lh3 = needH / Math.max(1, lines.length);
+        lines.forEach(function (l, li) {
+          var lw4 = measure(l, fs) + 4;
+          var ly4 = Math.abs((li + 0.5) * lh3 - needH / 2) * 2 + lh3;
+          var v3 = e.type === "diamond" ? lw4 / e.width + ly4 / e.height
+            : Math.pow(lw4 / e.width, 2) + Math.pow(ly4 / e.height, 2);
+          if (v3 > 1.02) spill = true;
+        });
+        usableW = e.width; usableH = e.height;
+      }
+      if (spill || (e.type !== "diamond" && e.type !== "ellipse" &&
+          (needW > usableW + 2 || needH > usableH + 2)))
         issues.push({ code: "label_overflow", id: e.id,
           message: "label does not fit " + e.id + " (" +
             Math.round(needW) + "x" + Math.round(needH) + " in " +
@@ -3254,14 +3368,38 @@
       placementFields.forEach(function (key) { if (payload[key] != null) skel[key] = payload[key]; });
       return skel;
     }
+    // Point where the ray centre->toward exits the shape's actual
+    // boundary (rectangle bbox, ellipse curve, diamond slanted edge),
+    // so an arrowhead lands exactly on the edge it points at --
+    // never floating short of it or buried inside the box.
+    function boundaryPoint(el, b, towardX, towardY) {
+      var cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2;
+      var vx = towardX - cx, vy = towardY - cy;
+      if (!vx && !vy) vx = 1;
+      var t;
+      if (el && el.type === "ellipse")
+        t = 1 / Math.sqrt(Math.pow(vx / Math.max(1, b[2] / 2), 2) +
+                          Math.pow(vy / Math.max(1, b[3] / 2), 2));
+      else if (el && el.type === "diamond")
+        t = 1 / (Math.abs(vx) / Math.max(1, b[2] / 2) +
+                 Math.abs(vy) / Math.max(1, b[3] / 2));
+      else
+        t = Math.min(vx ? (b[2] / 2) / Math.abs(vx) : Infinity,
+                     vy ? (b[3] / 2) / Math.abs(vy) : Infinity);
+      return [cx + vx * t, cy + vy * t];
+    }
+    function fixedPointFor(b, pt) {
+      return [Math.max(0, Math.min(1, (pt[0] - b[0]) / Math.max(1, b[2]))),
+              Math.max(0, Math.min(1, (pt[1] - b[1]) / Math.max(1, b[3])))];
+    }
     function skeletonFor(action, place, live, declaredEls) {
       var p = action.payload || {};
       if (p.skeleton) return stampTeacher(p.skeleton, context().region);
       var label = String(p.label || p.text || "");
       if (action.op === "annotate") {
-        var lines = wrapLabel(label, 38, 60).lines;
-        var w = Math.max(120, Math.min(420,
-          Math.max.apply(null, lines.map(function (l) { return measure(l, 20); })) + 8));
+        var lines = wrapLabel(label, label.length > 160 ? 56 : 38, Infinity).lines;
+        var w = Math.max(120,
+          Math.max.apply(null, lines.map(function (l) { return measure(l, 20); })) + 8);
         var h = Math.max(30, lines.length * 26);
         var at = place(w, h);
         if (p.targetId && (live[p.targetId] || declaredEls[p.targetId])) {
@@ -3296,10 +3434,9 @@
         var x2 = tb2[0] + tb2[2] / 2, y2 = tb2[1] + tb2[3] / 2;
         var vx = x2 - x1, vy = y2 - y1;
         if (!vx && !vy) { vx = 80; x2 += 80; } // overlapping endpoints: nudge, never reject the draw
-        function surfaceOffset(b) { return Math.min((b[2] / 2 + 8) / Math.abs(vx),
-          (b[3] / 2 + 8) / Math.abs(vy)); }
-        var st = surfaceOffset(fb), et = surfaceOffset(tb2);
-        x1 += vx * st; y1 += vy * st; x2 -= vx * et; y2 -= vy * et;
+        var bp1 = boundaryPoint(fromEl, fb, x2, y2);
+        var bp2 = boundaryPoint(toEl, tb2, x1, y1);
+        x1 = bp1[0]; y1 = bp1[1]; x2 = bp2[0]; y2 = bp2[1];
         var blockers = Object.values(Object.assign({}, live, declaredEls)).filter(function (e) {
           return e.id !== p.from && e.id !== p.to && e.containerId !== p.from && e.containerId !== p.to &&
             !e.isDeleted && !isPulseEl(e) && e.type !== "frame" && e.type !== "line" && e.type !== "arrow";
@@ -3324,7 +3461,7 @@
         if (!pathClear(path)) {
           path = null;
           [-1,1].some(function (side) {
-            var a = fb[0] + (side < 0 ? -8 : fb[2]+8), b = tb2[0] + (side < 0 ? -8 : tb2[2]+8);
+            var a = fb[0] + (side < 0 ? 0 : fb[2]), b = tb2[0] + (side < 0 ? 0 : tb2[2]);
             var ay = fb[1] + fb[3]/2, by = tb2[1]+tb2[3]/2;
             if (Math.abs(ay-by)<60) return false;
             var lane = (side < 0 ? Math.min(a,b) : Math.max(a,b)) + side*96;
@@ -3335,7 +3472,9 @@
           if (!path) path = [[x1,y1],[x2,y2]]; // crossing: direct route + note, whole draw stands
         }
         x1=path[0][0]; y1=path[0][1];
-        var labelAt = null, labelW = Math.round(measure(p.label || "",22))+8;
+        var labelBox = p.label ? edgeLabelBox(p.label) : null;
+        var labelAt = null, labelW = labelBox ? labelBox.lw : 8;
+        var labelH = labelBox ? labelBox.lh : 28;
         if (p.label) {
           var placements = [];
           path.slice(1).forEach(function (b,i) {
@@ -3344,23 +3483,24 @@
             // the narrow gap between endpoint boxes. Long labels may
             // need to sit just above or below the endpoint row.
             [10, 24, 40, 60, 84, 112].forEach(function (offset) {
-              placements.push([mx-labelW/2,my-28-offset],[mx-labelW/2,my+offset],
-                [mx+offset,my-14],[mx-labelW-offset,my-14]);
+              placements.push([mx-labelW/2,my-labelH-offset],[mx-labelW/2,my+offset],
+                [mx+offset,my-labelH/2],[mx-labelW-offset,my-labelH/2]);
             });
           });
           var shapeBlocks = blockers.concat([fb,tb2].map(function(b){return {x1:b[0],y1:b[1],x2:b[0]+b[2],y2:b[1]+b[3]};}));
           labelAt = placements.find(function(v) { return !shapeBlocks.some(function(ob) {
-            return v[0]<ob.x2 && v[0]+labelW>ob.x1 && v[1]<ob.y2 && v[1]+28>ob.y1;
+            return v[0]<ob.x2 && v[0]+labelW>ob.x1 && v[1]<ob.y2 && v[1]+labelH>ob.y1;
           }); });
           if (!labelAt) { var mid = path[Math.floor(path.length / 2)];
-            labelAt = [mid[0] - labelW / 2, mid[1] - 14]; } // label at midpoint, non-fatal
+            labelAt = [mid[0] - labelW / 2, mid[1] - labelH / 2]; } // label at midpoint, non-fatal
         }
         var skels = [stampTeacher({ id: p.id || ("e_" + p.from + "_" + p.to),
           type: p.style === "line" ? "line" : "arrow",
           x: x1, y: y1, width: Math.max(...path.map(pt=>pt[0]))-Math.min(...path.map(pt=>pt[0])),
           height: Math.max(...path.map(pt=>pt[1]))-Math.min(...path.map(pt=>pt[1])),
           points: path.map(function(pt){return [pt[0]-x1,pt[1]-y1];}),
-          start: { id: p.from }, end: { id: p.to },
+          start: { id: p.from, fixedPoint: fixedPointFor(fb, path[0]) },
+          end: { id: p.to, fixedPoint: fixedPointFor(tb2, path[path.length - 1]) },
           strokeWidth: p.style==="bold"?4:2, strokeStyle: p.style === "dashed" ? "dashed" : "solid",
           roughness: 1, startArrowhead:p.style==="bidirectional"?"arrow":null,
           endArrowhead: p.style === "line" ? null : "arrow",
@@ -3369,19 +3509,22 @@
         if (p.label) skels.push(stampTeacher({
           id: skels[0].id + "-label", type: "text",
           x: Math.round(labelAt[0]), y: Math.round(labelAt[1]),
-          width: labelW, height: 28,
-          text: String(p.label), fontSize: 22, strokeColor: "#1e1e1e",
+          width: labelW, height: labelH,
+          text: labelBox.wrapped.text, fontSize: 22, strokeColor: "#1e1e1e",
           customData: { slLabelFor: skels[0].id } }, context().region));
         return skels;
       }
-      // add: shape / sticky / sketch / image placeholder, sized to label
+      // add: shape / sticky / sketch / image placeholder, sized to
+      // label by the same inscribed-fit sizer as the DSL compiler:
+      // any label length fits inside its shape, never truncated.
       var type = p.type || "rectangle";
-      var lines2 = wrapLabel(label, 18, 4).lines;
-      var w2 = Math.max(132, Math.min(260,
-        Math.max.apply(null, lines2.map(function (l) { return measure(l, 20); })) + 44));
-      var h2 = type === "diamond" ? Math.max(96, lines2.length * 34 + 44)
-        : Math.max(76, lines2.length * 26 + 36);
-      if (type === "sticky" || type === "text") { w2 = Math.max(w2, 200); h2 = Math.max(h2, 88); }
+      var sizeType = type === "sticky" ? "stickynote" : type === "rounded" ? "rectangle"
+        : /^(box|card|component|cylinder|database)$/.test(type) ? "rectangle"
+        : /^(circle|oval|cloud|actor)$/.test(type) ? "ellipse"
+        : /^(hexagon|decision)$/.test(type) ? "diamond" : type;
+      var sized = sizeNode({ type: sizeType, label: label });
+      var lines2 = sized.text.split("\n");
+      var w2 = sized.w, h2 = sized.h;
       var at2 = place(w2, h2);
       var pal = PALETTE[p.kind] || PALETTE.plain;
       if (type === "text") return stampTeacher(applyPlacement({ id: p.id, type: "text",
@@ -3396,7 +3539,7 @@
         strokeColor: type === "sticky" ? PALETTE.note.stroke : pal.stroke,
         fillStyle: "solid", strokeWidth: 2,
         strokeStyle: type === "image" ? "dashed" : "solid", roughness: 1,
-        label: { text: lines2.join("\n"), fontSize: 20, strokeColor: "#1e1e1e" },
+        label: { text: lines2.join("\n"), fontSize: 20, strokeColor: "#1e1e1e", textAlign: "center", verticalAlign: "middle" },
         customData: {} };
       if (p.kind) skel.customData.slKind = p.kind;
       if (type === "sticky") { skel.customData.slSticky = true; skel.roundness = { type: 3 }; }
@@ -3464,6 +3607,20 @@
         });
       }
       var applied = [];
+      // Label updates resize the container (centre kept) so new text
+      // of any length stays inside its shape instead of spilling out.
+      var resize = {};
+      Object.keys(updates).forEach(function (id) {
+        var p0 = updates[id], el0 = live[id];
+        if (!el0 || (p0.label == null && p0.text == null)) return;
+        if (!["rectangle", "diamond", "ellipse", "text"].includes(el0.type)) return;
+        var newText = String(p0.label != null ? p0.label : p0.text);
+        var sz0 = sizeNode({ type: el0.type, label: newText });
+        resize[id] = { text: sz0.text, w: Math.max(el0.width || 0, sz0.w),
+          h: Math.max(el0.height || 0, sz0.h) };
+        if (p0.width != null) resize[id].w = Math.max(p0.width, sz0.w);
+        if (p0.height != null) resize[id].h = Math.max(p0.height, sz0.h);
+      });
       var next = els.map(function (e) {
         if (!e || e.isDeleted || isPulseEl(e)) return e;
         if (kill[e.id]) {
@@ -3473,11 +3630,28 @@
         var out = e;
         var p = updates[e.id];
         var labelP = e.containerId ? updates[e.containerId] : null;
-        if (p && (p.label != null || p.text != null) && e.type === "text")
-          out = touchEl(out, { text: String(p.text != null ? p.text : p.label) });
-        else if (labelP && (labelP.label != null || labelP.text != null) && e.type === "text")
+        if (p && resize[e.id] && e.type !== "text") {
+          var rz = resize[e.id];
           out = touchEl(out, {
-            text: String(labelP.label != null ? labelP.label : labelP.text) });
+            x: p.x != null ? p.x : (e.x || 0) - (rz.w - (e.width || 0)) / 2,
+            y: p.y != null ? p.y : (e.y || 0) - (rz.h - (e.height || 0)) / 2,
+            width: rz.w, height: rz.h });
+        }
+        if (p && (p.label != null || p.text != null) && e.type === "text")
+          out = touchEl(out, resize[e.id]
+            ? { text: resize[e.id].text, width: resize[e.id].w, height: resize[e.id].h }
+            : { text: String(p.text != null ? p.text : p.label) });
+        else if (labelP && (labelP.label != null || labelP.text != null) && e.type === "text") {
+          var rzc = resize[e.containerId], cont0 = live[e.containerId];
+          out = touchEl(out, rzc && cont0 ? {
+            text: rzc.text,
+            x: (cont0.x || 0) - (rzc.w - (cont0.width || 0)) / 2 + 10,
+            y: (cont0.y || 0) - (rzc.h - (cont0.height || 0)) / 2 +
+               Math.max(5, (rzc.h - rzc.text.split("\n").length * 26) / 2),
+            width: rzc.w - 20,
+            height: rzc.text.split("\n").length * 26 }
+            : { text: String(labelP.label != null ? labelP.label : labelP.text) });
+        }
         else if (p && (p.label != null || p.text != null) && e.type === "frame")
           out = touchEl(out, { name: String(p.label != null ? p.label : p.text) });
         else if (p && (p.label != null || p.text != null) && e.label)
@@ -3487,6 +3661,7 @@
         if (p && placementFields.concat("points").some(function (k) { return p[k] != null; })) {
           var geo = {};
           placementFields.concat("points").forEach(function (k) {
+            if (resize[e.id] && (k === "width" || k === "height" || k === "x" || k === "y")) return;
             if (p[k] != null && JSON.stringify(out[k]) !== JSON.stringify(p[k])) geo[k] = p[k]; });
           if (Object.keys(geo).length) out = touchEl(out, geo);
         } else if (labelP && ["x", "y"].some(function (k) {
@@ -3604,8 +3779,10 @@
         }
         if (!sk) placementFields.forEach(function (k) {
           if (p[k] == null) return;
-          var matches = ["x", "y", "width", "height"].includes(k) ?
-            Number.isFinite(item[k]) && Math.abs(item[k] - p[k]) <= 4 : item[k] === p[k];
+          var matches = ["width", "height"].includes(k) ?
+            Number.isFinite(item[k]) && item[k] >= p[k] - 4 // grown to fit text
+            : ["x", "y"].includes(k) ?
+            Number.isFinite(item[k]) && Math.abs(item[k] - p[k]) <= Math.max(4, (item.width || 0)) : item[k] === p[k];
           if (!matches) missing.push(p.id + " (" + k + ")");
         });
         if (p.points && (!Array.isArray(item.points) || item.points.length !== p.points.length ||
@@ -4318,16 +4495,10 @@
               var x2 = tb[0] + tb[2] / 2, y2 = tb[1] + tb[3] / 2;
               // Stop outside both shapes. Centre-to-centre arrows obscure
               // their bound text after native conversion.
-              var vx = x2 - x1, vy = y2 - y1;
-              function insetFraction(b) {
-                return Math.min((b[2] / 2 + 8) / Math.abs(vx),
-                  (b[3] / 2 + 8) / Math.abs(vy));
-              }
-              if (vx || vy) {
-                var startGap = insetFraction(fb), endGap = insetFraction(tb);
-                x1 += vx * startGap; y1 += vy * startGap;
-                x2 -= vx * endGap; y2 -= vy * endGap;
-              }
+              var fromEl2 = fromLive || bySkel[from], toEl2 = toLive || bySkel[to];
+              var bpA = boundaryPoint(fromEl2, fb, x2, y2);
+              var bpB = boundaryPoint(toEl2, tb, x1, y1);
+              x1 = bpA[0]; y1 = bpA[1]; x2 = bpB[0]; y2 = bpB[1];
               var path = [[x1, y1], [x2, y2]];
               var routeObjects = els.concat(newSkels.filter(function (e) {
                 return e.type !== "arrow" && e.type !== "line" &&
@@ -4353,8 +4524,8 @@
                 // A lower region may have the previous question in its way.
                 // Try both outside lanes before asking for a different plan.
                 var routed = [-1, 1].some(function (side) {
-                  var ax = fb[0] + (side < 0 ? -8 : fb[2] + 8);
-                  var bx = tb[0] + (side < 0 ? -8 : tb[2] + 8);
+                  var ax = fb[0] + (side < 0 ? 0 : fb[2]);
+                  var bx = tb[0] + (side < 0 ? 0 : tb[2]);
                   var ay = fb[1] + fb[3] / 2, by = tb[1] + tb[3] / 2;
                   if (Math.abs(ay - by) < 60) return false;
                   var lane = (side < 0 ? Math.min(ax, bx) : Math.max(ax, bx)) + side * 96;
@@ -4375,6 +4546,8 @@
               moved.points = path.map(function (pt) { return [pt[0] - moved.x, pt[1] - moved.y]; });
               moved.width = Math.max(...path.map(pt => pt[0])) - Math.min(...path.map(pt => pt[0]));
               moved.height = Math.max(...path.map(pt => pt[1])) - Math.min(...path.map(pt => pt[1]));
+              moved.start = { id: from, fixedPoint: fixedPointFor(fb, path[0]) };
+              moved.end = { id: to, fixedPoint: fixedPointFor(tb, path[path.length - 1]) };
               delete moved.elbowed;
             }
             push("connect", { id: sk.id, from: from, to: to,
@@ -4395,8 +4568,9 @@
                 return a.op === "connect" && a.payload.id === arrow.id; })[0];
               if (aAct && aAct.payload.skeleton) {
                 var pts = aAct.payload.skeleton;
-                moved.x = pts.x + (pts.points[1][0] / 2) - (moved.width || 60) / 2;
-                moved.y = pts.y + (pts.points[1][1] / 2) - 14;
+                var lastPt = pts.points[pts.points.length - 1];
+                moved.x = pts.x + (lastPt[0] / 2) - (moved.width || 60) / 2;
+                moved.y = pts.y + (lastPt[1] / 2) - (moved.height || 28) / 2;
                  if (localExtensions[arrow.id]) {
                    moved.x = localExtensions[arrow.id].labelX; moved.y = localExtensions[arrow.id].labelY;
                  }

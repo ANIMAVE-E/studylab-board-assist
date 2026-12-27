@@ -72,8 +72,8 @@ const bare = D.extract('Here it is:\nblob canopy darkgreen fill lightgreen at 50
 assert.equal(bare.blocks.length, 1, JSON.stringify(bare))
 assert.equal(D.compile(bare.blocks[0]).errors.length, 0)
 const bad = D.compile('path broken green: no points here')
-assert(bad.errors.length >= 1, 'bad sketch line is an honest error for repair')
-console.log('PASS sketch extraction + bad-line error')
+assert(bad.errors.length === 0 && bad.all.length >= 1, 'bad sketch line salvaged, never rejected')
+console.log('PASS sketch extraction + bad-line salvage')
 console.log('board-sketch: all pass')
 
 // Dog sketch, no text labels: element ids (body/head/ear) are NOT board

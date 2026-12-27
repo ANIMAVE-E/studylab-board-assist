@@ -60,7 +60,7 @@ Source for locations: owner's 6 phone screenshots, 2026-12-24.
 | Eraser | Tap element to delete it | `erase: a`; `clear:` all elements (chat stays) |
 | Rectangle | Box / step / service | `id[Label\|kind]`; variants: diamond `id{Question?}`, ellipse `id((Label))`, rounded `id(Label)` |
 | Arrow | Connect / flow | `a -> b`, `a ->\|label\| b`, `a ~> b` curved, `a -.-> b` dashed, `a ==> b` thick, `a <-> b` two-way; line `a -- b` |
-| Text (A) | Explanations, examples, questions, notes and labels (up to 980 characters per annotation) | `text id[Caption]` |
+| Text (A) | Explanations, examples, questions, notes and labels (any length; boxes grow/wrap, no element/step/label caps) | `text id[Caption]` |
 | More (⋮) | Opens More tools menu | — |
 
 ## More menu (bottom-right ⋮)

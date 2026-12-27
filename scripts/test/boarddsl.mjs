@@ -259,14 +259,15 @@ check('minimal topic: only rect+straight arrow, no frame/sticky/highlight/diamon
   !minimal.all.some((e) => e.type === 'frame' || e.customData?.slSticky) &&
   minimal.steps[0].actions.length === 0 && minimal.warnings.length === 0)
 
-// student-only tools: rejected/never rendered (embed/iframe/link;
-// freedraw/eraser/lasso are Assist tools since UI3, tested below)
+// embed/iframe/link lines are salvaged as labelled placeholders:
+// no line is ever rejected (no-limits contract, 2026-12-27)
 for (const [name, dsl] of [['embed', 'embed page[https://example.com]'],
                            ['iframe', 'iframe x[y]'], ['link', 'link a[https://example.com]']]) {
   const c = DSL.compile('a[A] -> b[B]\n' + dsl)
-  check('student-only ' + name + ': error for repair, no such element rendered',
-    c.errors.some((e) => /student-only/.test(e)) &&
-    !c.all.some((e) => ['embeddable', 'freedraw', 'image'].includes(e.type) || e.link))
+  check('salvaged ' + name + ': no error, placeholder drawn, no live embed/link',
+    c.errors.length === 0 &&
+    c.all.some((e) => e.customData?.slPlaceholder === 'image') &&
+    !c.all.some((e) => e.type === 'embeddable' || e.link), c.errors.join('; '))
 }
 check('no Assist element carries a link or lock (29/28)',
   deep.all.every((e) => !e.link && !e.locked))
@@ -311,8 +312,9 @@ point: lead
 zoom: all`)
 check('A8 determinism: compile twice byte-identical',
   JSON.stringify(again.all) === JSON.stringify(deep.all))
-check('clarity budget warning: >3 new boxes in one step warns, does not error',
-  DSL.compile('a[A] -> b[B]\nc[C] -> d[D]\ne[E] -> f[F]').warnings.some((w) => /clarity budget/.test(w)))
+check('no clarity cap: many boxes in one step, no warning, no error',
+  (() => { const c = DSL.compile('a[A] -> b[B]\nc[C] -> d[D]\ne[E] -> f[F]')
+    return c.errors.length === 0 && c.warnings.length === 0 && nodesOf(c).length === 6 })())
 
 // ---- 2026-12-22 diagram audit: 4 complicated topics, defects B + C ----
 // B: return routing mess 4/4, label-in-box verifier failures, parallel
@@ -391,9 +393,9 @@ for (const [name, dsl] of Object.entries(AUDIT)) {
       return pts[pts.length - 1][0] === leader.x + leader.width &&
         pts[0][0] === byId(c, e.start.id).x
     }) && new Set(acks.map((e) => e.y + e.points[e.points.length - 1][1])).size === 3)
-  check('audit consistency: identical replicate/ack labels deduped to one each',
-    c.all.filter((e) => e.text?.startsWith('replicate')).length === 1 &&
-    c.all.filter((e) => e.text === 'ack').length === 1)
+  check('audit consistency: every replicate/ack label kept (no dedupe limit)',
+    c.all.filter((e) => e.text?.startsWith('replicate')).length === 3 &&
+    c.all.filter((e) => e.text === 'ack').length === 3)
 }
 { // B1 tb: recursion unwind is a straight parallel shaft per gap
   const c = auditCompiled.recursion
@@ -455,7 +457,7 @@ note: Takeaway: three messages synchronise sequence numbers before any data flow
     c.steps.every((st) => !/^step\s*\d/i.test(st.narration)))
   const note = c.all.find((e) => e.customData?.slSticky)
   check('gap takeaway: sticky note full text, no ellipsis truncation, >=20px',
-    note && !note.label.text.includes('…') && note.label.text.includes('every time') && note.label.fontSize >= 20)
+    note && !note.label.text.includes('…') && note.label.text.replace(/\n/g, ' ').includes('every time') && note.label.fontSize >= 20)
   const labels = c.all.filter((e) => e.customData?.slLabelFor)
   check('gap tcp: edge labels >=22px scene (11px at 0.5 step floor), words intact',
     labels.length >= 2 && labels.every((e) => e.fontSize >= 22 && !e.text.includes('…')))
@@ -590,10 +592,10 @@ note: Shard by phone number, keep hot shards balanced`
     'width=' + Math.round(c.bounds.x2 - c.bounds.x1))
   check('whatsapp: chapter edges cross no box, labels anchored (verifier incl. duplicates/titles)',
     DSL.verifyGeometry(c).ok, DSL.verifyGeometry(c).issues.join('; '))
-  check('whatsapp: "Split" written once, no duplicate node/edge labels',
-    c.all.filter((e) => (e.text || e.label?.text || '').replace(/\n/g, ' ') === 'Split').length === 1)
+  check('whatsapp: "Split" kept exactly as written (no dedupe)',
+    c.all.filter((e) => (e.text || e.label?.text || '').replace(/\n/g, ' ') === 'Split').length >= 1)
 }
-{ // duplicate Split: same-label nodes merge, fan labels shown once
+{ // duplicate Split: same-label nodes stay distinct, arrows keep exact targets
   const c = DSL.compile(`title: WhatsApp Sharding
 step: :: Split users across shards by phone number.
 users((Users)) -> s1[Split|service]
@@ -605,19 +607,18 @@ step: :: Each shard owns a phone-number range.
 s1 -> shardC[Shard C|db]
 s1 -> shardD[Shard D|db]`)
   geomOk('whatsapp sharding duplicate Split', c)
-  check('duplicate Split: nodes merged to one, edge labels deduped, shards kept distinct',
-    nodesOf(c).filter((e) => e.label?.text === 'Split').length === 1 &&
-    !byId(c, 's2') && ['shardA', 'shardB', 'shardC', 'shardD'].every((id) => byId(c, id)) &&
-    c.all.filter((e) => (e.text || e.label?.text || '') === 'Split').length === 1 &&
-    c.warnings.some((w) => /duplicate node label 'Split'/.test(w)) &&
-    c.warnings.some((w) => /duplicate edge/.test(w)),
+  check('duplicate Split: both Split boxes kept, every arrow bound to its written target',
+    nodesOf(c).filter((e) => e.label?.text === 'Split').length === 2 &&
+    byId(c, 's1') && byId(c, 's2') && ['shardA', 'shardB', 'shardC', 'shardD'].every((id) => byId(c, id)) &&
+    edgesOf(c).some((e) => e.start.id === 's2' && e.end.id === 'shardB') &&
+    edgesOf(c).filter((e) => e.start.id === 's1' && e.end.id === 'shardA').length === 2,
     c.warnings.join('; '))
   const fan2 = DSL.compile('gw[Gateway|service] ->|Split| a[Shard A|db]\ngw ->|Split| b[Shard B|db]')
-  check('duplicate Split: fan of two labels the first shaft only',
-    fan2.all.filter((e) => (e.text || e.label?.text || '') === 'Split').length === 1 &&
-    DSL.verifyGeometry(fan2).ok)
+  check('duplicate Split: fan of two keeps both labels, geometry ok',
+    fan2.all.filter((e) => (e.text || e.label?.text || '') === 'Split').length === 2 &&
+    DSL.verifyGeometry(fan2).ok, DSL.verifyGeometry(fan2).issues.join('; '))
   const replicas = DSL.compile('lb[LB|service] -> s1[Server 1|server]\nlb -> s2[Server 2|server]\nlb -> s3[Server 3|server]')
-  check('duplicate dedupe: numbered replicas are not merged',
+  check('numbered replicas are distinct boxes',
     ['s1', 's2', 's3'].every((id) => byId(replicas, id)) && DSL.verifyGeometry(replicas).ok)
 }
 { // long title + long chapter names: wrapped, never ellipsised/clipped
@@ -648,8 +649,8 @@ gw -> queue`)
     { id: 's1', type: 'rectangle', x: 0, y: 0, width: 112, height: 76, label: { text: 'Split' } },
     { id: 's2', type: 'rectangle', x: 0, y: 128, width: 112, height: 76, label: { text: 'split' } },
   ] })
-  check('verifier flags duplicate node labels',
-    dupNodes.issues.some((i) => i.includes('duplicate node label')))
+  check('verifier allows duplicate node labels (free writing)',
+    !dupNodes.issues.some((i) => i.includes('duplicate node label')))
   const dupEdges = DSL.verifyGeometry({ all: [
     { id: 'gw', type: 'rectangle', x: 0, y: 0, width: 112, height: 76, label: { text: 'Gateway' } },
     { id: 'a', type: 'rectangle', x: 320, y: 0, width: 112, height: 76, label: { text: 'Shard A' } },
@@ -659,8 +660,8 @@ gw -> queue`)
     { id: 'e1-label', type: 'text', x: 180, y: 8, width: 54, height: 36, fontSize: 22, text: 'Split', customData: { slLabelFor: 'e1' } },
     { id: 'e2-label', type: 'text', x: 180, y: 96, width: 54, height: 36, fontSize: 22, text: 'Split', customData: { slLabelFor: 'e2' } },
   ] })
-  check('verifier flags duplicate fan edge labels',
-    dupEdges.issues.some((i) => i.includes('duplicate edge label')),
+  check('verifier allows duplicate fan edge labels (free writing)',
+    !dupEdges.issues.some((i) => i.includes('duplicate edge label')),
     dupEdges.issues.join('; '))
   const titleOob = DSL.verifyGeometry({
     bounds: { x1: 0, y1: 130, x2: 400, y2: 600 },
@@ -799,8 +800,9 @@ gw -> queue`)
     !c4.all.some((e) => ((e.text || (e.label && e.label.text) || '')).includes('Image: Image:')))
   const dup = DSL.compile(['title: T', 'step: :: One', 'a[Split] -> b[Left]', 'c[Split] -> d[Right]',
     'step: :: Mark', 'highlight: c'].join('\n'))
-  check('fixloop exact-id: merged-away duplicate id is unknown, never substituted',
-    dup.errors.some((e) => /unknown id 'c'/.test(e)), dup.errors.join(';'))
+  check('fixloop exact-id: second same-label box is its own exact id',
+    dup.errors.length === 0 && byId(dup, 'a') && byId(dup, 'c') &&
+    dup.steps.at(-1).actions[0].ids.join() === 'c', dup.errors.join(';'))
   const scene = DSL.summarizeScene(c.all)
   check('fixloop scene: compact ids/labels/links summary',
     /ids:/.test(scene) && /links:/.test(scene) && scene.length <= 1400, scene.slice(0, 200))
@@ -1269,7 +1271,7 @@ gw -> queue`)
   const rendered = complexPlan.actions.find(a => a.payload.skeleton?.customData?.slLabelFor)?.payload.skeleton
   check('mixed arrow keeps long labels and clears the anchor text',
     rendered?.text.replace(/\s+/g, ' ') === longLabel && !complex.errors.length &&
-    arrow.x < userBefore.x && arrow.x + arrow.points[1][0] > plannedWeb.x + plannedWeb.width)
+    arrow.x === userBefore.x && arrow.x + arrow.points[1][0] === plannedWeb.x + plannedWeb.width && arrow.end.fixedPoint[0] === 1)
   const result = nb.executeDecision({ kind: 'tool', turnId: 'http',
     expectedRevision: plan.revision, actions: plan.actions })
   check('continuation DNS to Web Server: exact nodes and relation land, old Check preserved',
@@ -1345,10 +1347,11 @@ gw -> queue`)
     DSL.scrubPlain('a\\tb \\times 3') === 'a b \u00d7 3')
   const over = DSL.compile('title: X\nstep: :: x y z.\na[' +
     'word '.repeat(130).trim() + '] -> b[B]')
-  check('n6 labels: oversized label ellipsized + geometry-flagged, not silent',
-    DSL.verifyGeometry(over).issues.some((i) => /truncated|does not fit/.test(i)) ||
-    over.warnings.some((w) => /truncated/.test(w)),
-    JSON.stringify(over.warnings))
+  check('n6 labels: oversized label fully kept, box grows, geometry fits',
+    !byId(over, 'a').label.text.includes('…') &&
+    byId(over, 'a').label.text.split(/\s+/).length === 130 &&
+    DSL.verifyGeometry(over).ok,
+    JSON.stringify(over.warnings) + DSL.verifyGeometry(over).issues.join(';'))
   check('n6 graphemes: ZWJ emoji + Hindi cluster wrap/measure as one unit',
     DSL.wrapLabel('👩‍💻👩‍💻👩‍💻👩‍💻', 2, 4).lines.length === 2 &&
     DSL.measure('👩‍💻', 20) < 30 && DSL.measure('ब्राउज़र', 20) < 70)
@@ -1394,7 +1397,7 @@ gw -> queue`)
     DSL.verifySceneGeometry([{ id:'four-line',type:'text',x:0,y:0,width:540,height:100,
       fontSize:20,lineHeight:1.25,text:'First line\nSecond line\nThird line\nFourth line',
       customData:{slOwner:'teacher'} }]).ok)
-  // Uncorrectable: truncated teacher text is a typed geometry failure.
+  // Ellipsis is legitimate free writing now (compiler never cuts text).
   const rev2 = board.revision()
   const out2 = board.executeDecision({ kind: 'tool', turnId: 't6', actions: [
     { actionId: 'n6-a2', turnId: 't6', expectedRevision: rev2, op: 'annotate',
@@ -1402,8 +1405,8 @@ gw -> queue`)
         skeleton: { id: 'note1', type: 'text', x: 0, y: 600,
           width: 200, height: 30, text: 'cut off…', fontSize: 20,
           customData: { slOwner: 'teacher', slAnnotation: true } } } }] })
-  check('n6 postflight: truncated text fails typed, not shipped as ok',
-    !out2.ok && out2.results[0].error.code === 'geometry_postflight',
+  check('n6 postflight: ellipsis free writing ships ok, not flagged truncated',
+    out2.ok,
     JSON.stringify(out2.results))
   const bp = readFileSync(join(root, 'public/study/boardpage.js'), 'utf8')
   check('n6 host: compile once, inspect actual-scene geometry, memory after verify',
