@@ -2962,15 +2962,11 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
    (2026-12-27 screenshot): composer design intact, correct height,
    no overlap/clipping/gap. Mobile only. */
 @media (max-width:899.98px){
-  /* composer: short text = one tight row, not tall empty card */
-  .bd-form{margin-bottom:calc(6px + env(safe-area-inset-bottom,0px))}
-  .bd-form .bd-card{padding:7px 8px;gap:5px;align-items:center}
-  .bd-form .bd-card:not(.is-expanded) .bd-input{order:2;flex:1 1 0;min-width:0;height:44px!important;max-height:44px;padding:11px 4px}
-  .bd-form .bd-card.is-expanded .bd-input{order:0;flex:0 0 100%;min-height:44px}
-  .bd-form .bd-card .bd-form__l{order:1}.bd-form .bd-card .bd-form__r{order:3}
+  /* composer card design: original intact, no rules here.
+     Only shelf gap/alignment below. */
   /* shelf: tight 4px gap, edges aligned exactly with composer card,
      never behind/overlapping it */
-  .bd.is-sheet .bd-form .bd-shelf{position:relative;z-index:1;margin:4px 0 0;padding:5px 6px;border:1px solid var(--kc-shelf-edge);border-radius:12px;box-sizing:border-box;width:100%}
+  .bd.is-sheet .bd-form .bd-shelf{position:relative;z-index:1;margin:4px 0 0;box-sizing:border-box;width:100%}
   /* vertical dots inside shelf, never clipped at right edge */
   .bd.is-sheet .bd-shelf .bd-toolbar-dots{position:static;transform:none;flex:none;width:30px;min-width:30px;height:32px;min-height:32px;margin-left:2px;padding:0;display:grid!important;place-items:center}
   .bd.is-sheet .bd-shelf .bd-toolbar-dots[hidden]{display:none!important}
@@ -3026,4 +3022,27 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
   #bdMobileBody .bd-log .bd-pane__storage-acts .bd-chip{white-space:nowrap!important;font-size:12.5px!important;flex-wrap:nowrap;gap:5px;padding:6px 2px;min-width:0}
   #bdMobileBody .bd-log .bd-pane__storage-acts .bd-chip::before{width:14px;height:14px}
   #bdKajuBox{max-width:100%;box-sizing:border-box}
+}
+
+/* Settings opening position (2026-12-27): each page shows ONLY its
+   section, opening directly at it. Chats/Connect unchanged.
+   Composer card untouched. Mobile only. */
+@media (max-width:899.98px){
+  #bdMobileBody[data-page="log"] .bd-pane__list,
+  #bdMobileBody[data-page="log"] #bdMetaSettings,
+  #bdMobileBody[data-page="storage"] #bdLogBox,
+  #bdMobileBody[data-page="storage"] #bdMetaSettings,
+  #bdMobileBody[data-page="chats"] #bdLogBox,
+  #bdMobileBody[data-page="chats"] #bdMetaSettings,
+  #bdMobileBody[data-page="modelsettings"] .bd-pane__list,
+  #bdMobileBody[data-page="modelsettings"] #bdLogBox,
+  #bdMobileBody[data-page="advanced"] .bd-pane__list,
+  #bdMobileBody[data-page="advanced"] #bdLogBox{display:none!important}
+  #bdMobileBody[data-page="log"] #bdLogBox{display:block!important;margin:0}
+  #bdMobileBody[data-page="storage"] .bd-pane__list{display:block!important;margin:0}
+  /* controls grouped: storage enable + export/import one column group */
+  #bdMobileBody[data-page="storage"] .bd-pane__storage{display:flex;flex-direction:column;gap:10px}
+  #bdMobileBody[data-page="storage"] .bd-pane__storage>.bd-chip{width:100%;min-height:44px;justify-content:center;text-align:center;box-sizing:border-box}
+  #bdMobileBody[data-page="storage"] .bd-pane__storage-acts{margin:0}
+  #bdMobileBody[data-page="log"] .bd-log{margin:0}
 }
