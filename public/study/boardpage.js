@@ -1206,6 +1206,16 @@
       tog.classList.toggle("is-on", !!S.chatsOpen);
     });
     if (pane) { pane.setAttribute("aria-hidden", String(!S.chatsOpen)); pane.inert = !S.chatsOpen; }
+    // Composer card closes while the left pane is open (>=900px, where
+    // the pane is a drawer/side column). On phones the pane lives inside
+    // the settings sheet in the composer card, so it must stay mounted.
+    var form = S.el.querySelector(".bd-form");
+    if (form && form.classList) {
+      var hideForm = !!S.chatsOpen && innerWidth >= 900;
+      form.classList.toggle("is-pane-hidden", hideForm);
+      form.inert = hideForm;
+      if (form.setAttribute) form.setAttribute("aria-hidden", String(hideForm));
+    }
     if (!list) return;
     if (S.renaming && list.querySelector("[data-bd-rename-input]") &&
         document.activeElement === list.querySelector("[data-bd-rename-input]")) return; // keep typing
