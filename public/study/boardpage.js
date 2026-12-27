@@ -4288,7 +4288,7 @@
     if(page&&page!=="settings"){S.chatsOpen=true;paintChats();}
     else {S.chatsOpen=false;paintChats();}
     paintModel();paintMobileComposer();
-    if(page&&page!=="settings"){var mb=S.el.querySelector("#bdMobileBody");if(mb){mb.scrollTop=0;requestAnimationFrame(function(){mb.scrollTop=0;});}}
+    if(page&&page!=="settings"){var mb=S.el.querySelector("#bdMobileBody");var sel={log:"#bdLogBox",storage:"#bdMobileBody .bd-pane__storage",chats:"#bdChatList",modelsettings:"#bdMetaSettings",advanced:"#bdMetaSettings",kaju:"#bdKajuBox"}[page];var openAt=function(){if(!mb)return;mb.scrollTop=0;var t=sel&&S.el.querySelector(sel);if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"});mb.scrollTop=0;};openAt();requestAnimationFrame(openAt);}
   }
   function mobileCollapse() {
     if(!S||!mobileComposer()||!S.panel)return;
