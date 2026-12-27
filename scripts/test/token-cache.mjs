@@ -26,7 +26,7 @@ const block = src.slice(src.indexOf('  function sendAsk'), src.indexOf('  // Eve
 const state = {askSeq: 1, busy: true};
 const noop = () => {};
 let payloads = [], logs = [], effort = 'low', model = 'muse-spark-1.3';
-const make = new Function('S','window','fetch','BOARD_TOOL_KNOWLEDGE','boardFullStateText','paintMobileComposer','askTimeouts','setStatus','boardOwnerCurrent','blog','stepNote','paintMsgs','packs','paintPack','paintPanel','metaSel','standaloneEffort','metaSettings','boardFeedbackContext','diag','blogDetail','blogRedact','cacheWindow','boardFeedbackSummary',
+const make = new Function('S','window','fetch','BOARD_TOOL_KNOWLEDGE','boardFullStateText','paintMobileComposer','askTimeouts','setStatus','boardOwnerCurrent','blog','stepNote','paintMsgs','packs','paintPack','paintPanel','metaSel','standaloneEffort','metaSettings','boardFeedbackContext','diag','blogDetail','blogRedact','cacheWindow','boardFeedbackSummary','providerOfModel','PROVIDERS','providerKey',
   block + ';return sendAsk;');
 const send = make(state, {AbortController, SLBoardDSL: globalThis.SLBoardDSL, SLMetaPlayground: globalThis.SLMetaPlayground},
   async (url, init) => { payloads.push(JSON.parse(init.body));
@@ -37,7 +37,7 @@ const send = make(state, {AbortController, SLBoardDSL: globalThis.SLBoardDSL, SL
   tk, () => 'elements=0', noop, () => ({idle: 1000, overall: 1500}), noop, () => true,
   (k, t) => logs.push(k + ': ' + t), noop, noop, () => null, noop, noop,
   () => ({model}), () => effort, () => globalThis.SLMetaPlayground.settings({stream: false}),
-  () => 'DUPLICATE-FEEDBACK', noop, noop, String, cacheWindow, () => '(Board note: previous draw applied.)');
+  () => 'DUPLICATE-FEEDBACK', noop, noop, String, cacheWindow, () => '(Board note: previous draw applied.)',()=>({id:'meta',label:'Meta'}),[{id:'meta',label:'Meta'}],()=>'fake-key');
 const hist = n => Array.from({length: n}, (_, i) => ({role: i % 2 ? 'assistant' : 'user', text: 'msg ' + i + ' ' + 'x'.repeat(200)}));
 const hash = x => crypto.createHash('sha256').update(x).digest('hex').slice(0, 12);
 // Prefix identical across screen sizes / keyboard heights / models / efforts.

@@ -1240,7 +1240,7 @@
       (S.store?.legacyRecovery?.() ? '<button type="button" class="bd-chip" data-bd="export-legacy">Export verified older chats</button>' : '') +
       '</div>' + (S.store?.quarantineExists?.() ? '<p>Older local boards without verified ownership are retained on this device. Import an export you can verify belongs to you.</p>' : '') + '</div>';
     list.innerHTML = h;
-    paintMetaSettings(); paintLog();
+    paintApiKeys(); paintMetaSettings(); paintLog();
     paintMobileComposer();
     var rep = S.el.querySelector(".bd-pane__replay");
     if (rep) rep.hidden = !S.replayMode;
@@ -4216,6 +4216,7 @@
       storage:'<path d="M4 7h16v13H4zM2 4h20v3H2zM9 11h6"/>',
       model:'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3m4-3v3M10 19v3m4-3v3M2 10h3m-3 4h3M19 10h3m-3 4h3"/><circle cx="12" cy="12" r="1.6"/>',
       advanced:'<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>',
+      key:'<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l3 3M14.5 8.5l2.5 2.5"/>',
       bot:'<rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/>',
       board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-4 3 2 4-5"/>'
     };
@@ -4235,8 +4236,26 @@
     return '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true">'+parts.join("")+'</svg>';
   }
   function mobileSettingsHTML() {
-    var items=[["board-ai","board","Board On","Drawing connected"],["mobile-chats","chats","Chats","All board chats"],["newchat","newchat","New chat","Start fresh board"],["mobile-modelsettings","model","Model settings","Streaming, web search"],["mobile-advanced","advanced","Advanced","Temperature, tokens"],["mobile-log","log","Live log","Board actions"],["mobile-storage","storage","Storage","Saved boards"],["mobile-kaju","bot","Connect Kaju","Share link"]];
-    return '<div class="bd-mobile-grid">'+items.map(function(a){var tail=a[0]==="board-ai"?'<span class="bd-set-toggle" aria-hidden="true"><i></i></span>':'<span class="bd-set-chev" aria-hidden="true">\u203a</span>';return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'" aria-label="'+a[2]+'"><span class="bd-set-ico">'+mobileGlyph(a[1])+'</span><span class="bd-set-txt"><span class="bd-set-label">'+a[2]+'</span><small>'+a[3]+'</small></span>'+tail+'</button>';}).join("")+'</div>';
+    // Grouped rounded-card settings page (user reference design):
+    // uppercase section labels, one card per section, icon+title+
+    // subtitle rows with chevron/toggle and hairline dividers.
+    var saved=(typeof savedProviders==="function"?savedProviders():[]).map(function(x){return x.label;});
+    var keySub=saved.length?saved.join(", ")+" saved":"Please enter your API";
+    var groups=[
+      ["Board",[["board-ai","board","Board On","Drawing connected"],["mobile-chats","chats","Chats","All board chats"],["newchat","newchat","New chat","Start fresh board"]]],
+      ["AI providers",[["mobile-apikeys","key","API Keys",keySub],["mobile-modelsettings","model","Model settings","Streaming, web search"],["mobile-advanced","advanced","Advanced","Temperature, tokens"]]],
+      ["App",[["mobile-log","log","Live log","Board actions"],["mobile-storage","storage","Storage","Saved boards"],["mobile-kaju","bot","Connect Kaju","Share link"]]]
+    ];
+    return '<div class="bd-mobile-grid">'+groups.map(function(g){
+      return '<p class="bd-set-sec">'+g[0]+'</p><div class="bd-set-card">'+g[1].map(function(a){
+        var tail=a[0]==="board-ai"?'<span class="bd-set-toggle" aria-hidden="true"><i></i></span>':'<span class="bd-set-chev" aria-hidden="true">\u203a</span>';
+        return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill bd-set-row'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'" aria-label="'+a[2]+'"><span class="bd-set-ico">'+mobileGlyph(a[1])+'</span><span class="bd-set-txt"><span class="bd-set-label">'+a[2]+'</span><small>'+a[3]+'</small></span>'+tail+'</button>';
+      }).join("")+'</div>';
+    }).join("")+'</div>';
+  }
+  function paintMobileSettingsHome() {
+    var grid=S&&S.el&&S.el.querySelector("#bdMobileGrid");
+    if(grid)grid.innerHTML=mobileSettingsHTML();
   }
   function paintMobileComposer() {
     if(!S||!S.el)return;
@@ -4263,7 +4282,7 @@
     chat.classList.toggle("is-mobile-history",!!S.mobileHistory);
     chat.classList.toggle("is-mobile-drawing",!!S.mobileDrawing);
     if(!mobile){var di=card.querySelector("#bdIn"),db=card.querySelector(".bd-form__bar");if(di)di.inert=false;if(db)db.inert=false;return;}
-    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:"Live log",kaju:"Connect Kaju"};
+    var labels={settings:"Settings",chats:"Chats",apikeys:"API Keys",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:"Live log",kaju:"Connect Kaju"};
     if(head)head.textContent=labels[page]||"";
     var back=S.el.querySelector('[data-bd="mobile-back"]');if(back){back.textContent=page==="settings"?"×":"‹";back.setAttribute("aria-label",page==="settings"?"Close settings":"Back to settings");}
     var stop=S.el.querySelector("#bdMobileStop");if(stop)stop.hidden=!S.busy;
@@ -4285,10 +4304,12 @@
     if(page){var active=document.activeElement;if(active&&active.id==="bdIn"&&active.blur)active.blur();}
     closeComposerMenu();setBoardEffortOpen(false,false);
     if(page==="advanced")S.metaAdvanced=true;else if(page==="modelsettings")S.metaAdvanced=false;
+    if(page==="settings")paintMobileSettingsHome();
+    if(page==="apikeys")paintApiKeys();
     if(page&&page!=="settings"){S.chatsOpen=true;paintChats();}
     else {S.chatsOpen=false;paintChats();}
     paintModel();paintMobileComposer();
-    if(page&&page!=="settings"){var mb=S.el.querySelector("#bdMobileBody");var sel={log:"#bdLogBox",storage:"#bdMobileBody .bd-pane__storage",chats:"#bdChatList",modelsettings:"#bdMetaSettings",advanced:"#bdMetaSettings",kaju:"#bdKajuBox"}[page];var openAt=function(){if(!mb)return;mb.scrollTop=0;var t=sel&&S.el.querySelector(sel);if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"});mb.scrollTop=0;};openAt();requestAnimationFrame(openAt);}
+    if(page&&page!=="settings"){var mb=S.el.querySelector("#bdMobileBody");var sel={log:"#bdLogBox",storage:"#bdMobileBody .bd-pane__storage",chats:"#bdChatList",apikeys:"#bdApiKeys",modelsettings:"#bdMetaSettings",advanced:"#bdMetaSettings",kaju:"#bdKajuBox"}[page];var openAt=function(){if(!mb)return;mb.scrollTop=0;var t=sel&&S.el.querySelector(sel);if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"});mb.scrollTop=0;};openAt();requestAnimationFrame(openAt);}
   }
   function mobileCollapse() {
     if(!S||!mobileComposer()||!S.panel)return;
@@ -4927,17 +4948,118 @@
     el.title = "Context " + shown + "% (" + source +
       (used != null && limit ? ", " + used + " / " + limit + " tokens" : "") + ")";
   }
-  // Meta models run server-side only: Assist POSTs to /api/meta on the
-  // Cloudflare Worker, which holds the META_API_KEY secret. No API key
-  // is entered or stored in this browser. Only the chosen model, effort
-  // and model settings persist locally (studylab:meta-server-v1).
+  // User API keys (2026-12-27): no provider key lives on Cloudflare.
+  // Each provider key is entered in Settings, stored only in this
+  // browser (localStorage studylab:api-keys-v1, masked password
+  // fields, never logged), and sent per-request in the
+  // x-user-api-key header to the Worker, which forwards it to that
+  // provider and stores nothing. The picker shows ONLY providers
+  // whose key is saved; with no key at all it says "Please enter
+  // your API in settings" and no model is selectable.
   var META_MODELS = ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"];
+  var PROVIDERS = [
+    { id: "meta", label: "Meta", models: META_MODELS, tile: "\u221e" },
+    { id: "claude", label: "Claude", models: ["claude-sonnet-4-5"], tile: "C" },
+    { id: "gemini", label: "Gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], tile: "G" },
+    { id: "chatgpt", label: "ChatGPT", models: ["gpt-5-mini"], tile: "\u25cd" }
+  ];
+  var ALL_MODELS = PROVIDERS.reduce(function (a, x) { return a.concat(x.models); }, []);
+  var API_KEYS_KEY = "studylab:api-keys-v1";
+  var apiKeyDrafts = {}; // unsaved typed keys, memory only, never logged
+  function apiKeys() {
+    try {
+      var v = JSON.parse(localStorage.getItem(API_KEYS_KEY) || "{}"), out = {};
+      if (v && typeof v === "object") PROVIDERS.forEach(function (x) {
+        var k = typeof v[x.id] === "string" ? v[x.id].trim() : "";
+        if (k) out[x.id] = k;
+      });
+      return out;
+    } catch (e) { return {}; }
+  }
+  function providerKey(id) { return apiKeys()[id] || ""; }
+  function providerOfModel(model) {
+    return PROVIDERS.filter(function (x) { return x.models.indexOf(model) >= 0; })[0] || null;
+  }
+  function savedProviders() {
+    var keys = apiKeys();
+    return PROVIDERS.filter(function (x) { return !!keys[x.id]; });
+  }
+  function selectedProvider() { return providerOfModel(metaSel().model); }
+  function selectedKey() {
+    var p = selectedProvider();
+    return p ? providerKey(p.id) : "";
+  }
+  function setApiKey(id, value) {
+    var keys = apiKeys(), v = String(value || "").trim();
+    if (v) keys[id] = v; else delete keys[id];
+    try {
+      if (Object.keys(keys).length) localStorage.setItem(API_KEYS_KEY, JSON.stringify(keys));
+      else localStorage.removeItem(API_KEYS_KEY);
+    } catch (e) {}
+    // Keep the selection usable: if its provider lost its key and
+    // another provider still has one, select that provider's first
+    // model. With no key at all the picker shows the enter-API row.
+    if (!selectedKey()) {
+      var first = savedProviders()[0];
+      if (first) saveMetaSel({ model: first.models[0] });
+    }
+  }
+  function paintApiKeys(force) {
+    var box = S && S.el && S.el.querySelector("#bdApiKeys");
+    if (!box) return;
+    if (!force && box.contains && box.contains(document.activeElement)) return; // keep typing
+    var keys = apiKeys();
+    box.innerHTML = '<p class="bd-pane__sec">API Keys</p>' +
+      '<div class="bd-pane__storage bd-apikeys">' +
+      '<p class="bd-apikeys__note">Keys stay in this browser (local storage), masked, and are sent only with your own model requests \u2014 never logged, never stored on the server. The picker shows only providers whose key is saved.</p>' +
+      '<p class="bd-apikeys__sec">Providers</p>' +
+      '<div class="bd-apikeys__card">' +
+      PROVIDERS.map(function (x) {
+        var saved = !!keys[x.id], draft = apiKeyDrafts[x.id] || "";
+        return '<div class="bd-apikey">' +
+          '<div class="bd-apikey__head"><span class="bd-apikey__tile is-' + x.id + '" aria-hidden="true">' + E(x.tile) + '</span>' +
+          '<span class="bd-apikey__txt"><b>' + E(x.label) + '</b>' +
+          '<small>' + E(x.models.join(" \u00b7 ")) + '</small>' +
+          '<small class="' + (saved ? "is-saved" : "is-missing") + '">' + (saved ? "Key saved" : "No key saved") + '</small></span></div>' +
+          '<div class="bd-apikey__edit">' +
+          '<input type="password" data-api-key-input="' + x.id + '" autocomplete="off" autocapitalize="off" spellcheck="false" ' +
+          'placeholder="' + (saved ? "New key" : "Paste API key") + '" aria-label="' + E(x.label) + ' API key" value="' + E(draft) + '">' +
+          '<button type="button" class="bd-apikey__save" data-bd="api-key-save" data-provider="' + x.id + '">Save</button>' +
+          (saved ? '<button type="button" class="bd-apikey__clear" data-bd="api-key-clear" data-provider="' + x.id + '">Clear</button>' : "") +
+          '</div></div>';
+      }).join("") +
+      '</div></div>';
+    if (mobileComposer() && box.querySelectorAll) box.querySelectorAll("input,button").forEach(function (field) { field.setAttribute("form", "bdDetachedSettings"); });
+  }
+  function saveApiKeyFromField(id) {
+    var prov = PROVIDERS.filter(function (x) { return x.id === id; })[0];
+    if (!prov || !S || !S.el) return;
+    var field = S.el.querySelector('[data-api-key-input="' + id + '"]');
+    var value = field ? String(field.value || "").trim() : "";
+    if (!value) { setStatus("Paste the " + prov.label + " API key first, then Save."); if (field) field.focus(); return; }
+    if (value.length > 512 || /\s/.test(value)) { setStatus("That does not look like an API key (no spaces). Check and Save again."); return; }
+    delete apiKeyDrafts[id];
+    setApiKey(id, value);
+    if (field) field.value = "";
+    blog("state", "API key saved for " + prov.label + " (value not logged)");
+    setStatus(prov.label + " API key saved in this browser. Its models are now in the picker.");
+    paintApiKeys(true); paintModel(); paintMobileSettingsHome(); paintMetaSettings(true);
+  }
+  function clearApiKey(id) {
+    var prov = PROVIDERS.filter(function (x) { return x.id === id; })[0];
+    if (!prov) return;
+    delete apiKeyDrafts[id];
+    setApiKey(id, "");
+    blog("state", "API key cleared for " + prov.label);
+    setStatus(prov.label + " API key cleared from this browser.");
+    paintApiKeys(true); paintModel(); paintMobileSettingsHome(); paintMetaSettings(true);
+  }
   var META_SEL_KEY = "studylab:meta-server-v1";
   var META_OLD_KEY = "studylab:meta-local-v1"; // pre-Cloudflare local-key record
   function metaSel() {
     try {
       var v = JSON.parse(localStorage.getItem(META_SEL_KEY) || "null");
-      if (v && META_MODELS.indexOf(v.model) < 0) {
+      if (v && ALL_MODELS.indexOf(v.model) < 0) {
         // Saved model no longer exists (removed provider): fall back to
         // a Meta model, keeping the saved effort/settings.
         v = { model: "muse-spark-1.3", effort: v.effort || "low",
@@ -4950,7 +5072,7 @@
         var old = JSON.parse(localStorage.getItem(META_OLD_KEY) || "null");
         if (old) {
           if (old.model === "muse-ember-1.0") old.model = "muse-ember-1.1";
-          v = { model: META_MODELS.indexOf(old.model) >= 0 ? old.model : "muse-spark-1.3",
+          v = { model: ALL_MODELS.indexOf(old.model) >= 0 ? old.model : "muse-spark-1.3",
                 effort: old.effort || "low", settings: old.settings || {} };
         } else v = { model: "muse-spark-1.3", effort: "low", settings: {} };
         try { localStorage.setItem(META_SEL_KEY, JSON.stringify(v)); } catch (e) {}
@@ -5011,7 +5133,7 @@
     }).join("");
     box.innerHTML = '<p class="bd-pane__sec">Model settings</p>' +
       '<div class="bd-pane__storage bd-meta-settings">' +
-      '<p><b>' + E(lm.model) + '</b></p>' +
+      '<p><b>' + E(lm.model) + '</b>' + (providerOfModel(lm.model) ? ' \u00b7 ' + E(providerOfModel(lm.model).label) + (providerKey(providerOfModel(lm.model).id) ? '' : ' \u00b7 no API key saved') : '') + '</p>' +
       '<label>Temperature<input data-meta-set="temperature" type="number" min="0" max="2" step="0.1" value="' + set.temperature + '"></label>' +
       '<label>Max tokens<input data-meta-set="max_output_tokens" type="number" min="64" max="32000" step="1" value="' + set.max_output_tokens + '"></label>' +
       '<label>Top P<input data-meta-set="top_p" type="number" min="0" max="1" step="0.05" value="' + set.top_p + '"></label>' +
@@ -5020,7 +5142,7 @@
         (set.stream ? " checked" : "") + '>Streaming</label>' +
       '<label class="bd-meta-settings__row"><input data-meta-set="web_search" type="checkbox"' +
         (set.web_search ? " checked" : "") + '>Web search</label>' +
-      (set.web_search ? '<p>Web search on: Meta search grounding; the model decides when to search and sources are listed under the answer.</p>' : "") +
+      (set.web_search ? '<p>Web search on: provider search grounding where supported; the model decides when to search and sources are listed under the answer.</p>' : "") +
       '<button type="button" class="bd-chip bd-meta-adv__toggle" data-bd="meta-advanced" aria-expanded="' + adv + '">Advanced ' + (adv ? "\u2212" : "+") + "</button>" +
       (adv ?
         '<div class="bd-meta-adv">' +
@@ -5643,66 +5765,48 @@
   }
   function paintModel() {
     var btn = S && S.el && S.el.querySelector(".bd-modelbtn"); if (!btn) return;
-    var pick = boardPick(), info = S.modelInfo || (window.SL && SL.assist && SL.assist.modelInfo ? SL.assist.modelInfo() : null);
-    if (!S.modelFetch && (!S.modelFetchedAt || Date.now() - S.modelFetchedAt >= 5000)) {
-      var modelMine = S, owner = SLSync.capture();
-      if (SLSync.current(owner)) {
-        S.modelFetch = true;
-        S.modelFetchedAt = Date.now();
-        fetch("/api/tutor?info=1&for=assist", { credentials: "same-origin", cache: "no-store", headers: { "x-assist-owner": String(owner.id) } })
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (j) {
-            if (!j || S !== modelMine || !SLSync.current(owner)) return;
-            S.modelInfo = { model: j.model || "", choices: j.choices || { models: [], efforts: [] }, providers: j.providers || [] };
-            if (SL.assist && SL.assist.setSharedModelInfo) SL.assist.setSharedModelInfo(S.modelInfo);
-            paintModel();
-          }).catch(function () {}).finally(function () { modelMine.modelFetch = false; });
-      }
-    }
-    // The standalone provider request always uses this selection.
-    // Never let a stale shared site preference mask it, and always
-    // label the button with the actual selected model so the picker
-    // stays visible and switchable for every model.
-    var name = metaSel().model;
+    // Picker shows ONLY providers/models whose API key is saved in
+    // Settings. No key at all: no model rows, one disabled row
+    // "Please enter your API in settings".
+    var saved = savedProviders(), hasKey = saved.length > 0;
+    var sel = metaSel(), selProv = providerOfModel(sel.model);
+    var selUsable = !!(selProv && providerKey(selProv.id));
+    var name = hasKey ? sel.model : "Please enter your API in settings";
     btn.querySelector(".bd-model-name").textContent = name;
-    btn.title = "Model: " + name; btn.setAttribute("aria-label", btn.title);
+    btn.title = hasKey ? "Model: " + name + (selProv ? " (" + selProv.label + ")" : "") : name;
+    btn.setAttribute("aria-label", btn.title);
     btn.setAttribute("aria-expanded", String(!!S.modelpop));
-    var pop = S.el.querySelector("#bdModelPop"); if (!pop) return;
-    // Server choices.models may be plain id strings (worker /api/tutor
-    // info) or {id,name} objects. Normalise, drop empties/dupes, and
-    // drop the Meta ids: they are rendered once below with their
-    // data-bd-meta-model handler. String entries used to become blank
-    // rows (m.id/m.name undefined) — the giant empty picker middle.
-    var seenModel = {};
-    var models = (info && info.choices && Array.isArray(info.choices.models) ? info.choices.models : [])
-      .map(function (m) { return typeof m === "string" ? { id: m, name: m } : m; })
-      .filter(function (m) { if (!m || !m.id || META_MODELS.indexOf(m.id) >= 0 || seenModel[m.id]) return false; seenModel[m.id] = 1; return true; });
     var brand = btn.querySelector(".bd-model-brand");
-    btn.classList.toggle("is-meta-model", true);
-    if (brand) brand.hidden = false;
+    var showBrand = !!(hasKey && selUsable && selProv.id === "meta");
+    btn.classList.toggle("is-meta-model", showBrand);
+    if (brand) brand.hidden = !showBrand;
     var choice = {values:["low","medium","high","max"],value:standaloneEffort()};
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
     if (effortChip && effortBtn && effortMenu) {
-      effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy;
+      effortChip.hidden = !choice.values.length; effortBtn.disabled = !!S.busy || !hasKey;
       effortBtn.querySelector(".kc-effort-label").textContent = effortName(choice.value);
       effortBtn.setAttribute("aria-label","Reasoning effort: "+effortName(choice.value));
       var html = '<div class="kc-menu-heading">Reasoning effort</div><div class="kc-menu-caption">Faster to deeper reasoning</div>' +
-        choice.values.map(function(v){var on=v===choice.value;return '<button type="button" role="option" tabindex="-1" aria-selected="'+on+'" class="kc-effort-option'+(on?' is-on':'')+'" data-bd-effort-value="'+E(v)+'"><span>'+E(effortName(v))+'</span>'+(on?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join("");
+        choice.values.map(function(v){var on=v===choice.value;return '<button type="button" role="option" tabindex="-1" aria-selected="'+on+'" class="kc-effort-option'+(on?' is-on':'')+'" data-bd-effort-value="'+E(v)+'"><span>'+E(effortName(v))+'</span>'+(on?'<span class="kc-check" aria-hidden="true">\u2713</span>':'')+'</button>';}).join("");
       if(effortMenu._kcHTML!==html){effortMenu.innerHTML=html;effortMenu._kcHTML=html;}
       S.effortChoices=choice.values;
-      if(!choice.values.length||S.busy||S.modelpop) setBoardEffortOpen(false,false);
+      if(!choice.values.length||S.busy||S.modelpop||!hasKey) setBoardEffortOpen(false,false);
     }
+    var pop = S.el.querySelector("#bdModelPop"); if (!pop) return;
     if (!S.modelpop) { pop.hidden = true; pop.innerHTML = ""; return; }
-    var provs = (info && info.providers ? info.providers : []).filter(function (x) { return x.id !== "auto"; })
-      .map(function (x) { return { prov: x.id, name: x.label || x.id, sub: x.available ? (x.model || "Ready") : "Not set up on the server", dis: !x.available }; });
     pop.hidden = false;
-    pop.innerHTML = (models.length || provs.length ? [{ id: "", name: "Auto", sub: "Site default" }] : []).concat(provs).concat(models.map(function (m) { return { id: m.id, name: m.name || m.id, sub: m.id }; }))
-      .map(function (r) { var on = r.prov ? !!(pick && pick.provider === r.prov) : !(pick && pick.provider) && ((pick && pick.model) || "") === r.id;
-        return '<button type="button" role="option" aria-selected="' + on + '"' + (r.dis ? " disabled" : "") + ' class="bd-modelopt' + (on ? " is-on" : "") + '" ' + (r.prov ? 'data-bd-provider="' + E(r.prov) + '"' : 'data-bd-model="' + E(r.id) + '"') + '><b>' + E(r.name) + "</b><small>" + E(r.sub) + "</small></button>"; }).join("") +
-      META_MODELS.map(function (m) { var on = metaSel().model === m;
-        return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
-          ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-meta-model="' + E(m) + '"><b>' + E(m) +
-          '</b><small>Meta via Cloudflare /api/meta</small></button>'; }).join("") +
+    if (!hasKey) {
+      pop.innerHTML = '<button type="button" role="option" aria-selected="false" disabled class="bd-modelopt bd-modelopt--nokey">' +
+        '<b>Please enter your API in settings</b><small>Settings \u203a API Keys \u2014 Meta, Claude, Gemini or ChatGPT</small></button>';
+      return;
+    }
+    pop.innerHTML = saved.map(function (prov) {
+        return '<p class="bd-modelpop__sec">' + E(prov.label) + '</p>' +
+          prov.models.map(function (m) { var on = sel.model === m;
+            return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
+              ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-model-choice="' + E(m) + '"><b>' + E(m) +
+              '</b><small>' + E(prov.label) + ' \u00b7 your API key</small></button>'; }).join("");
+      }).join("") +
       '<div class="bd-mobile-only bd-mobile-effort"><b>Reasoning effort</b><div role="group" aria-label="Reasoning effort">' + ["low","medium","high","max"].map(function(v){return '<button type="button" data-bd-effort-value="'+v+'" aria-pressed="'+(standaloneEffort()===v)+'"'+(S.busy?' disabled':'')+'>'+effortName(v)+'</button>';}).join("") + '</div></div>';
   }
   function errorText(j) { // plain words for every failure shape; never a raw code
@@ -5733,8 +5837,8 @@
       return "You have used today\u2019s " + (j.limit || "") + " AI answers. They come back tomorrow (the admin can raise the limit). The demos below still work offline.";
     if (j._status === 401) return "Your login has ended. Reload the page and log in again.";
     if (j._status === 403) return "The admin turned AI off for your account.";
-    if (e === "not-configured" || /GEMINI_API_KEY|api[_ ]?key (is )?(missing|invalid|not)/i.test(e))
-      return "AI is not connected yet \u2014 the Gemini key is not set up on the server. Site owner: add GEMINI_API_KEY as a Cloudflare Pages secret, then redeploy. The demos below still work offline.";
+    if (e === "not-configured" || e === "api_key_required" || /api[_ ]?key (is )?(missing|invalid|not)/i.test(e))
+      return "Please enter your API in settings \u2014 Settings \u203a API Keys, then Retry.";
     if (j._status === 413) return "That was too long to send. Ask about a smaller part.";
     if (e && /\s/.test(e) && !/^[a-z_]+$/.test(e)) {
       var cleanE = stripMarkers(e);
@@ -6366,10 +6470,64 @@
         stream: set.stream };
       var advanced=window.SLMetaPlayground.extras(payload,set,!!body.boardMode);
       advanced.notes.forEach(function(note){blog("model-settings",note);});
+      var reqProv = providerOfModel(lm.model) || PROVIDERS[0];
+      var reqKey = providerKey(reqProv.id);
+      // Direct provider call from the browser with the user's
+      // Settings key where CORS allows (Claude/Gemini/Meta). ChatGPT
+      // (OpenAI) does not allow browser CORS, and any direct call
+      // blocked by CORS falls back once per session to the stateless
+      // /api/provider proxy, which forwards the key per-request and
+      // stores/logs nothing. A CORS preflight failure means the
+      // provider never received the request, so fallback cannot
+      // double-spend credits. Harness (payload/collector) is identical.
+      function normalizeProviderResponse(r, attemptPayload) {
+        var pc = window.SLProviderClient;
+        if (!pc || (reqProv.id !== "claude" && reqProv.id !== "gemini")) return r;
+        if (!r.ok) {
+          return r.text().then(function (t) {
+            var detail = "";
+            try { var j = JSON.parse(t); detail = (j.error && j.error.message) || j.message || ""; }
+            catch (e) { detail = t; }
+            var hint = (r.status === 401 || r.status === 403)
+              ? " Check the " + reqProv.label + " API key in Settings." : "";
+            return new Response(JSON.stringify({ error: { message:
+              pc.cleanKeyMessage(detail || (reqProv.label + " API request failed (HTTP " + r.status + ")."), reqKey) + hint } }),
+              { status: r.status, headers: { "content-type": "application/json" } });
+          });
+        }
+        if (attemptPayload.stream !== false && r.body) {
+          return new Response(pc.translateStream(reqProv.id, r.body),
+            { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        return r.json().then(function (j) {
+          return new Response(JSON.stringify(pc.translateJson(reqProv.id, j)),
+            { status: 200, headers: { "content-type": "application/json" } });
+        });
+      }
+      function proxyAttempt(attemptPayload) {
+        return fetch("/api/provider", { method: "POST",
+          headers: { "content-type": "application/json",
+            "x-provider": reqProv.id, "x-user-api-key": reqKey },
+          body: JSON.stringify(attemptPayload), signal: ctrl ? ctrl.signal : undefined });
+      }
+      function providerAttempt(attemptPayload) {
+        var pc = window.SLProviderClient;
+        var blocked = false;
+        try { blocked = sessionStorage.getItem("studylab:direct-blocked:" + reqProv.id) === "1"; } catch (e) {}
+        if (!pc || reqProv.id === "chatgpt" || blocked) return proxyAttempt(attemptPayload);
+        var direct = pc.upstreamRequest(reqProv.id, attemptPayload, reqKey, { direct: true });
+        return fetch(direct.url, { method: "POST", headers: direct.headers,
+            body: JSON.stringify(direct.body), signal: ctrl ? ctrl.signal : undefined })
+          .then(function (r) { return normalizeProviderResponse(r, attemptPayload); })
+          .catch(function (err) {
+            if (err && err.name === "AbortError") throw err;
+            try { sessionStorage.setItem("studylab:direct-blocked:" + reqProv.id, "1"); } catch (e) {}
+            blog("state", "direct " + reqProv.label + " call blocked/unreachable; using stateless proxy fallback (key forwarded per-request, not stored)");
+            return proxyAttempt(attemptPayload);
+          });
+      }
       function metaAttempt(attemptPayload){
-        return fetch("/api/meta", { method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(attemptPayload), signal: ctrl ? ctrl.signal : undefined })
+        return providerAttempt(attemptPayload)
           .then(async function (r) {
             var collector=window.SLMetaPlayground.collector(),t="",j=null;
             var contentType=r.headers&&r.headers.get?r.headers.get("content-type")||"":"",
@@ -6392,8 +6550,8 @@
             } else {
               j=await r.json().catch(function(){return {};});collector.response(j);
               if(!r.ok){
-                var reason=j.error==="meta_key_not_configured"||r.status===501?"Meta API key not configured.":
-                  (j.error&&(j.error.message||j.error))?blogRedact(String(j.error.message||j.error),250):"Meta API request failed (HTTP "+r.status+").";
+                var reason=j.error==="api_key_required"||r.status===501?"Please enter your API in settings":
+                  (j.error&&(j.error.message||j.error))?blogRedact(String(j.error.message||j.error),250):reqProv.label+" API request failed (HTTP "+r.status+"). Check the API key in Settings.";
                 diag("model call failed",reason);
                 return {final:{_status:r.status||502,error:"model_failed",reason:reason}};
               }
@@ -6461,7 +6619,7 @@
           if(!attempt.empty)return attempt.final;
         }
         var res=attempt.result||{};
-        var emptyReason="Meta API returned no text after "+tries+" attempt(s) (HTTP "+attempt.status+
+        var emptyReason=reqProv.label+" API returned no text after "+tries+" attempt(s) (HTTP "+attempt.status+
           ", model "+lm.model+", effort "+effort+
           (res.status?", response "+res.status:"")+
           (res.incompleteReason?", "+res.incompleteReason:"")+
@@ -6846,6 +7004,16 @@
         return true;
       }
     }
+    if (!selectedKey()) {
+      // No usable API key: never call a provider, keep the draft,
+      // and take the user straight to Settings > API Keys.
+      blog("state", "ask blocked: no API key saved for selected provider");
+      setStatus("Please enter your API in settings");
+      if (mobileComposer()) { setPanel(true); mobilePage("apikeys"); }
+      else { setPanel(true); setPane(true); paintApiKeys(true); }
+      paintModel();
+      return false;
+    }
     var shownQ=q;
     // The model receives the user's wording; no quiz/outline/critique/greeting
     // policy intercepts or rewrites it.
@@ -7087,7 +7255,7 @@
             '<button type="button" class="bd-pane__new" data-bd="newchat">' + ico("pen-square") + "<span>New chat</span></button>" +
             '<p class="bd-pane__sec">Chats</p>' +
             '<div class="bd-pane__list" id="bdChatList"></div>' +
-            '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
+            '<div id="bdApiKeys"></div>' + '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
             '<div class="bd-pane__foot">' +
               '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + ico("board") + "<span>Board</span></button>" +
             "</div>" +
@@ -7241,10 +7409,14 @@
       }
     }, true);
     elInner.addEventListener("input", function (e) {
+      var keyField = e.target && e.target.getAttribute && e.target.getAttribute("data-api-key-input");
+      if (keyField) { apiKeyDrafts[keyField] = e.target.value; return; }
       if (S && e.target && e.target.id === "bdIn") { paintSlashPop(); paintCtx(); paintComposer(); saveNow(); }
     });
     elInner.addEventListener("keydown", function (e) {
       if (paceKey(e)||boardEffortKey(e)) return; if(S&&S.pacepop&&e.key==="Escape"){e.preventDefault();setPacePop(false,true);return;}
+      var keyInput = e.target.getAttribute && e.target.getAttribute("data-api-key-input");
+      if (keyInput && e.key === "Enter") { e.preventDefault(); saveApiKeyFromField(keyInput); return; }
       var ren = e.target.closest && e.target.closest("[data-bd-rename-input]");
       if (ren && e.key === "Enter") { e.preventDefault(); commitRename(ren.getAttribute("data-bd-rename-input"), ren.value); return; }
       if (ren && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); S.renaming = null; paintChats(); return; }
@@ -7446,21 +7618,24 @@
       if (metaToolRem) { var curTR = metaSettings(metaSel());
         curTR.tools.splice(+metaToolRem.getAttribute("data-i"), 1);
         saveMetaSettings({ tools: curTR.tools }); paintMetaSettings(true); return; }
-      var metaModel = e.target.closest("[data-bd-meta-model]");
+      var metaModel = e.target.closest("[data-bd-model-choice],[data-bd-meta-model]");
       if (metaModel && !metaModel.disabled) {
-        saveMetaSel({ model: metaModel.getAttribute("data-bd-meta-model") });
+        var chosen = metaModel.getAttribute("data-bd-model-choice") || metaModel.getAttribute("data-bd-meta-model");
+        var chosenProv = providerOfModel(chosen);
+        if (!chosenProv || !providerKey(chosenProv.id)) {
+          S.modelpop = false; paintModel();
+          setStatus("Please enter your API in settings");
+          return;
+        }
+        saveMetaSel({ model: chosen });
         S.modelpop = false; paintModel(); paintMetaSettings(); paintMobileComposer();
-        setStatus("Assist will use " + metaSel().model + " via Cloudflare /api/meta.");
+        setStatus("Assist will use " + metaSel().model + " (" + chosenProv.label + ", your API key).");
         return;
       }
       var eo = e.target.closest("[data-bd-effort-value]");
       if (eo) { var value=eo.getAttribute("data-bd-effort-value");
         if(S.effortChoices&&S.effortChoices.indexOf(value)>=0)chooseStandaloneEffort(value);
         setBoardEffortOpen(false,!mobileComposer()); paintModel(); return; }
-      var mo = e.target.closest("[data-bd-model]");
-      if (mo) { if (window.SL && SL.assist && SL.assist.setModel) SL.assist.setModel(mo.getAttribute("data-bd-model")); S.modelpop = false; paintModel(); return; }
-      var mp = e.target.closest("[data-bd-provider]");
-      if (mp && !mp.disabled) { if (window.SL && SL.assist && SL.assist.setProvider) SL.assist.setProvider(mp.getAttribute("data-bd-provider")); S.modelpop = false; paintModel(); return; }
       var b = e.target.closest("[data-bd]"); if (!b) return;
       var act = b.getAttribute("data-bd");
       if (act === "log-export") {
@@ -7487,6 +7662,9 @@
       else if (act === "mobile-gear") { mobilePage(S.mobilePage?"":"settings"); return; }
       else if (act === "mobile-back") { mobilePage(S.mobilePage==="settings"?"":"settings"); return; }
       else if (act === "mobile-chats") { mobilePage("chats"); return; }
+      else if (act === "mobile-apikeys") { mobilePage("apikeys"); return; }
+      else if (act === "api-key-save") { saveApiKeyFromField(b.getAttribute("data-provider")); return; }
+      else if (act === "api-key-clear") { clearApiKey(b.getAttribute("data-provider")); return; }
       else if (act === "mobile-modelsettings") { mobilePage("modelsettings"); return; }
       else if (act === "mobile-advanced") { mobilePage("advanced"); return; }
       else if (act === "mobile-storage") { mobilePage("storage"); return; }

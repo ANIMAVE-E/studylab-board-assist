@@ -1,4 +1,4 @@
-// Regression tests for Cloudflare Worker API routes (/api/meta, /api/tutor, /api/assist-boards)
+// Regression tests for Cloudflare Worker API routes (/api/provider + /api/meta alias, /api/tutor, /api/assist-boards)
 // and learner-turn classification cases from real board sessions.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -7,31 +7,36 @@ import worker from '../../worker.js'
 
 const assets = { fetch: () => new Response('asset-ok', { status: 200 }) }
 const envNoKey = { ASSETS: assets }
-const envWithKey = { META_API_KEY: 'test-meta-key', ASSETS: assets }
+const envWithKey = { ASSETS: assets } // no server provider key anymore
 
-// 1. /api/meta health check and missing-key guard
-let res = await worker.fetch(new Request('https://example.test/api/meta'), envNoKey)
+// 1. User API keys: no server key; per-request x-user-api-key only.
+let res = await worker.fetch(new Request('https://example.test/api/provider'), envNoKey)
 assert.equal(res.status, 200)
-assert.equal((await res.json()).configured, false)
+const health = await res.json()
+assert.equal(health.configured, false)
+assert.equal(health.userKeyRequired, true)
+assert.deepEqual(health.providers.map((x) => x.id), ['meta', 'claude', 'gemini', 'chatgpt'])
+assert.ok(health.providers.every((x) => x.available === false && x.userKey === true))
 
 res = await worker.fetch(new Request('https://example.test/api/meta'), envWithKey)
 assert.equal(res.status, 200)
-const metaHealth = await res.json()
-assert.equal(metaHealth.configured, true)
-assert.ok(metaHealth.models.includes('muse-spark-1.3'))
+assert.equal((await res.json()).configured, false)
 
 res = await worker.fetch(new Request('https://example.test/api/meta', { method: 'POST', body: '{}' }), envNoKey)
-assert.equal(res.status, 501)
+assert.equal(res.status, 401)
+assert.equal((await res.json()).error, 'api_key_required')
 
-res = await worker.fetch(new Request('https://example.test/api/meta', { method: 'POST', body: '{bad' }), envWithKey)
+res = await worker.fetch(new Request('https://example.test/api/meta', { method: 'POST', body: '{bad',
+  headers: { 'x-user-api-key': 'fake-test-key' } }), envWithKey)
 assert.equal(res.status, 400)
 
 // 2. /api/tutor info/fallback (no 404 console errors on Worker)
 res = await worker.fetch(new Request('https://example.test/api/tutor?info=1&for=assist'), envWithKey)
 assert.equal(res.status, 200)
 const tutorInfo = await res.json()
-assert.equal(tutorInfo.mode, 'worker-meta')
-assert.equal(tutorInfo.providers[0].available, true)
+assert.equal(tutorInfo.mode, 'user-api-keys')
+assert.equal(tutorInfo.providers.length, 4)
+assert.ok(tutorInfo.providers.every((x) => x.available === false))
 assert.deepEqual(tutorInfo.choices.efforts, ['low', 'medium', 'high', 'max'])
 
 res = await worker.fetch(new Request('https://example.test/api/tutor', { method: 'POST', body: '{}' }), envWithKey)

@@ -180,8 +180,9 @@
 [data-theme="dark"]{
   color-scheme: dark;
 
-  --bg:#151413;
-  --surface:#1F1D1B;
+  /* Night mode is pure AMOLED black: page #000, cards near-black. */
+  --bg:#000000;
+  --surface:#0A0A0A;
   --surface-tint:#2A2826;
   --ink:#F4EFE6;
   --ink-muted:#A39B8F;
