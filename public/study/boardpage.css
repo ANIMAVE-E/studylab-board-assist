@@ -3170,3 +3170,122 @@ body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;m
   .bd-form .bd-shelf .bd-modelbtn .bd-model-name{max-width:44vw}
   .bd-form .bd-shelf .bd-modelbtn.is-nokey .bd-model-name{font-size:11.5px}
 }
+
+/* Pane-open composer hide + left pane matches composer + settings
+   subview polish (2026-12-27, React preview checked at 390px first).
+   Original composer card design intact: no composer design rules here,
+   only hiding the whole form while the left pane is open. Pane cards
+   reuse the composer's surface/edge/radius/shadow language; AMOLED
+   night stays pure black with near-black cards. Presentation only:
+   every handler, id and data-* unchanged. */
+@media (min-width:900px){
+  .bd-chat .bd-form{transition:opacity .22s ease,transform .22s ease,visibility .22s ease}
+  .bd-chat.is-pane .bd-form{opacity:0;visibility:hidden;pointer-events:none;transform:translateY(10px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .bd-chat .bd-form{transition:none}
+}
+/* left pane in composer style */
+.bd-pane{--pane-composer-bg:var(--surface);--pane-composer-edge:var(--border-soft);
+  --pane-composer-shadow:var(--shadow-card);--pane-composer-hover:var(--hover)}
+[data-theme="dark"] .bd-pane{--pane-composer-bg:linear-gradient(145deg,#141414,#0a0a0a);
+  --pane-composer-edge:#262626;--pane-composer-hover:#1c1c1c;
+  --pane-composer-shadow:0 8px 28px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.03);
+  background:linear-gradient(160deg,#101010,#050505);border-right:1px solid #262626}
+.bd-pane nav{padding:16px 12px calc(16px + env(safe-area-inset-bottom,0px));gap:10px}
+.bd-pane__head{min-height:44px;padding:0 6px}
+.bd-pane__head b{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.bd-pane__close{width:38px;height:38px;border-radius:12px}
+.bd-pane__new,.bd-pane__replay,.bd-pane__nav{min-height:48px;border-radius:16px;
+  border:1px solid var(--pane-composer-edge);background:var(--pane-composer-bg);
+  box-shadow:var(--pane-composer-shadow);justify-content:center;padding:0 16px;
+  font-size:14.5px;font-weight:650}
+.bd-pane__new::after,.bd-pane__nav::after{display:none}
+.bd-pane__new:hover:not(:disabled),.bd-pane__nav:hover,.bd-pane__replay:hover{
+  border-color:color-mix(in srgb,var(--accent) 45%,var(--pane-composer-edge))}
+.bd-pane__sec,.bd-pane__g{margin:14px 6px 2px;font-size:11px;font-weight:700;
+  letter-spacing:.13em;text-transform:uppercase;color:var(--ink-muted)}
+.bd-pane__list{display:flex;flex-direction:column;gap:8px;padding:2px}
+.bd-pane__i{min-height:60px;border-radius:16px;border:1px solid var(--pane-composer-edge);
+  background:var(--pane-composer-bg);box-shadow:var(--pane-composer-shadow);
+  align-items:center;padding:4px 6px 4px 0;box-sizing:border-box}
+.bd-pane__i:hover{border-color:color-mix(in srgb,var(--ink) 22%,var(--pane-composer-edge))}
+.bd-pane__i.is-on{background:linear-gradient(color-mix(in srgb,var(--accent) 13%,transparent),color-mix(in srgb,var(--accent) 13%,transparent)),var(--pane-composer-bg);
+  border-color:color-mix(in srgb,var(--accent) 45%,var(--pane-composer-edge));box-shadow:var(--pane-composer-shadow)}
+.bd-pane__b{padding:8px 4px 8px 14px;min-width:0}
+.bd-pane__b b{font-size:14.5px;font-weight:600}
+.bd-pane__b small{font-size:12px;margin-top:2px}
+.bd-pane__x{width:38px;height:40px;border-radius:12px;opacity:.8}
+.bd-pane__ren{min-height:46px;border-radius:12px;margin:6px;border:1px solid var(--pane-composer-edge)}
+.bd-pane__storage{margin:2px;padding:14px;border-radius:16px;
+  border:1px solid var(--pane-composer-edge);background:var(--pane-composer-bg);
+  box-shadow:var(--pane-composer-shadow);box-sizing:border-box}
+.bd-pane__storage p{font-size:12.5px;line-height:1.55}
+.bd-pane__storage-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.bd-pane__storage-acts .bd-chip,.bd-pane .bd-meta-adv .bd-chip{min-height:44px;
+  border-radius:13px;padding:6px 10px;justify-content:center;text-align:center;
+  border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 6%,transparent);box-sizing:border-box}
+.bd-pane__storage>.bd-chip{width:100%;min-height:44px;border-radius:13px;justify-content:center}
+.bd-pane__foot{gap:8px}
+/* settings subviews: Model / Advanced / API Keys / Live log / Storage /
+   Chats / Connect — one grouped-card language everywhere */
+.bd-pane .bd-meta-settings{display:flex;flex-direction:column;gap:12px}
+.bd-pane .bd-meta-settings label{display:flex;flex-direction:column;gap:6px;
+  font-size:13px;font-weight:600}
+.bd-pane .bd-meta-settings input[type="number"],.bd-pane .bd-meta-settings select,
+.bd-pane .bd-meta-settings textarea,.bd-pane .bd-meta-adv input,
+.bd-pane .bd-meta-adv select,.bd-pane .bd-meta-adv textarea{
+  min-height:46px;border-radius:13px;border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 4%,transparent);color:var(--ink);
+  padding:10px 13px;font:inherit;font-size:14px;box-sizing:border-box;width:100%}
+.bd-pane .bd-meta-settings input:focus-visible,.bd-pane .bd-meta-settings select:focus-visible,
+.bd-pane .bd-meta-settings textarea:focus-visible{outline:2px solid var(--accent);border-color:var(--accent)}
+.bd-pane .bd-meta-settings__row{flex-direction:row!important;align-items:center;
+  min-height:52px;font-size:14.5px;font-weight:550;position:relative}
+.bd-pane .bd-meta-settings__row input{order:2;margin-left:auto;width:22px;height:22px;
+  flex:none;accent-color:var(--accent)}
+.bd-pane .bd-meta-adv{display:flex;flex-direction:column;gap:10px}
+.bd-pane .bd-meta-adv__item{display:flex;flex-direction:column;gap:10px;padding:12px;
+  border-radius:14px;border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.bd-pane .bd-meta-adv__toggle{min-height:44px;border-radius:13px;align-self:stretch;
+  justify-content:center;border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.bd-pane .bd-log__pre{border-radius:14px;padding:12px;font-size:11.5px;line-height:1.55;
+  border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 4%,transparent)}
+[data-theme="dark"] .bd-pane .bd-log__pre{background:#050505;border-color:#1f1f1f}
+#bdKajuBox .bd-pane__storage{display:flex;flex-direction:column;gap:12px}
+#bdKajuBox .bd-kaju-acts{grid-template-columns:minmax(0,1fr)}
+#bdKajuBox .bd-kaju-share{min-height:50px;border-radius:14px;
+  background:var(--accent-fill,#7c5cff);color:#fff;font-weight:650;font-size:14px;border:0}
+#bdKajuBox #bdKajuIn{box-sizing:border-box;width:100%;min-height:46px;border-radius:13px;
+  border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 4%,transparent);color:var(--ink);
+  padding:10px 12px;font:inherit}
+#bdKajuBox #bdKajuChat{padding:10px;border-radius:13px;
+  background:color-mix(in srgb,var(--ink) 5%,transparent);line-height:1.5}
+@media (max-width:899.98px){
+  /* subview cards inside the settings sheet: same radius/padding rhythm */
+  #bdMobileBody{padding:4px 2px 18px;box-sizing:border-box}
+  #bdMobileBody .bd-pane__storage,#bdMobileBody .bd-meta-settings,
+  #bdMobileBody .bd-log{border-radius:20px;padding:14px}
+  #bdMobileBody .bd-pane__i{border-radius:16px;min-height:60px}
+  #bdMobileBody .bd-meta-settings input[type="number"],
+  #bdMobileBody .bd-meta-settings select,#bdMobileBody .bd-meta-settings textarea{
+    font-size:16px}
+  #bdMobileBody .bd-log .bd-pane__storage-acts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #bdMobileBody .bd-apikeys{border:0;box-shadow:none}
+  .bd-set-card{border:1px solid color-mix(in srgb,var(--kc-text) 8%,transparent)}
+  .bd-form .bd-mobile-settings .bd-set-row{min-height:64px}
+  .bd-form .bd-mobile-settings .bd-set-row:focus-visible{
+    outline:2px solid var(--accent);outline-offset:-2px}
+}
+/* pane-open polish fix loop (screenshot-checked): readable New chat,
+   styled storage primary chip, more room for chat titles */
+.bd-pane__new,.bd-pane__replay,.bd-pane__nav{color:var(--ink)}
+.bd-pane__storage>.bd-chip{border:1px solid var(--pane-composer-edge);
+  background:color-mix(in srgb,var(--ink) 6%,transparent);box-sizing:border-box}
+.bd-pane__x{width:34px}
+.bd-pane__b{padding-left:12px}
