@@ -2851,7 +2851,6 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
   .bd-msg--u .bd-msg__body{border-radius:16px 16px 5px 16px}
   .bd-msg--a .bd-msg__body{border-radius:16px 16px 16px 5px}
   /* composer card + picker menu card: aligned edges, mobile radius */
-  .bd-form{margin:4px 14px 14px;border-radius:22px}
   .bd-form .bd-modelpop{left:0;right:0;width:auto;border-radius:18px}
   .bd-fab{right:26px;width:48px;height:48px;border-radius:16px;box-shadow:0 16px 44px rgba(0,0,0,.4)}
   .bd-status{top:84px;border-radius:999px}
@@ -2962,14 +2961,8 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
    (2026-12-27 screenshot): composer design intact, correct height,
    no overlap/clipping/gap. Mobile only. */
 @media (max-width:899.98px){
-  /* composer card design: original intact, no rules here.
-     Only shelf gap/alignment below. */
-  /* shelf: tight 4px gap, edges aligned exactly with composer card,
-     never behind/overlapping it */
-  .bd.is-sheet .bd-form .bd-shelf{position:relative;z-index:1;margin:4px 0 0;box-sizing:border-box;width:100%}
-  /* vertical dots inside shelf, never clipped at right edge */
-  .bd.is-sheet .bd-shelf .bd-toolbar-dots{position:static;transform:none;flex:none;width:30px;min-width:30px;height:32px;min-height:32px;margin-left:2px;padding:0;display:grid!important;place-items:center}
-  .bd.is-sheet .bd-shelf .bd-toolbar-dots[hidden]{display:none!important}
+  /* composer card + shelf: exact original design restored
+     (pre-PR34, commit 329c8e43) — no overrides here. */
   /* settings sheet: last row (Connect Kaju) subtitle fully visible */
   .bd-form .bd-card.is-mobile-settings .bd-mobile-settings{height:min(80dvh,620px)}
   #bdMobileGrid{padding-bottom:6px;scroll-padding-bottom:6px}

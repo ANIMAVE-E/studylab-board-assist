@@ -10,7 +10,7 @@ for(const a of ['board-ai','mobile-chats','newchat','mobile-modelsettings','mobi
 if(!js.includes('bd-set-label'))throw new Error('missing settings label');
 console.log('board-pane-cards PASS');
 
-for(const s of ['Settings live-test visual fixes','.bd-shelf .bd-toolbar-dots{position:static','margin:4px 0 0','data-meta-set="top_p"','.bd-kaju-share','log:"Live log"'])if(!(css+js).includes(s))throw new Error('missing fix '+s);
+for(const s of ['Settings live-test visual fixes','exact original design restored','data-meta-set="top_p"','.bd-kaju-share','log:"Live log"'])if(!(css+js).includes(s))throw new Error('missing fix '+s);
 if(!js.includes('"advanced"')||!js.includes('Plain chat only'))throw new Error('missing advanced/board-off');
 for(const s of ['Settings subview fixes','data-page="kaju"] .bd-pane{display:none','bd-mobile-settings-head b::after{display:none','white-space:nowrap!important;font-size:12.5px'])if(!css.includes(s))throw new Error('missing subview '+s);
 if(!js.includes('mb.scrollTop=0')||!js.includes('>Export</button>'))throw new Error('missing subview js');
