@@ -4214,7 +4214,8 @@
       chats:'<path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/>',
       log:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 8 4 4-4 4m7 0h3"/>',
       storage:'<path d="M4 7h16v13H4zM2 4h20v3H2zM9 11h6"/>',
-      model:'<path d="M5 7h14M5 12h14M5 17h14M8 5v4m8 1v4m-6 1v4"/>',
+      model:'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3m4-3v3M10 19v3m4-3v3M2 10h3m-3 4h3M19 10h3m-3 4h3"/><circle cx="12" cy="12" r="1.6"/>',
+      advanced:'<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>',
       bot:'<rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/>',
       board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-4 3 2 4-5"/>'
     };
@@ -4234,7 +4235,7 @@
     return '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true">'+parts.join("")+'</svg>';
   }
   function mobileSettingsHTML() {
-    var items=[["board-ai","board","Board On","Drawing connected"],["mobile-chats","chats","Chats","All board chats"],["newchat","newchat","New chat","Start fresh board"],["mobile-modelsettings","model","Model settings","Streaming, web search"],["mobile-advanced","model","Advanced","Temperature, tokens"],["mobile-log","log","Live log","Board actions"],["mobile-storage","storage","Storage","Saved boards"],["mobile-kaju","bot","Connect Kaju","Share link"]];
+    var items=[["board-ai","board","Board On","Drawing connected"],["mobile-chats","chats","Chats","All board chats"],["newchat","newchat","New chat","Start fresh board"],["mobile-modelsettings","model","Model settings","Streaming, web search"],["mobile-advanced","advanced","Advanced","Temperature, tokens"],["mobile-log","log","Live log","Board actions"],["mobile-storage","storage","Storage","Saved boards"],["mobile-kaju","bot","Connect Kaju","Share link"]];
     return '<div class="bd-mobile-grid">'+items.map(function(a){var tail=a[0]==="board-ai"?'<span class="bd-set-toggle" aria-hidden="true"><i></i></span>':'<span class="bd-set-chev" aria-hidden="true">\u203a</span>';return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'" aria-label="'+a[2]+'"><span class="bd-set-ico">'+mobileGlyph(a[1])+'</span><span class="bd-set-txt"><span class="bd-set-label">'+a[2]+'</span><small>'+a[3]+'</small></span>'+tail+'</button>';}).join("")+'</div>';
   }
   function paintMobileComposer() {
@@ -4262,7 +4263,7 @@
     chat.classList.toggle("is-mobile-history",!!S.mobileHistory);
     chat.classList.toggle("is-mobile-drawing",!!S.mobileDrawing);
     if(!mobile){var di=card.querySelector("#bdIn"),db=card.querySelector(".bd-form__bar");if(di)di.inert=false;if(db)db.inert=false;return;}
-    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:"",kaju:"Connect Kaju"};
+    var labels={settings:"Settings",chats:"Chats",modelsettings:"Model settings",advanced:"Advanced",storage:"Storage",log:"Live log",kaju:"Connect Kaju"};
     if(head)head.textContent=labels[page]||"";
     var back=S.el.querySelector('[data-bd="mobile-back"]');if(back){back.textContent=page==="settings"?"×":"‹";back.setAttribute("aria-label",page==="settings"?"Close settings":"Back to settings");}
     var stop=S.el.querySelector("#bdMobileStop");if(stop)stop.hidden=!S.busy;
@@ -4324,7 +4325,7 @@
       held.hidden = !S.composerQueued;
       if (S.composerQueued) { held.querySelector("span").textContent = (S.composerQueued.auto ? "Queued: " : "Held: ") + S.composerQueued.text; }
     }
-    S.el.querySelectorAll('[data-bd="board-ai"]').forEach(function(bai){var on=S.boardAI!==false;bai.setAttribute("aria-pressed",String(on));bai.classList.toggle("is-on",on);var bs=bai.querySelector(".bd-set-label")||bai.querySelector("span");if(bs)bs.textContent=on?"Board On":"Board Off";});
+    S.el.querySelectorAll('[data-bd="board-ai"]').forEach(function(bai){var on=S.boardAI!==false;bai.setAttribute("aria-pressed",String(on));bai.classList.toggle("is-on",on);var bs=bai.querySelector(".bd-set-label")||bai.querySelector("span");if(bs)bs.textContent=on?"Board On":"Board Off";var bsub=bai.querySelector(".bd-set-txt small");if(bsub)bsub.textContent=on?"Drawing connected":"Plain chat only";bai.setAttribute("aria-label",on?"Board On":"Board Off");});
     paintMobileComposer();
     var mode = card.querySelector(".bd-composer-mode span");
     if(mode)mode.innerHTML=compactIcon(S.mode||"teach"); var mb=card.querySelector(".bd-composer-mode");if(mb){mb.title="Mode: "+(MODES.find(function(m){return m.id===S.mode;})||MODES[0]).label;mb.setAttribute("aria-label",mb.title);}
@@ -5265,7 +5266,7 @@
     box.style.display=(S.mobilePage==="kaju")?"block":"none";
     box.innerHTML='<div class="bd-pane__storage"><p>'+(p?"Connected — Kaju can draw/use all board tools here. Talk to Kaju below.":"Connect Kaju to this web board (same as Android).")+'</p>'+
       (p?'<div id="bdKajuChat" style="max-height:30dvh;overflow:auto;white-space:pre-wrap"></div><input id="bdKajuIn" placeholder="Talk to Kaju" style="width:100%;padding:10px"><div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="kaju-send">Send</button><button type="button" class="bd-chip" data-bd="kaju-share">New link</button><button type="button" class="bd-chip" data-bd="kaju-stop">Stop</button></div>'
-        :'<div class="bd-pane__storage-acts"><button type="button" class="bd-chip" data-bd="kaju-share">Connect a Muse — share link</button></div>')+'</div>';
+        : '<div class="bd-pane__storage-acts bd-kaju-acts"><button type="button" class="bd-chip bd-kaju-share" data-bd="kaju-share">Connect a Muse — share link</button></div>')+'</div>';
     if(p)kajuPollStart();
   }
   function kajuSendMsg(){var i=S.el.querySelector("#bdKajuIn");if(!i||!i.value.trim())return;S.kajuUserMsg=i.value.trim();i.value="";kajuPostState(true);}
