@@ -32,7 +32,7 @@ assert.equal(calls.length, 0)
 // Unknown provider / model not in that provider: refused, no upstream.
 res = await post('nope', 'fake-key', ask('muse-spark-1.3'))
 assert.equal(res.status, 400); assert.equal(calls.length, 0)
-res = await post('claude', 'fake-key', ask('muse-spark-1.3'))
+res = await post('claude', 'fake-key', ask('bad model!'))
 assert.equal(res.status, 400); assert.equal(calls.length, 0)
 
 // Meta: Bearer user key, Responses body, no key in body.

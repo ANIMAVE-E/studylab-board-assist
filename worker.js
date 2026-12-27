@@ -2,7 +2,7 @@ import { assistBoards, BoardChatStore } from "./chat-store.js";
 import { connectorRelay, connectPage } from "./connector-relay.js";
 import providerClient from "./public/study/provider-client.js";
 const { PROVIDERS, providerCatalog, cleanKeyMessage, upstreamRequest,
-  translateJson, translateStream } = providerClient;
+  translateJson, translateStream, modelsRequest, parseModels, modelError } = providerClient;
 export { BoardChatStore };
 // Cloudflare Worker entry for Study Lab Board + AI Assist.
 //
@@ -19,6 +19,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/models") {
+      return proxyModels(request);
+    }
     if (url.pathname === "/api/provider") {
       return proxyProvider(request, null);
     }
@@ -87,6 +90,28 @@ async function selfFix(request, env) {
     r.status === 204 ? 202 : 502);
 }
 
+// Live model list proxy fallback (CORS-blocked providers, e.g.
+// ChatGPT): forwards the user's key per-request to that provider's
+// models endpoint only; stores/logs nothing, spends no credits.
+async function proxyModels(request) {
+  if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+  const provider = String(request.headers.get("x-provider") || "").trim().toLowerCase();
+  if (!PROVIDERS[provider]) return json({ error: "unknown_provider" }, 400);
+  const apiKey = String(request.headers.get("x-user-api-key") || "").trim();
+  if (!apiKey || apiKey.length > 512 || /\s/.test(apiKey))
+    return json({ error: "api_key_required", message: "Please enter your API in settings" }, 401);
+  const up = modelsRequest(provider, apiKey);
+  let r;
+  try { r = await fetch(up.url, { headers: up.headers }); }
+  catch (err) { return json({ error: "upstream_unreachable",
+    message: cleanKeyMessage(err && err.message || err, apiKey) }, 502); }
+  const t = await r.text().catch(() => "");
+  let j = null; try { j = JSON.parse(t); } catch {}
+  if (!r.ok) return json({ error: "provider_error",
+    message: modelError(provider, r.status, j, t.slice(0, 300), apiKey) }, r.status);
+  return json({ provider, models: parseModels(provider, j), live: true }, 200);
+}
+
 // ---- Provider proxy fallback (user API keys) ---------------------
 // The browser calls providers directly with the user's Settings key
 // where CORS allows (Claude/Gemini/Meta). This stateless proxy is
@@ -118,7 +143,7 @@ async function proxyProvider(request, forcedProvider) {
   if (!payload || typeof payload !== "object" || !Array.isArray(payload.input)) {
     return json({ error: "bad_request", message: "Body must include input[]." }, 400);
   }
-  if (!PROVIDERS[provider].models.includes(payload.model)) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,127}$/.test(String(payload.model || ""))) {
     return json({ error: "unknown_model",
       message: "Model " + String(payload.model || "").slice(0, 64) + " is not available for " + PROVIDERS[provider].label + "." }, 400);
   }

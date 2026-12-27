@@ -207,8 +207,45 @@ function translateStream(provider, upstreamBody) {
     },
   });
 }
+// Live model list: GET the provider's own models endpoint with the
+// user's key (no generation, no credits). Parse to plain model ids.
+function modelsRequest(provider, apiKey, opts) {
+  if (provider === "gemini") return {
+    url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+    headers: { "x-goog-api-key": apiKey, Accept: "application/json" } };
+  if (provider === "claude") return {
+    url: "https://api.anthropic.com/v1/models?limit=100",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01",
+      ...(opts && opts.direct ? { "anthropic-dangerous-direct-browser-access": "true" } : {}),
+      Accept: "application/json" } };
+  if (provider === "meta") return {
+    url: "https://api.meta.ai/v1/models",
+    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" } };
+  return { url: "https://api.openai.com/v1/models",
+    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" } };
+}
+function parseModels(provider, j) {
+  let ids = [];
+  if (provider === "gemini") {
+    for (const m of (j && j.models) || []) {
+      const methods = m.supportedGenerationMethods || m.supportedActions || [];
+      if (methods.length && !methods.includes("generateContent")) continue;
+      const id = String(m.name || "").replace(/^models\//, "");
+      if (id) ids.push(id);
+    }
+  } else {
+    for (const m of (j && j.data) || []) if (m && m.id) ids.push(String(m.id));
+  }
+  return [...new Set(ids)].sort();
+}
+function modelError(provider, status, j, text, apiKey) {
+  const detail = (j && ((j.error && (j.error.message || j.error.status)) || j.message)) || text || "";
+  const label = (PROVIDERS[provider] || {}).label || provider;
+  return cleanKeyMessage(detail || (label + " model list failed (HTTP " + status + ")."), apiKey) +
+    " (HTTP " + status + ")";
+}
 const api = { PROVIDERS, providerCatalog, cleanKeyMessage, upstreamRequest,
-  translateJson, translateStream, responsesJson };
+  translateJson, translateStream, responsesJson, modelsRequest, parseModels, modelError };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 root.SLProviderClient = api;
 })(typeof window !== "undefined" ? window : globalThis);
