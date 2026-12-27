@@ -5,11 +5,11 @@
 // instance "connector-relay-v1", so no new class, migration, or wrangler
 // change). Only SHA-256(secret) is stored; the raw pairing secret is
 // hashed in the Worker and never persisted or logged. Commands are
-// short-lived queue entries (600s TTL), state is latest-only (3600s TTL),
+// queue entries (3600s TTL, wider delivery window), state is latest-only (3600s TTL),
 // nonces are single-use. No directive filtering: clear/erase/reset/
 // action lines execute on the paired board when the owner orders them.
 const MAX_BODY = 64 * 1024, MAX_DSL = 32768, QUEUE_MAX = 20;
-const CMD_TTL = 600, STATE_TTL = 3600, PAIR_TTL = 90 * 24 * 3600;
+const CMD_TTL = 3600, STATE_TTL = 3600, PAIR_TTL = 90 * 24 * 3600;
 const TS_SKEW = 300, MAX_PAIRINGS = 512;
 // Live board state posts up to ~3/s while the user draws/pans/lasers
 // (client-throttled, changed-only + 5s heartbeat); reads match.
