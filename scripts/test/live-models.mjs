@@ -36,6 +36,7 @@ assert.equal(r.status,200)
 // Client contract
 const js=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8')
 for(const s of ['fetchLiveModels','providerModels(prov)','live models from your API key',
- 'Loading live models','Live list failed:','studylab:live-models-v1','/api/models'])
+ 'Loading live models','Live list failed:','studylab:live-models-v1','/api/models',
+ 'apiKeyModelsHtml','bd-apikey__modellist','tap to select','data-bd-model-choice'])
  assert.ok(js.includes(s),'missing '+s)
 console.log('live-models: passed')
