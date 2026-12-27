@@ -1170,7 +1170,7 @@
     // running UI. Updating its baseline even while busy prevents false forks.
     var signature=active?JSON.stringify(Object.assign({},active,{u:0})):null;
     if(active&&S.savedSignature===signature&&!store.hasPending(active.id))S.displayedBase=store.baseline(active.id);
-    if (S.busy || S.replayMode || S.appending || S.rebuilding || !S.api || S.saveT || nativeGestureActive() ||
+    if (S.busy || S.nativeTxn || S.kajuBusy || S.replayMode || S.appending || S.rebuilding || !S.api || S.saveT || nativeGestureActive() ||
         Date.now() - (S.lastCanvasInput || 0) < 1000 ||
         S.api.getAppState?.()?.editingTextElement || S.el.querySelector("#bdIn")?.value ||
         store.hasPending(S.chatId)) return;
@@ -1612,6 +1612,7 @@
   function mountBoard(initialData) {
     if (!window.name) window.name = "studylabBoard"; // browse return targets THIS tab
     var mine = S, gen = ++S.mountGen, seenLive = false;
+    S._camSeen = null; S._camExpected = null; S._camAnim = null; // fresh mount camera is not manual nav
     var mountChatGen = S.chatGen, mountChatId = S.chatId;
     var current = function () {
       return boardOwnerCurrent() && S === mine && gen === mine.mountGen &&
@@ -1666,9 +1667,12 @@
             (Math.abs(camNow.x - camPrev.x) > 2 ||
              Math.abs(camNow.y - camPrev.y) > 2 ||
              Math.abs(camNow.z - camPrev.z) > 0.01);
+          // Recorded even while drawing/appending and inside our own
+          // camera window: a move that does not match the camera we
+          // announced (S._camExpected) is the student's hand, whenever
+          // it happens. Drawing continues; only camera-follow stops.
           if ((S._camAnim && deviates) ||
-              (!S._camAnim && !S.appending && !S.rebuilding &&
-               Date.now() > (S._camUntil || 0) && moved)) {
+              (!S._camAnim && moved && (!expected || deviates))) {
             S.manualNavAt = Date.now();
             // Pan/zoom is viewing, not an edit: drawing continues at its
             // anchored place; only our camera animation is cancelled.
@@ -1808,7 +1812,10 @@
         else if (target && target.id) fitCamera([target.id], { instant: true });
         else if (target && target.x != null && target.y != null && rawApi()) {
           S._camSeq = (S._camSeq || 0) + 1; S._camAnim = null;
-          S._camUntil = Date.now() + 300;
+          var panSt = S.api && S.api.getAppState ? S.api.getAppState() : null;
+          S._camExpected = { x: target.x, y: target.y,
+            z: (panSt && panSt.zoom && panSt.zoom.value) || 1 };
+          S._camSeen = S._camExpected; S._camUntil = Date.now() + 300;
           rawApi().updateScene({ captureUpdate: "NEVER",
             appState: { scrollX: target.x, scrollY: target.y } });
         }
@@ -2965,6 +2972,15 @@
   function appPatch(patch, label, verify) {
     var api = rawApi();
     if (!api) return actFail(label, "board not mounted");
+    if (patch && (patch.zoom || patch.scrollX != null || patch.scrollY != null)) {
+      var curSt = boardAppState() || {};
+      S._camExpected = {
+        x: patch.scrollX != null ? patch.scrollX : (curSt.scrollX || 0),
+        y: patch.scrollY != null ? patch.scrollY : (curSt.scrollY || 0),
+        z: patch.zoom ? (patch.zoom.value || patch.zoom)
+          : ((curSt.zoom && curSt.zoom.value) || 1) };
+      S._camSeen = S._camExpected;
+    }
     _pendingVerify = verify || null;
     try { api.updateScene({ appState: patch }); }
     catch (e) { return actFail(label, String(e && e.message || e)); }
@@ -3368,8 +3384,14 @@
         if (!explicitReset) return actFail("clear-board", "Clear needs an explicit user request");
         if (!api) return actFail("clear-board", "board not mounted");
         S.expectInternalEmpty = true; S.expectInternalEmptyAt = Date.now();
-        try { api.updateScene({ elements: sceneElements().map(function (e) {
-          return Object.assign({}, e, { isDeleted: true }); }),
+        try { api.updateScene({ elements: (sceneElementsAll() || sceneElements()).map(function (e) {
+          // Fresh version/versionNonce: Excalidraw history + sync diff
+          // by versionNonce, an unbumped isDeleted is invisible to them
+          // and the cleared elements can resurrect.
+          return e.isDeleted ? e : Object.assign({}, e, { isDeleted: true,
+            version: (e.version || 1) + 1,
+            versionNonce: Math.floor(Math.random() * 2147483647),
+            updated: Date.now() }); }),
           appState: { selectedElementIds: {} } }); }
         catch (e) { return actFail("clear-board", String(e && e.message || e)); }
         _pendingVerify = function () { return sceneElements().length === 0; };
@@ -3408,9 +3430,12 @@
           .filter(function (id) { return st3.selectedElementIds[id]; });
         if (!del.length) return actFail("delete-selected", "nothing is selected");
         if (!api) return actFail("delete-selected", "board not mounted");
-        try { api.updateScene({ elements: sceneElements().map(function (e) {
-          return del.indexOf(e.id) >= 0
-            ? Object.assign({}, e, { isDeleted: true }) : e; }),
+        try { api.updateScene({ elements: (sceneElementsAll() || sceneElements()).map(function (e) {
+          return del.indexOf(e.id) >= 0 && !e.isDeleted
+            ? Object.assign({}, e, { isDeleted: true,
+                version: (e.version || 1) + 1,
+                versionNonce: Math.floor(Math.random() * 2147483647),
+                updated: Date.now() }) : e; }),
           appState: { selectedElementIds: {} } }); }
         catch (e) { return actFail("delete-selected", String(e && e.message || e)); }
         var gone=function(){return !sceneElements().some(function(e){return del.includes(e.id)&&!e.isDeleted;});};
@@ -6337,10 +6362,35 @@
         } else await delay(160/speed);
         if(!visualCurrent()) clearNativeVisual(tx);
       }
+      function gestureActive() {
+        // Zoom / hand-pan in progress: pointer held on canvas, or a
+        // manual camera move moments ago. Viewing is never an edit and
+        // never a reason to stop drawing.
+        return !!((S._canvasPointerIds && S._canvasPointerIds.size) ||
+          Date.now() - (S.manualNavAt || 0) < 1200);
+      }
       try {
         while (queue.length && current()) {
           var index = queue.findIndex(ready);
-          if (index < 0) throw { code: "missing_dependency", message: "Live endpoint missing" };
+          if (index < 0) {
+            // A dependency may simply not have landed yet (append held
+            // back while the user pans/zooms): give it a bounded chance
+            // to appear, then skip only the blocked action -- the rest
+            // of the diagram keeps drawing, never a permanent stop.
+            for (var waitDep = 0; index < 0 && waitDep < 20 && current(); waitDep++) {
+              await delay(60);
+              index = queue.findIndex(ready);
+            }
+            if (!current()) break;
+            if (index < 0) {
+              var blocked = queue.shift();
+              results.push({ ok: false, appliedIds: [],
+                actionId: String(blocked.turnId || decision.turnId || "") + "-" + blocked.actionId,
+                error: { code: "missing_dependency",
+                  message: "Live endpoint missing; skipped this action, drawing continues" } });
+              continue;
+            }
+          }
           var action = queue.splice(index, 1)[0];
           // Journal identity is scoped to the logical turn; a weak model
           // may legitimately reuse "draw-1" on another learner turn.
@@ -6360,10 +6410,16 @@
           tx.inflight = { action: action, before: before, after: null };
           var r = nb.execute(Object.assign({}, action, { expectedRevision: revision }));
           tx.inflight.after = nativeSnapshot();
-          // Wait for the native acknowledgment of the SAME actionId, bounded.
-          // Do not re-submit a delayed append or commit after learner Stop.
+          // Wait for the native acknowledgment of the SAME actionId.
+          // Do not re-submit a delayed append or commit after learner
+          // Stop. While the user is zooming/panning the append may land
+          // late, so the wait extends with the gesture (bounded), and
+          // even on expiry the queue continues below.
+          var ackStart = Date.now();
           for (var ack = 0; r && !r.ok && r.error && r.error.code === "inspect_failed" &&
-              nb.confirmAction && ack < 24 && current(); ack++) {
+              nb.confirmAction && current() &&
+              (Date.now() - ackStart < 1100 ||
+               (gestureActive() && Date.now() - ackStart < 10000)); ack++) {
             await delay(ack < 6 ? 16 : ack < 12 ? 32 : 64);
             if (!current()) break;
             var confirmed = nb.confirmAction(action.actionId);
@@ -6391,10 +6447,12 @@
           delta.unrelated = delta.unrelated.filter(function (id) {
             return !ownIds[id] && !/^(sl-|explain-|question-|region-)/.test(id);
           });
-          // Learner concurrent edits are kept; continue drawing.
+          // Learner concurrent edits are kept; continue drawing. One
+          // failed/lost action (e.g. an append overwritten by a pan or
+          // zoom gesture) never abandons the rest of the diagram:
+          // partial success stays, failures are reported in results.
           results.push(r);
-          if (!r || !r.ok) break;
-          revision = r.revision || nb.revision();
+          revision = (r && r.revision) || nb.revision();
           await delay(reduced ? 0 : 90/speed);
         }
         var appliedAll = results.reduce(function(ids,r){return ids.concat(r.appliedIds||[]);},[]);
@@ -6711,12 +6769,16 @@
     if(!nb)return {ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
     var plan=nb.planCompiled(compiled,applyOpts);
     if(!plan.ok)return plan;
-    // Editing commands retain the established atomic host behavior; newly
-    // created drawing elements use the visible incremental path.
-    if(plan.actions.some(function(a){return a.op==="erase"||a.op==="update";})){
+    // Update commands retain the established atomic host behavior.
+    // Erase/clear + redraw uses the visible incremental path with the
+    // erase first, so the new diagram draws live stroke-by-stroke and
+    // zoom/hand-pan during it behaves like any other drawing.
+    if(plan.actions.some(function(a){return a.op==="update";})){
       var direct=nativeBoard({trustedSkeleton:true,allowClearAll:applyOpts.allowClearAll===true});
       return direct?direct.applyCompiled(compiled,applyOpts):{ok:false,error:{message:"Board not mounted"},results:[],appliedIds:[]};
     }
+    plan.actions = plan.actions.filter(function(a){return a.op==="erase";})
+      .concat(plan.actions.filter(function(a){return a.op!=="erase";}));
     var gen=captureGen(),tx={gen:gen,changes:[],actionIds:{},unsettled:false},started=performance.now();
     function current(){return applyOpts.connector?genCurrent(gen)&&S.kajuDrawSeq===ctx.seq&&!!kajuPair():genCurrent(gen)&&S.turnGen===gen.turnGen&&ctx.seq===S.askSeq&&ctx.seq>(S.stopSeq||0);}
     if(!current())return {ok:false,error:{message:"Turn stopped"},results:[],appliedIds:[]};
