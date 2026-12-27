@@ -1541,7 +1541,7 @@ function n8World(seed = {}) {
     },
   }
   vm.createContext(sandbox)
-  for (const f of ['boarddsl.js', 'agentcore.js', 'meta-playground.js', 'board-awareness.js', 'boardpage.js'])
+  for (const f of ['boarddsl.js', 'agentcore.js', 'meta-playground.js', 'provider-client.js', 'board-awareness.js', 'boardpage.js'])
     vm.runInContext(readFileSync(join(root, 'public/study', f), 'utf8'), sandbox, { filename: f })
   const elInner = new N8El(); const elFoot = new N8El()
   function saved(){const active=records.get(prefs.active);return active&&{...copy(active),activeChat:prefs.active,scene:{...copy(active.scene),appState:prefs.camera&&{scrollX:prefs.camera.scrollX,scrollY:prefs.camera.scrollY,zoom:{value:prefs.camera.zoom}}},chats:[...records.values()].filter(x=>x.id!==prefs.active).map(copy)}}

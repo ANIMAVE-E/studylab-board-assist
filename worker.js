@@ -1,12 +1,16 @@
 import { assistBoards, BoardChatStore } from "./chat-store.js";
 import { connectorRelay, connectPage } from "./connector-relay.js";
+import providerClient from "./public/study/provider-client.js";
+const { PROVIDERS, providerCatalog, cleanKeyMessage, upstreamRequest,
+  translateJson, translateStream } = providerClient;
 export { BoardChatStore };
 // Cloudflare Worker entry for Study Lab Board + AI Assist.
 //
 // Serves the static board from Workers Static Assets (env.ASSETS) and
-// proxies POST /api/meta to the Meta Responses API using the
-// META_API_KEY secret (set in the Cloudflare dashboard /
-// `wrangler secret put META_API_KEY` — never commit the key).
+// proxies POST /api/provider (Meta/Claude/Gemini/ChatGPT) using the
+// user's own API key, entered in Settings and sent per-request in
+// the x-user-api-key header. No provider key is stored on Cloudflare
+// or in this repo. POST /api/meta stays as the Meta alias.
 //
 // GitHub Pages keeps working unchanged: it serves index.html directly
 // and never runs this file.
@@ -15,8 +19,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/provider") {
+      return proxyProvider(request, null);
+    }
     if (url.pathname === "/api/meta") {
-      return proxyMeta(request, env);
+      return proxyProvider(request, "meta");
     }
     if (url.pathname === "/api/self-fix") {
       return selfFix(request, env);
@@ -29,12 +36,12 @@ export default {
     }
     if (url.pathname === "/api/tutor") {
       if (request.method === "GET" && url.searchParams.get("info"))
-        return json({ mode: "worker-meta", model: "muse-spark-1.3",
-          choices: { models: ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"],
+        return json({ mode: "user-api-keys", model: "muse-spark-1.3",
+          choices: { models: Object.values(PROVIDERS).flatMap((x) => x.models),
             efforts: ["low", "medium", "high", "max"] },
-          providers: [{ id: "meta", available: !!env.META_API_KEY }] }, 200);
+          providers: providerCatalog() }, 200);
       return json({ error: "local_only",
-        message: "Use /api/meta on this host." }, 501);
+        message: "Use /api/provider on this host." }, 501);
     }
     if (url.pathname === "/api/assist-boards") {
       return assistBoards(request,env,url);
@@ -56,7 +63,7 @@ export default {
 // grained, this repo, Actions write only). Names only in code.
 async function selfFix(request, env) {
   if (request.method === "GET") {
-    return json({ ok: true, meta: !!env.META_API_KEY,
+    return json({ ok: true,
       githubDispatch: !!env.GITHUB_TOKEN, auth: !!env.SELF_FIX_TOKEN,
       setup: "Cloudflare secrets GITHUB_TOKEN + SELF_FIX_TOKEN; GitHub Actions secret META_API_KEY" }, 200);
   }
@@ -80,63 +87,76 @@ async function selfFix(request, env) {
     r.status === 204 ? 202 : 502);
 }
 
-async function proxyMeta(request, env) {
+// ---- Provider proxy fallback (user API keys) ---------------------
+// The browser calls providers directly with the user's Settings key
+// where CORS allows (Claude/Gemini/Meta). This stateless proxy is
+// only the fallback when a direct call is blocked (e.g. ChatGPT):
+// the key arrives per-request in x-user-api-key, is forwarded to
+// that provider only, and is never stored or logged here.
+async function proxyProvider(request, forcedProvider) {
   if (request.method === "GET") {
-    return json({ ok: true, configured: !!env.META_API_KEY,
-      models: ["muse-wonder-1.0", "muse-ember-1.1", "muse-spark-1.3"] }, 200);
+    return json({ ok: true, configured: false, userKeyRequired: true,
+      message: "Please enter your API in settings",
+      providers: providerCatalog() }, 200);
   }
   if (request.method !== "POST") {
     return json({ error: "method_not_allowed", message: "Use POST." }, 405);
   }
-
-  const apiKey = env.META_API_KEY;
-  if (!apiKey) {
-    return json(
-      {
-        error: "meta_key_not_configured",
-        message:
-          "No Meta API key: set META_API_KEY secret on this Worker.",
-      },
-      501
-    );
+  const provider = forcedProvider || String(request.headers.get("x-provider") || "").trim().toLowerCase();
+  if (!PROVIDERS[provider]) {
+    return json({ error: "unknown_provider",
+      message: "Unknown provider. Choose Meta, Claude, Gemini or ChatGPT in the picker." }, 400);
   }
-
-  let body;
-  try {
-    body = await request.text();
-    JSON.parse(body); // validate before forwarding
-  } catch {
+  const apiKey = String(request.headers.get("x-user-api-key") || "").trim();
+  if (!apiKey || apiKey.length > 512 || /\s/.test(apiKey)) {
+    return json({ error: "api_key_required", message: "Please enter your API in settings" }, 401);
+  }
+  let payload;
+  try { payload = await request.json(); } catch {
     return json({ error: "bad_request", message: "Body must be JSON." }, 400);
   }
-
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.input)) {
+    return json({ error: "bad_request", message: "Body must include input[]." }, 400);
+  }
+  if (!PROVIDERS[provider].models.includes(payload.model)) {
+    return json({ error: "unknown_model",
+      message: "Model " + String(payload.model || "").slice(0, 64) + " is not available for " + PROVIDERS[provider].label + "." }, 400);
+  }
+  const up = upstreamRequest(provider, payload, apiKey);
   let upstream;
   try {
-    upstream = await fetch("https://api.meta.ai/v1/responses", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
-      body,
-    });
+    upstream = await fetch(up.url, { method: "POST", headers: up.headers, body: JSON.stringify(up.body) });
   } catch (err) {
-    return json(
-      { error: "upstream_unreachable", message: String(err && err.message || err) },
-      502
-    );
+    return json({ error: "upstream_unreachable",
+      message: cleanKeyMessage(err && err.message || err, apiKey) }, 502);
   }
-
-  // Stream the response straight through (SSE when stream:true).
-  const headers = new Headers();
-  const contentType = upstream.headers.get("content-type");
-  if (contentType) headers.set("content-type", contentType);
-  headers.set("cache-control", "no-store");
-
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers,
-  });
+  if (!upstream.ok) {
+    let detail = "";
+    try {
+      const t = await upstream.text();
+      try { const j = JSON.parse(t); detail = j.error?.message || j.error?.status || j.message || ""; }
+      catch { detail = t; }
+    } catch {}
+    const label = PROVIDERS[provider].label;
+    const hint = upstream.status === 401 || upstream.status === 403
+      ? " Check the " + label + " API key in Settings." : "";
+    return json({ error: "provider_error",
+      message: cleanKeyMessage(detail || (label + " API request failed (HTTP " + upstream.status + ")."), apiKey) + hint },
+      upstream.status);
+  }
+  const stream = payload.stream !== false;
+  if (stream && upstream.body) {
+    const body = (provider === "claude" || provider === "gemini")
+      ? translateStream(provider, upstream.body) : upstream.body;
+    return new Response(body, { status: 200, headers: {
+      "content-type": "text/event-stream", "cache-control": "no-store" } });
+  }
+  let j;
+  try { j = await upstream.json(); } catch {
+    return json({ error: "provider_error", message: PROVIDERS[provider].label + " returned a malformed answer." }, 502);
+  }
+  if (provider === "claude" || provider === "gemini") return json(translateJson(provider, j), 200);
+  return json(j, 200);
 }
 
 // ---- Live-log sync -------------------------------------------------

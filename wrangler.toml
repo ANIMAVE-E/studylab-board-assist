@@ -2,7 +2,8 @@
 # Dashboard build settings: Build command = (empty),
 # Deploy command = npx wrangler deploy, Root directory = (empty).
 # The board is served as Workers Static Assets from the repo root;
-# worker.js handles POST /api/meta (Meta proxy, META_API_KEY secret)
+# worker.js handles POST /api/provider (Meta/Claude/Gemini/ChatGPT;
+# user API key per-request from Settings, nothing stored here)
 # and passes everything else to the assets. .assetsignore keeps
 # server/docs code out of the public asset upload.
 # GitHub Pages is unaffected: it serves index.html directly.

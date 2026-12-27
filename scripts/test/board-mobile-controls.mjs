@@ -129,7 +129,7 @@ function n8World(seed = {}) {
     },
   }
   vm.createContext(sandbox)
-  for (const f of ['boarddsl.js', 'agentcore.js', 'board-awareness.js', 'meta-playground.js', 'boardpage.js'])
+  for (const f of ['boarddsl.js', 'agentcore.js', 'board-awareness.js', 'meta-playground.js', 'provider-client.js', 'boardpage.js'])
     vm.runInContext(readFileSync(join(root, 'public/study', f), 'utf8'), sandbox, { filename: f })
   const elInner = new N8El(); const elFoot = new N8El()
   function saved(){const active=records.get(prefs.active);return active&&{...copy(active),activeChat:prefs.active,scene:{...copy(active.scene),appState:prefs.camera&&{scrollX:prefs.camera.scrollX,scrollY:prefs.camera.scrollY,zoom:{value:prefs.camera.zoom}}},chats:[...records.values()].filter(x=>x.id!==prefs.active).map(copy)}}
@@ -145,10 +145,10 @@ const n8El = (id, extra = {}) => ({ id, type: 'rectangle', x: 0, y: 0, width: 10
 
 
 
-const w=n8World();w.sandbox.innerWidth=390;
+const w=n8World({'studylab:api-keys-v1':JSON.stringify({meta:'fake-meta-key'})});w.sandbox.innerWidth=390;
 w.sandbox.SL.assist={pick:()=>({model:"stale-shared",effort:"low"}),modelInfo:()=>({choices:{models:[],efforts:[]},providers:[]}),setSharedModelInfo(){},setEffort(){throw Error("Shared setter must not control standalone model");}};
 let payloads=[],providerReply="Hello";
-w.sandbox.fetch=async(url,init)=>{if(url==="/api/meta"){payloads.push(JSON.parse(init.body));return {ok:true,status:200,json:async()=>({status:"completed",output_text:providerReply})};}return {ok:true,json:async()=>({choices:{models:[],efforts:[]},providers:[]})};};
+let providerInits=[];w.sandbox.fetch=async(url,init)=>{if(url==="https://api.meta.ai/v1/responses"){payloads.push(JSON.parse(init.body));providerInits.push(init);assert.equal(init.headers.Authorization,'Bearer fake-meta-key','direct call with user key');assert(!init.body.includes('fake-meta-key'),'key never in body');return {ok:true,status:200,json:async()=>({status:"completed",output_text:providerReply})};}return {ok:true,json:async()=>({choices:{models:[],efforts:[]},providers:[]})};};
 w.BP.render(['board'],w.elInner,w.elFoot);await w.settle();await n8Tick(30);
 assert.equal(w.mounts.length,1);
 const one={id:'one',t:'First saved chat',rn:1,u:1,msgs:[{r:'u',t:'Keep until approved'}],scene:{elements:[n8El('n1')],files:{}}},two={id:'two',t:'Second saved chat',rn:1,u:2,msgs:[{r:'u',t:'Keep until approved'}],scene:{elements:[n8El('n2')],files:{}}};
@@ -219,11 +219,11 @@ assert.equal(input.value,'Keep draft while adjusting settings');mobileClick('mob
 
 mobileClick('composer-plus');assert(!w.elInner.querySelector('#bdComposerMenu').hidden);
 mobileClick('attach');assert(w.elInner.querySelector('#bdFileIn').clicked,'attachment opens file picker');
-mobileClick('model');assert(S.modelpop);assert(w.elInner.querySelector('#bdModelPop').innerHTML.includes('data-bd-effort-value="max"'));
-const modelChoice=new N8El('button');modelChoice.setAttribute('data-bd-meta-model','muse-ember-1.1');
-modelChoice.closest=sel=>sel==='[data-bd-meta-model]'?modelChoice:null;
+mobileClick('model');assert(S.modelpop);assert(w.elInner.querySelector('#bdModelPop').innerHTML.includes('data-bd-effort-value="max"'));assert(w.elInner.querySelector('#bdModelPop').innerHTML.includes('muse-spark-1.3'));assert(!w.elInner.querySelector('#bdModelPop').innerHTML.includes('claude-sonnet'),'picker hides providers without a saved key');
+const modelChoice=new N8El('button');modelChoice.setAttribute('data-bd-model-choice','muse-ember-1.1');
+modelChoice.closest=sel=>sel==='[data-bd-model-choice],[data-bd-meta-model]'?modelChoice:null;
 w.elInner.emit('click',{target:modelChoice});assert.equal(JSON.parse(w.store.get(webKey)).model,'muse-ember-1.1');assert(!S.modelpop);
-modelChoice.setAttribute('data-bd-meta-model','muse-spark-1.3');w.elInner.emit('click',{target:modelChoice});
+modelChoice.setAttribute('data-bd-model-choice','muse-spark-1.3');w.elInner.emit('click',{target:modelChoice});
 mobileClick('mobile-gear');const wasBoard=S.boardAI;mobileClick('board-ai');assert.equal(S.boardAI,!wasBoard);mobileClick('board-ai');assert.equal(S.boardAI,wasBoard);
 mobileClick('mobile-storage');mobileClick('cloud-enable');assert(w.fakeBoardStore.cloudEnabled());mobileClick('cloud-pause');assert(!w.fakeBoardStore.cloudEnabled());
 mobileClick('import-chats');assert(w.elInner.querySelector('#bdImport').clicked,'Import opens file chooser');
@@ -280,7 +280,7 @@ const sseEvent=ev=>'data: '+JSON.stringify(ev)+'\n\n';
 const nativeBefore=w.mounts.at(-1).appState.activeTool?.type;
 const sceneBefore=JSON.stringify(w.mounts.at(-1).elements);
 let completeStream=false;
-w.sandbox.fetch=async(url,init)=>url==='/api/meta'?new Response(
+w.sandbox.fetch=async(url,init)=>url==='https://api.meta.ai/v1/responses'?new Response(
   sseEvent({type:'response.output_text.delta',delta:toolText})+
   (completeStream?sseEvent({type:'response.completed',response:{status:'completed',output_text:toolText}}):''),
   {headers:{'content-type':'text/event-stream'}}):originalFetch(url,init);
