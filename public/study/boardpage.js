@@ -4288,6 +4288,7 @@
     if(page&&page!=="settings"){S.chatsOpen=true;paintChats();}
     else {S.chatsOpen=false;paintChats();}
     paintModel();paintMobileComposer();
+    if(page&&page!=="settings"){var mb=S.el.querySelector("#bdMobileBody");if(mb){mb.scrollTop=0;requestAnimationFrame(function(){mb.scrollTop=0;});}}
   }
   function mobileCollapse() {
     if(!S||!mobileComposer()||!S.panel)return;
@@ -5261,7 +5262,8 @@
   async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S){clearInterval(S.kajuTimer);clearInterval(S.kajuStateTimer);S.kajuTimer=0;S.kajuStateTimer=0;if(S.kajuWs){try{S.kajuWs.close();}catch(e){}S.kajuWs=null;S.kajuWsReady=false;}S.kajuDrawSeq=(S.kajuDrawSeq||0)+1;}if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
   function paintKajuConnect(){
     var body=S&&S.el&&S.el.querySelector("#bdMobileBody");if(!body)return;
-    var box=body.querySelector("#bdKajuBox");if(!box){box=document.createElement("div");box.id="bdKajuBox";body.appendChild(box);}
+    var box=body.querySelector("#bdKajuBox");if(!box){box=document.createElement("div");box.id="bdKajuBox";body.insertBefore(box,body.firstChild);}
+    if(S.mobilePage==="kaju")body.scrollTop=0;
     var p=kajuPair();
     box.style.display=(S.mobilePage==="kaju")?"block":"none";
     box.innerHTML='<div class="bd-pane__storage"><p>'+(p?"Connected — Kaju can draw/use all board tools here. Talk to Kaju below.":"Connect Kaju to this web board (same as Android).")+'</p>'+
@@ -5586,9 +5588,9 @@
         return r.at.slice(11, 19) + " [" + r.k + "] " + r.t.slice(0, 300);
       }).join("\n") || "Nothing logged yet.") + '</pre>' +
       '<div class="bd-pane__storage-acts">' +
-      '<button type="button" class="bd-chip" data-bd="log-export" title="Export log file" aria-label="Export log file">Export log file</button>' +
-      '<button type="button" class="bd-chip" data-bd="log-copy" title="Copy log" aria-label="Copy log">Copy log</button>' +
-      '<button type="button" class="bd-chip" data-bd="log-clear" title="Clear log" aria-label="Clear log">Clear log</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-export" title="Export log file" aria-label="Export log file">Export</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-copy" title="Copy log" aria-label="Copy log">Copy</button>' +
+      '<button type="button" class="bd-chip" data-bd="log-clear" title="Clear log" aria-label="Clear log">Clear</button>' +
       '</div><p>' + rows.length + ' entries saved.</p>' +
       '<p data-bd-log-sync role="status">' + E(blogSync.status) + '</p></div>';
     var pre = box.querySelector(".bd-log__pre");
