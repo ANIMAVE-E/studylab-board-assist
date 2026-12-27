@@ -3009,3 +3009,21 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
   #bdKajuBox #bdKajuIn{box-sizing:border-box;width:100%;min-height:46px;border-radius:12px;border:1px solid var(--kc-shelf-edge);background:var(--kc-hover);color:var(--kc-text);padding:10px 12px;font:inherit}
   #bdKajuBox #bdKajuChat{padding:10px;border-radius:12px;background:var(--kc-hover);line-height:1.5}
 }
+
+/* Settings subview fixes (2026-12-27 live retest): header left,
+   chats left ellipsis, log/connect scroll+wrap. Mobile only. */
+@media (max-width:899.98px){
+  .bd-mobile-settings-head{justify-content:flex-start!important;gap:8px}
+  .bd-mobile-settings-head b{margin-right:auto;text-align:left}
+  .bd-mobile-settings-head b::after{display:none!important;content:none!important}
+  #bdMobileBody{padding-bottom:18px;scroll-padding-top:0}
+  #bdMobileBody[data-page="kaju"] .bd-pane{display:none!important}
+  #bdMobileBody .bd-pane__i{overflow:hidden;max-width:100%;box-sizing:border-box}
+  #bdMobileBody .bd-pane__b{align-items:flex-start!important;text-align:left!important;overflow:hidden}
+  #bdMobileBody .bd-pane__b b,#bdMobileBody .bd-pane__b small{width:100%;max-width:100%;min-width:0;text-align:left!important}
+  #bdMobileBody .bd-log{max-width:100%;box-sizing:border-box;overflow:hidden}
+  #bdMobileBody .bd-log__pre{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:break-word;max-width:100%;box-sizing:border-box;max-height:30dvh}
+  #bdMobileBody .bd-log .bd-pane__storage-acts .bd-chip{white-space:nowrap!important;font-size:12.5px!important;flex-wrap:nowrap;gap:5px;padding:6px 2px;min-width:0}
+  #bdMobileBody .bd-log .bd-pane__storage-acts .bd-chip::before{width:14px;height:14px}
+  #bdKajuBox{max-width:100%;box-sizing:border-box}
+}
