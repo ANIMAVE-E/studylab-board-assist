@@ -5148,6 +5148,24 @@
       if (first) saveMetaSel({ model: providerModels(first)[0] });
     }
   }
+  // Full selectable model list inside Settings > API Keys: every
+  // live model from the saved key (known models until fetch lands),
+  // tap a row to select it. Same choice handler as the picker.
+  function apiKeyModelsHtml(x) {
+    var live = liveModels[x.id] || {}, models = providerModels(x), sel = metaSel().model;
+    var note = live.loading ? "Loading live models\u2026"
+      : live.models && live.models.length ? live.models.length + " live models from your API key"
+      : live.error ? "Live list failed: " + live.error + " \u2014 known models shown"
+      : models.length + " models";
+    return '<details class="bd-apikey__models" open><summary>' + E(x.label) +
+      ' models \u00b7 ' + E(note) + ' \u00b7 tap to select</summary>' +
+      '<div class="bd-apikey__modellist" role="listbox" aria-label="' + E(x.label) + ' models">' +
+      models.map(function (m) { var on = sel === m;
+        return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
+          ' class="bd-apikey__model' + (on ? " is-on" : "") + '" data-bd-model-choice="' + E(m) + '">' +
+          '<span>' + E(m) + '</span>' + (on ? '<span aria-hidden="true">\u2713</span>' : "") + '</button>'; }).join("") +
+      '</div></details>';
+  }
   function paintApiKeys(force) {
     var box = S && S.el && S.el.querySelector("#bdApiKeys");
     if (!box) return;
@@ -5170,7 +5188,7 @@
           'placeholder="' + (saved ? "New key" : "Paste API key") + '" aria-label="' + E(x.label) + ' API key" value="' + E(draft) + '">' +
           '<button type="button" class="bd-apikey__save" data-bd="api-key-save" data-provider="' + x.id + '">Save</button>' +
           (saved ? '<button type="button" class="bd-apikey__clear" data-bd="api-key-clear" data-provider="' + x.id + '">Clear</button>' : "") +
-          '</div></div>';
+          '</div>' + (saved ? apiKeyModelsHtml(x) : "") + '</div>';
       }).join("") +
       '</div></div>';
     if (mobileComposer() && box.querySelectorAll) box.querySelectorAll("input,button").forEach(function (field) { field.setAttribute("form", "bdDetachedSettings"); });
@@ -7829,7 +7847,7 @@
           return;
         }
         saveMetaSel({ model: chosen });
-        S.modelpop = false; paintModel(); paintMetaSettings(); paintMobileComposer();
+        S.modelpop = false; paintModel(); paintApiKeys(true); paintMetaSettings(); paintMobileComposer();
         setStatus("Assist will use " + metaSel().model + " (" + chosenProv.label + ", your API key).");
         return;
       }

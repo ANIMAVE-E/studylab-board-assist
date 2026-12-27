@@ -3426,3 +3426,9 @@ body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;m
 #bdMobileBody .bd-pane__ico .ico{width:20px;height:20px;fill:none;stroke:currentColor;
   stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #bdMobileBody .bd-pane__txt{flex:1;min-width:0;display:flex;flex-direction:column}
+
+.bd-apikey__models{margin-top:11px}
+.bd-apikey__models summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:13px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.bd-apikey__modellist{max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:13px;background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.bd .bd-apikey__model{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.bd .bd-apikey__model.is-on{background:color-mix(in srgb,var(--accent,#7c5cff) 22%,transparent);font-weight:700}
