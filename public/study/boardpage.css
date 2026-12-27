@@ -2957,3 +2957,55 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
   .bd-pane__new{border-radius:14px;min-height:46px}
   .bd-pane__i{border-radius:14px}
 }
+
+/* Settings live-test visual fixes + composer/shelf tight alignment
+   (2026-12-27 screenshot): composer design intact, correct height,
+   no overlap/clipping/gap. Mobile only. */
+@media (max-width:899.98px){
+  /* composer: short text = one tight row, not tall empty card */
+  .bd-form{margin-bottom:calc(6px + env(safe-area-inset-bottom,0px))}
+  .bd-form .bd-card{padding:7px 8px;gap:5px;align-items:center}
+  .bd-form .bd-card:not(.is-expanded) .bd-input{order:2;flex:1 1 0;min-width:0;height:44px!important;max-height:44px;padding:11px 4px}
+  .bd-form .bd-card.is-expanded .bd-input{order:0;flex:0 0 100%;min-height:44px}
+  .bd-form .bd-card .bd-form__l{order:1}.bd-form .bd-card .bd-form__r{order:3}
+  /* shelf: tight 4px gap, edges aligned exactly with composer card,
+     never behind/overlapping it */
+  .bd.is-sheet .bd-form .bd-shelf{position:relative;z-index:1;margin:4px 0 0;padding:5px 6px;border:1px solid var(--kc-shelf-edge);border-radius:12px;box-sizing:border-box;width:100%}
+  /* vertical dots inside shelf, never clipped at right edge */
+  .bd.is-sheet .bd-shelf .bd-toolbar-dots{position:static;transform:none;flex:none;width:30px;min-width:30px;height:32px;min-height:32px;margin-left:2px;padding:0;display:grid!important;place-items:center}
+  .bd.is-sheet .bd-shelf .bd-toolbar-dots[hidden]{display:none!important}
+  /* settings sheet: last row (Connect Kaju) subtitle fully visible */
+  .bd-form .bd-card.is-mobile-settings .bd-mobile-settings{height:min(80dvh,620px)}
+  #bdMobileGrid{padding-bottom:6px;scroll-padding-bottom:6px}
+  .bd-set-txt small{line-height:15px}
+  /* sub-pages fill sheet cleanly */
+  #bdMobileBody{padding:2px 0 6px;box-sizing:border-box}
+  #bdMobileBody .bd-pane__list{display:flex;flex-direction:column;gap:8px}
+  /* chats: title/metadata not clipped, rename/delete no overlap */
+  #bdMobileBody .bd-pane__i{display:flex;align-items:center;gap:2px;padding:4px 6px 4px 4px;min-height:60px;box-sizing:border-box}
+  #bdMobileBody .bd-pane__b{flex:1 1 0;min-width:0;padding:8px 4px 8px 10px;text-align:left}
+  #bdMobileBody .bd-pane__b b,#bdMobileBody .bd-pane__b small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #bdMobileBody .bd-pane__x{flex:none;width:38px;height:40px;min-height:40px;opacity:.85}
+  #bdMobileBody .bd-pane__g{margin:8px 6px 0}
+  /* model fields incl Top P icon row */
+  #bdMobileBody .bd-meta-settings{display:flex;flex-direction:column;gap:12px;padding:14px}
+  #bdMobileBody .bd-meta-settings label{font-size:13px}
+  .bd-pane .bd-meta-settings label:has(input[data-meta-set="top_p"]){display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;column-gap:4px;row-gap:4px;--pane-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 19V9m6 10V5m6 14v-8m4 8H2'/%3E%3C/svg%3E")}
+  .bd-pane .bd-meta-settings label:has(input[data-meta-set="top_p"]) input{grid-column:1/-1}
+  .bd-pane .bd-meta-settings label:has(input[data-meta-set="top_p"])::before{content:"";width:16px;height:16px;background:currentColor;opacity:.75;-webkit-mask:var(--pane-icon) center/contain no-repeat;mask:var(--pane-icon) center/contain no-repeat}
+  /* live log: title, labelled buttons in one aligned row, sync wraps */
+  #bdMobileBody .bd-log{padding:14px;display:flex;flex-direction:column;gap:10px}
+  #bdMobileBody .bd-log .bd-pane__storage-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #bdMobileBody .bd-log .bd-pane__storage-acts .bd-chip{font-size:12.5px!important;min-height:44px;padding:6px 4px;justify-content:center;text-align:center;white-space:normal}
+  #bdMobileBody .bd-log [data-bd-log-sync]{overflow-wrap:anywhere;line-height:1.5;margin:0}
+  /* storage + generic acts: equal aligned buttons */
+  #bdMobileBody .bd-pane__storage{padding:14px}
+  #bdMobileBody .bd-pane__storage-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #bdMobileBody .bd-pane__storage-acts .bd-chip{min-height:44px;justify-content:center;text-align:center;padding:6px 10px;box-sizing:border-box}
+  /* connect kaju: real primary button, tidy card, no empty void */
+  #bdKajuBox .bd-pane__storage{display:flex;flex-direction:column;gap:12px}
+  #bdKajuBox .bd-kaju-acts{grid-template-columns:minmax(0,1fr)}
+  #bdKajuBox .bd-kaju-share{min-height:50px;border-radius:14px;background:var(--accent,#7c5cff);color:#fff;font-weight:650;font-size:14px;border:0}
+  #bdKajuBox #bdKajuIn{box-sizing:border-box;width:100%;min-height:46px;border-radius:12px;border:1px solid var(--kc-shelf-edge);background:var(--kc-hover);color:var(--kc-text);padding:10px 12px;font:inherit}
+  #bdKajuBox #bdKajuChat{padding:10px;border-radius:12px;background:var(--kc-hover);line-height:1.5}
+}
