@@ -88,8 +88,8 @@
   "use strict";
 
   var MAX_ELEMENTS = Infinity, MAX_STEPS = Infinity, MAX_LABEL = Infinity, MAX_RECT_LABEL = Infinity, MAX_NARRATION = Infinity, MAX_NOTE = Infinity, MAX_TEXT = Infinity; // no limits: boxes/steps grow to fit
-  var GAP_MAIN = 104, GAP_CROSS = 52; // channel fits a wrapped 22px edge label between boxes
-  var PORT_SPACING = 26, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
+  var GAP_MAIN = 128, GAP_CROSS = 64; // wide channels: arrow shafts/labels never collide between boxes
+  var PORT_SPACING = 34, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
   // (Excalidraw dark mode inverts colours; label text is pinned dark so
   // it inverts to light-on-dark-fill, never orange-on-brown).
