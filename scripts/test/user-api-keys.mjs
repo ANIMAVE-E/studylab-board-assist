@@ -108,8 +108,18 @@ for (const s of ['studylab:api-keys-v1', 'type="password" data-api-key-input',
   '(value not logged)'])
   assert.ok(js.includes(s), 'boardpage.js missing ' + s)
 assert.ok(!js.includes('META_API_KEY'), 'no server Meta key in client')
+// Picker never shows Auto / Meta via Cloudflare rows (2026-12-27 phone
+// screenshots): only saved-key providers, else the enter-API row.
+assert.ok(!js.includes('Meta via Cloudflare'), 'no Cloudflare model rows in picker')
+assert.ok(!js.includes('Site default'), 'no Auto/site-default row in picker')
+assert.ok(js.includes('is-nokey'), 'shelf no-key label styling hook')
 for (const s of ['.bd-set-card{border-radius:22px', '.bd-apikeys__card{border-radius:20px',
   'text-transform:uppercase', '.bd-apikey+.bd-apikey::before'])
+  assert.ok(css.includes(s), 'boardpage.css missing ' + s)
+for (const s of ['max-height:min(72dvh,580px)', // compact board menu card
+  '.bd:has(.bd-board .dropdown-menu) .bd-msgs{visibility:hidden', // error never overlaps menu
+  '.bd-modelbtn.is-nokey .bd-model-name', // shelf label clean placement
+  'scroll-padding-top:6px']) // picker first row not clipped
   assert.ok(css.includes(s), 'boardpage.css missing ' + s)
 
 console.log('user-api-keys: passed (worker forwarding/translation + client contract)')

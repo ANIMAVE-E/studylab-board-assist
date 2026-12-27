@@ -5779,6 +5779,7 @@
     var brand = btn.querySelector(".bd-model-brand");
     var showBrand = !!(hasKey && selUsable && selProv.id === "meta");
     btn.classList.toggle("is-meta-model", showBrand);
+    btn.classList.toggle("is-nokey", !hasKey);
     if (brand) brand.hidden = !showBrand;
     var choice = {values:["low","medium","high","max"],value:standaloneEffort()};
     var effortChip = S.el.querySelector(".bd-effort-chip"), effortBtn = S.el.querySelector("#bdEffortBtn"), effortMenu = S.el.querySelector("#bdEffortMenu");
