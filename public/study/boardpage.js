@@ -4234,8 +4234,8 @@
     return '<svg class="bd-mobile-only bd-thinking-trace" width="100%" height="100%" aria-hidden="true">'+parts.join("")+'</svg>';
   }
   function mobileSettingsHTML() {
-    var items=[["board-ai","board","Board On"],["mobile-chats","chats","Chats"],["newchat","newchat","New chat"],["mobile-modelsettings","model","Model settings"],["mobile-advanced","model","Advanced"],["mobile-log","log","Live log"],["mobile-storage","storage","Storage"],["mobile-kaju","bot","Connect Kaju"]];
-    return '<div class="bd-mobile-grid">'+items.map(function(a){return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'">'+mobileGlyph(a[1])+'<span>'+a[2]+'</span></button>';}).join("")+'</div>';
+    var items=[["board-ai","board","Board On","Drawing connected"],["mobile-chats","chats","Chats","All board chats"],["newchat","newchat","New chat","Start fresh board"],["mobile-modelsettings","model","Model settings","Streaming, web search"],["mobile-advanced","model","Advanced","Temperature, tokens"],["mobile-log","log","Live log","Board actions"],["mobile-storage","storage","Storage","Saved boards"],["mobile-kaju","bot","Connect Kaju","Share link"]];
+    return '<div class="bd-mobile-grid">'+items.map(function(a){var tail=a[0]==="board-ai"?'<span class="bd-set-toggle" aria-hidden="true"><i></i></span>':'<span class="bd-set-chev" aria-hidden="true">\u203a</span>';return '<button type="button" data-bd="'+a[0]+'" class="bd-mobile-pill'+(a[0]==="board-ai"?' bd-boardai':'')+'" data-tone="'+a[1]+'" aria-label="'+a[2]+'"><span class="bd-set-ico">'+mobileGlyph(a[1])+'</span><span class="bd-set-txt"><span class="bd-set-label">'+a[2]+'</span><small>'+a[3]+'</small></span>'+tail+'</button>';}).join("")+'</div>';
   }
   function paintMobileComposer() {
     if(!S||!S.el)return;
@@ -4324,7 +4324,7 @@
       held.hidden = !S.composerQueued;
       if (S.composerQueued) { held.querySelector("span").textContent = (S.composerQueued.auto ? "Queued: " : "Held: ") + S.composerQueued.text; }
     }
-    S.el.querySelectorAll('[data-bd="board-ai"]').forEach(function(bai){var on=S.boardAI!==false;bai.setAttribute("aria-pressed",String(on));bai.classList.toggle("is-on",on);var bs=bai.querySelector("span");if(bs)bs.textContent=on?"Board On":"Board Off";});
+    S.el.querySelectorAll('[data-bd="board-ai"]').forEach(function(bai){var on=S.boardAI!==false;bai.setAttribute("aria-pressed",String(on));bai.classList.toggle("is-on",on);var bs=bai.querySelector(".bd-set-label")||bai.querySelector("span");if(bs)bs.textContent=on?"Board On":"Board Off";});
     paintMobileComposer();
     var mode = card.querySelector(".bd-composer-mode span");
     if(mode)mode.innerHTML=compactIcon(S.mode||"teach"); var mb=card.querySelector(".bd-composer-mode");if(mb){mb.title="Mode: "+(MODES.find(function(m){return m.id===S.mode;})||MODES[0]).label;mb.setAttribute("aria-label",mb.title);}

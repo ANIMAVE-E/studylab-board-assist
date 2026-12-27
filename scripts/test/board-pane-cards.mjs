@@ -4,4 +4,8 @@ for(const s of ['Desktop redesign (2026-12-26','@media (min-width:1024px)','.bd-
 for(const s of ['Mobile polish (2026-12-27','@media (max-width:1023.98px)','.bd-chat{border-radius:28px 28px 0 0','Composer card design intact'])if(!css.includes(s))throw new Error('missing mobile '+s);
 const mob=css.slice(css.indexOf('Mobile polish (2026-12-27'));
 for(const bad of ['.bd-card{','.bd-input{','.bd-send{','.bd-shelf{'])if(mob.includes(bad))throw new Error('composer changed '+bad);
+for(const s of ['Settings card redesign (2026-12-27','.bd-set-ico{','.bd-set-toggle{','height:min(74dvh,580px)'])if(!css.includes(s))throw new Error('missing settings '+s);
+const js=fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8');
+for(const a of ['board-ai','mobile-chats','newchat','mobile-modelsettings','mobile-advanced','mobile-log','mobile-storage','mobile-kaju'])if(!js.includes('data-bd="'+a+'"')&&!js.includes('"'+a+'"'))throw new Error('missing action '+a);
+if(!js.includes('bd-set-label'))throw new Error('missing settings label');
 console.log('board-pane-cards PASS');

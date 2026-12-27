@@ -2902,3 +2902,58 @@ body.is-board .bd-board .excalidraw .dropdown-menu-item__shortcut{margin-left:au
   body.is-board .bd-board .excalidraw .App-toolbar .ToolIcon__icon{width:36px;height:36px;border-radius:10px}
   .bd-msgs{padding:12px 10px 8px}
 }
+
+/* Settings card redesign (2026-12-27): clean rows, aligned icon chips,
+   label+sub, chevron/toggle. Same navy/purple style. Composer card
+   design intact when settings closed; settings sheet grows upward.
+   All data-bd handlers/ids unchanged. */
+@media (max-width:899.98px){
+  .bd-form .bd-card.is-mobile-settings .bd-mobile-settings{
+    top:auto;bottom:0;left:0;right:0;height:min(74dvh,580px);
+    padding:14px;gap:10px;border-radius:24px;overflow:hidden;
+    background:var(--kc-card);border:1px solid var(--kc-edge);
+    box-shadow:0 -18px 60px rgba(0,0,0,.5)}
+  .bd-mobile-settings-head{min-height:40px;padding:0 2px;font-size:16px}
+  .bd-mobile-settings-head b{font-size:16px;letter-spacing:-.01em}
+  .bd-form .bd-mobile-settings-head button{width:38px;height:38px;min-height:38px;padding:0;border-radius:12px;background:var(--kc-hover);font-size:20px;display:grid;place-items:center}
+  .bd-mobile-settings-head #bdMobileStop{width:auto;padding:0 12px;font-size:12px}
+  #bdMobileGrid{overflow-y:auto;scrollbar-width:none}
+  #bdMobileGrid::-webkit-scrollbar{display:none}
+  .bd-mobile-grid{height:auto;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:8px}
+  .bd-form .bd-mobile-settings .bd-mobile-pill{
+    width:100%;min-width:0;min-height:56px;padding:9px 12px;box-sizing:border-box;
+    display:flex;align-items:center;justify-content:flex-start;gap:11px;
+    border-radius:16px;font-size:14px;line-height:1.25;text-align:left;white-space:normal;
+    background:var(--kc-hover);border:1px solid var(--kc-shelf-edge);color:var(--kc-text)}
+  .bd-form .bd-mobile-settings .bd-mobile-pill:active{transform:scale(.99)}
+  .bd-set-ico{width:38px;height:38px;flex:none;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.05)}
+  .bd-set-ico .bd-mobile-glyph{width:20px;height:20px}
+  .bd-set-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .bd-set-label{font-weight:650;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bd-set-txt small{font-size:11.5px;color:var(--kc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bd-set-chev{flex:none;color:var(--kc-muted);font-size:20px;line-height:1;padding-right:2px}
+  .bd-set-toggle{flex:none;width:38px;height:22px;border-radius:999px;background:#3a415c;position:relative;transition:background .2s}
+  .bd-set-toggle i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s}
+  .bd-mobile-pill[aria-pressed="true"] .bd-set-toggle{background:var(--accent,#7c5cff)}
+  .bd-mobile-pill[aria-pressed="true"] .bd-set-toggle i{left:19px}
+  .bd-form .bd-mobile-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent,#7c5cff) 18%,transparent);border-color:color-mix(in srgb,var(--accent,#7c5cff) 45%,transparent);color:var(--kc-text)}
+  /* sub-pages inside sheet: readable rows/fields */
+  #bdMobileBody .bd-pane__storage p{font-size:12.5px;line-height:1.5}
+  #bdMobileBody .bd-pane__storage-acts .bd-chip{min-height:40px;border-radius:12px;padding:0 14px}
+  #bdMobileBody .bd-log__pre{min-height:120px;max-height:38dvh;font-size:11.5px;padding:10px;border-radius:14px}
+  #bdMobileBody .bd-meta-settings__row{min-height:44px;display:flex;align-items:center;gap:10px;font-size:13.5px}
+}
+@media (max-width:359.98px){
+  .bd-form .bd-mobile-settings .bd-mobile-pill{min-height:52px;padding:8px 10px;gap:9px;font-size:13.5px}
+  .bd-set-ico{width:34px;height:34px;border-radius:10px}
+  .bd-set-ico .bd-mobile-glyph{width:18px;height:18px}
+}
+/* Desktop settings pane: same clean card language */
+@media (min-width:900px){
+  .bd-pane__sec{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-muted);font-weight:700;margin:16px 6px 8px}
+  .bd-pane__storage{border-radius:16px;padding:13px}
+  .bd-pane__storage-acts .bd-chip{min-height:40px;border-radius:12px;padding:0 14px}
+  .bd-meta-settings__row{min-height:42px;display:flex;align-items:center;gap:10px;font-size:13.5px}
+  .bd-pane__new{border-radius:14px;min-height:46px}
+  .bd-pane__i{border-radius:14px}
+}
