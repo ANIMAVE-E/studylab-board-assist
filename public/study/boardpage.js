@@ -166,7 +166,7 @@
              deep: false, pace: 2600, queue: [], lastZoom: null,
              panel: false, controls: false, mode: "teach", packpop: false, left: null, pickModel: "", slash: "", slashpop: false,
              pendingFrames: [], pulseTimers: [], revealSeq: 0,
-             chatsOpen: false, chatId: null, chatMeta: { t: "New chat", u: 0 },
+             chatsOpen: false, paneSearch: "", chatId: null, chatMeta: { t: "New chat", u: 0 },
              app: null, appNote: "", kq: "", kres: null, kbusy: false,
              critFocus: "all", critSnap: null, deepTopic: "", steps: [],
              chats: [], panePref: true, renaming: null, liveEls: 0, mountGen: 0, chatGen: 0,
@@ -1200,18 +1200,25 @@
     if (!S || !S.el) return;
     var pane = S.el.querySelector(".bd-pane"), list = S.el.querySelector("#bdChatList");
     var chat = S.el.querySelector(".bd-chat");
-    if (chat) chat.classList.toggle("is-pane", !!S.chatsOpen);
+    // Drawer mode = pane open as the left overlay. On phones the same
+    // pane also lives inside the settings sheet (mobilePage set); that
+    // is not the drawer and must keep the composer/settings mounted.
+    var drawer = !!S.chatsOpen && !S.mobilePage;
+    if (chat) { chat.classList.toggle("is-pane", !!S.chatsOpen);
+      chat.classList.toggle("is-drawer", drawer); }
+    var root = S.el.querySelector(".bd");
+    if (root) root.classList.toggle("is-drawer", drawer);
     S.el.querySelectorAll('[data-bd="chats"]').forEach(function (tog) {
       tog.setAttribute("aria-expanded", String(!!S.chatsOpen));
       tog.classList.toggle("is-on", !!S.chatsOpen);
     });
     if (pane) { pane.setAttribute("aria-hidden", String(!S.chatsOpen)); pane.inert = !S.chatsOpen; }
-    // Composer card closes while the left pane is open (>=900px, where
-    // the pane is a drawer/side column). On phones the pane lives inside
-    // the settings sheet in the composer card, so it must stay mounted.
+    // Composer card closes while the left drawer is open, every width
+    // (draft stays in the input, untouched). Inside the phone settings
+    // sheet the pane is a subpage, so the form stays mounted there.
     var form = S.el.querySelector(".bd-form");
     if (form && form.classList) {
-      var hideForm = !!S.chatsOpen && innerWidth >= 900;
+      var hideForm = drawer;
       form.classList.toggle("is-pane-hidden", hideForm);
       form.inert = hideForm;
       if (form.setAttribute) form.setAttribute("aria-hidden", String(hideForm));
@@ -1221,6 +1228,9 @@
         document.activeElement === list.querySelector("[data-bd-rename-input]")) return; // keep typing
     var active = { id: S.chatId, t: S.chatMeta.t, u: S.chatMeta.u, msgs: S.msgs, dsl: S.dsl, summary: S.summary, on: true };
     var rows = [active].concat(S.chats).sort(function (a, b) { return b.u - a.u; });
+    var q = String(S.paneSearch || "").trim().toLowerCase();
+    if (q) rows = rows.filter(function (c) {
+      return String(c.t || "").toLowerCase().indexOf(q) >= 0; });
     var day = 86400000, t0 = new Date().setHours(0, 0, 0, 0), last = "", h = "";
     var grp = function (u) { return u >= t0 ? "Today" : u >= t0 - day ? "Yesterday" : u >= t0 - 6 * day ? "Last 7 days" : "Older"; };
     rows.forEach(function (c) {
@@ -1236,11 +1246,13 @@
       }
       h += '<div class="bd-pane__i' + (c.on ? " is-on" : "") + '">' +
         '<button type="button" class="bd-pane__b" data-bd="openchat" data-id="' + E(c.id) + '"' +
-        (c.on ? ' aria-current="true"' : "") + dis + "><b>" + E(c.t || "New chat") + "</b><small>" + E(meta) + "</small></button>" +
+        (c.on ? ' aria-current="true"' : "") + dis + "><span class=\"bd-pane__ico\" aria-hidden=\"true\">" + ico("message") + "</span><span class=\"bd-pane__txt\"><b>" + E(c.t || "New chat") + "</b><small>" + E(meta) + "</small></span></button>" +
         '<button type="button" class="bd-pane__x" data-bd="renamechat" data-id="' + E(c.id) + '" aria-label="Rename chat" title="Rename chat"' + dis + ">" + ico("pencil") + "</button>" +
         '<button type="button" class="bd-pane__x" data-bd="delchat" data-id="' + E(c.id) + '" aria-label="Delete chat" title="Delete chat"' + dis + ">" + ico("x") + "</button></div>";
     });
-    if (!S.chats.length && !chatHasContent(active))
+    if (q && !rows.length)
+      h += '<p class="bd-pane__none">No chats match your search.</p>';
+    else if (!S.chats.length && !chatHasContent(active))
       h += '<p class="bd-pane__none">No board chats yet. Ask for a topic and it is saved here.</p>';
     h += '<div class="bd-pane__storage"><p data-bd-sync role="status">' + E(S.store ? S.store.status() : "") + '</p>' +
       (S.store?.cloudEnabled?.()?'<p>Cloud backup is on for this browser. Not cross-device sync.</p><button type="button" class="bd-chip" data-bd="cloud-pause" aria-label="Pause cloud backup" title="Pause cloud backup">Pause backup</button>':'<p>Local only. Optional backup stores chats and boards under this browser’s private device token; not device sync.</p><button type="button" class="bd-chip" data-bd="cloud-enable" aria-label="Enable cloud backup" title="Enable cloud backup">Enable backup</button>')+
@@ -1261,10 +1273,30 @@
     if (!S) return;
     S.chatsOpen = !!open;
     if (innerWidth >= 1200) { S.panePref = S.chatsOpen; save(); }
+    clearTimeout(S._drawerTimer); S._drawerTimer = 0;
+    if (open && mobileComposer() && !S.mobilePage) {
+      // Move the pane out of the settings sheet to the board root first
+      // (closed transform), force reflow, then paintChats slides it in.
+      var pane = S.el.querySelector(".bd-pane"),
+          scrim = S.el.querySelector(".bd-pane-scrim");
+      if (pane && scrim && pane.parentNode !== scrim.parentNode) {
+        scrim.parentNode.insertBefore(pane, scrim);
+        void pane.offsetWidth;
+      }
+    }
     paintChats();
+    if (!open && mobileComposer()) {
+      // Let the slide-out finish before the pane returns to the
+      // settings sheet body (where subpages need it).
+      var mine = S;
+      S._drawerTimer = setTimeout(function () {
+        mine._drawerTimer = 0;
+        if (S === mine && !S.chatsOpen) paintMobileComposer();
+      }, 340);
+    }
     var paneMine = S;
     if (focus) setTimeout(function () { // after the tap's own focus settles
-      var n = S && S === paneMine && (focus === "pane" ? S.el.querySelector(".bd-pane__new")
+      var n = S && S === paneMine && (focus === "pane" ? S.el.querySelector(".bd-pane")
         : Array.prototype.find.call(S.el.querySelectorAll('[data-bd="chats"]'), function (b) { return b.offsetParent !== null; }));
       if (n) n.focus();
     }, 60);
@@ -1353,11 +1385,11 @@
     stopPlay(); flushSave(); stashActive();
     applyChat({ id: newChatId(), t: "New chat", u: Date.now(), msgs: [], dsl: "", summary: "", skeletons: [], scene: null });
     saveNow();
-    if (innerWidth < 1200) setPane(false);
+    setPane(false);
     if (innerWidth >= 700) { var inp = S.el.querySelector("#bdIn"); if (inp) inp.focus(); }
   }
   function openBoardChat(id) {
-    if (id === S.chatId) { if (innerWidth < 1200) setPane(false); return; }
+    if (id === S.chatId) { setPane(false); return; }
     if (busyGuard()) return;
     var target = S.chats.filter(function (c) { return c.id === id; })[0];
     if (!target) return;
@@ -1365,7 +1397,7 @@
     S.chats = S.chats.filter(function (c) { return c.id !== id; });
     stashActive();
     applyChat(target); saveNow();
-    if (innerWidth < 1200) setPane(false);
+    setPane(false);
   }
   // Chat management is separate from the board canvas. A provider may
   // request deletion, but only this host dialog can authorize the exact IDs.
@@ -3958,6 +3990,13 @@
     }
     if(!open||!S.panel){S.mobileToolsOpen=false;S.mobileToolbarLift=0;}
     if(!open){setPacePop(false,false);S.packpop=false;S.mobilePage="";S.mobileHistory=false;}S.panel = !!open; if(!open) { S.controls=false; S.modelpop=false; setBoardEffortOpen(false,false); paintPanel(); }
+    if (!S.panel && S.chatsOpen) { // drawer never outlives Assist
+      S.chatsOpen = false;
+      if (mobileComposer() && !S._drawerTimer) { var dm = S;
+        S._drawerTimer = setTimeout(function () { dm._drawerTimer = 0;
+          if (S === dm && !S.chatsOpen) paintMobileComposer(); }, 340); }
+      paintChats();
+    }
     if (S.panel && innerWidth < 1200) { S.chatsOpen = false; if (S.controls) { S.controls = false; paintPanel(); } } // phone drawers start closed, chat full-screen
     if (S.panel) { S.mobileCollapsed=false; paintChats(); } else if(mobileComposer()) S.chatsOpen=false;
     S.el.querySelector(".bd").classList.toggle("is-sheet", S.panel);
@@ -4228,7 +4267,9 @@
       advanced:'<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>',
       key:'<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l3 3M14.5 8.5l2.5 2.5"/>',
       bot:'<rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/>',
-      board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-4 3 2 4-5"/>'
+      board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 14 3-4 3 2 4-5"/>',
+      search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+      sidebar:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/>'
     };
     return '<svg class="bd-mobile-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.model)+'</svg>';
   }
@@ -4276,8 +4317,11 @@
     S.mobileViewport=mobile;
     var body=S.el.querySelector("#bdMobileBody"), grid=S.el.querySelector("#bdMobileGrid"), head=S.el.querySelector("#bdMobileTitle");
     var scrim=S.el.querySelector(".bd-pane-scrim");
-    if(mobile&&body&&pane.nodeType===1&&pane.parentNode!==body) body.appendChild(pane);
-    if(!mobile&&scrim&&scrim.parentNode&&pane.nodeType===1&&pane.parentNode!==scrim.parentNode) scrim.parentNode.insertBefore(pane,scrim);
+    // Drawer open (or sliding out): pane stays at board root as the
+    // full-height overlay. Settings subpage: pane inside the sheet.
+    var drawerOut=mobile&&!page&&(S.chatsOpen||S._drawerTimer);
+    if(mobile&&body&&pane.nodeType===1&&pane.parentNode!==body&&!drawerOut) body.appendChild(pane);
+    if((!mobile||drawerOut)&&scrim&&scrim.parentNode&&pane.nodeType===1&&pane.parentNode!==scrim.parentNode) scrim.parentNode.insertBefore(pane,scrim);
     // Mobile moves the real settings into the composer card. Their fields
     // must not become members of the chat form, including hidden fields
     // whose constraint validation otherwise blocks the native Send button.
@@ -4299,7 +4343,7 @@
     if(grid)grid.hidden=page!=="settings";
     if(body)body.hidden=!page||page==="settings";
     if(body)body.setAttribute("data-page",page);
-    if(pane){pane.inert=!page||page==="settings";pane.setAttribute("aria-hidden",String(pane.inert));}
+    if(pane){var paneOff=page?page==="settings":!S.chatsOpen;pane.inert=paneOff;pane.setAttribute("aria-hidden",String(paneOff));}
     var gear=S.el.querySelector('[data-bd="mobile-gear"]'), orb=S.el.querySelector('[data-bd="mobile-history"]'), web=S.el.querySelector('[data-bd="mobile-web"]');
     if(gear)gear.setAttribute("aria-expanded",String(!!page));
     if(orb)orb.setAttribute("aria-expanded",String(!!S.mobileHistory));
@@ -7260,18 +7304,6 @@
             appBtns("bd-navrail__b") +
             '<span class="bd-navrail__sp"></span>' +
             "</nav>" +
-          '<aside class="bd-pane" id="bdChats" aria-hidden="true"><nav aria-label="Board chats">' +
-            '<div class="bd-pane__head"><b>Chats</b>' +
-            '<button type="button" class="bd-iconbtn bd-pane__close" data-bd="pane-close" aria-label="Close chats">' + ico("x") + "</button></div>" +
-            '<button type="button" class="bd-pane__new" data-bd="newchat">' + ico("pen-square") + "<span>New chat</span></button>" +
-            '<p class="bd-pane__sec">Chats</p>' +
-            '<div class="bd-pane__list" id="bdChatList"></div>' +
-            '<div id="bdApiKeys"></div>' + '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
-            '<div class="bd-pane__foot">' +
-              '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + ico("board") + "<span>Board</span></button>" +
-            "</div>" +
-          "</nav></aside>" +
-          '<div class="bd-pane-scrim" data-bd="pane-close" aria-hidden="true"></div>' +
           '<div class="bd-main">' +
           '<div class="bd-sheet__head">' +
             '<button type="button" class="bd-iconbtn" data-bd="chats" aria-expanded="false" aria-controls="bdChats" aria-label="Chats, apps and navigation" title="Chats">' + compactIcon("sidebar") + "</button>" +
@@ -7307,6 +7339,7 @@
             '<div id="bdQueued" class="bd-queued" hidden role="status"><span></span><button type="button" data-bd="composer-edit-queue">Edit</button><button type="button" data-bd="composer-cancel-queue" aria-label="Remove queued message">×</button></div>' +
               '<div class="bd-shelf">' +
                 '<span class="bd-shelf__separator" aria-hidden="true"></span><button type="button" class="bd-shelf__chip" data-bd="panel-close" title="Back to board">' + composerIcon("folder") + "<span>Board</span></button>" +
+                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-drawer" data-bd="chats" aria-expanded="false" aria-controls="bdChats" aria-label="Open navigation" title="Chats and navigation">'+mobileGlyph("sidebar")+'</button>' +
                 '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-gear" data-bd="mobile-gear" aria-label="Settings" aria-expanded="false">'+mobileGlyph("gear")+'</button>'+
                 '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-web" data-bd="mobile-web" aria-label="Web search" aria-pressed="false">'+mobileGlyph("web")+'</button>'+
                 '<span class="bd-shelf__sp"></span>' +
@@ -7321,8 +7354,31 @@
               '<div class="bd-modelpop" id="bdModelPop" hidden role="listbox" aria-label="Model"></div>' +
             "</form>" +
           "</div>" +
-
         "</div>" +
+        /* Left drawer (APK v1.44 parity): full-height overlay sliding
+           over the board from the screen's left edge, sibling of the
+           Assist sheet so fixed positioning is viewport-true. Same
+           pane, ids and handlers as before; on phones it still moves
+           into the settings sheet for subpages. */
+        '<aside class="bd-pane bd-drawer" id="bdChats" aria-hidden="true" tabindex="-1"><nav aria-label="Study Lab navigation">' +
+          '<div class="bd-pane__head"><b>Study Lab</b>' +
+          '<button type="button" class="bd-iconbtn bd-pane__close" data-bd="pane-close" aria-label="Close navigation">' + ico("x") + "</button></div>" +
+          '<p class="bd-pane__sec bd-drawer-only">Board</p>' +
+          '<button type="button" class="bd-pane__new" data-bd="newchat">' + mobileGlyph("newchat") + "<span>New chat</span></button>" +
+          '<p class="bd-pane__sec">Chats</p>' +
+          '<div class="bd-pane__list" id="bdChatList"></div>' +
+          '<div id="bdApiKeys"></div>' + '<div id="bdMetaSettings"></div>' + '<div id="bdLogBox"></div>' +
+          '<div class="bd-pane__foot">' +
+            '<button type="button" class="bd-pane__nav" data-bd="panel-close">' + mobileGlyph("board") + "<span>Board</span></button>" +
+          "</div>" +
+          '<div class="bd-drawer__bottom bd-drawer-only">' +
+            '<button type="button" class="bd-drawer__gear" data-bd="drawer-settings" aria-label="Settings" title="Settings">' + mobileGlyph("gear") + "</button>" +
+            '<label class="bd-drawer__search">' + mobileGlyph("search") +
+              '<input id="bdPaneSearch" type="search" placeholder="Search" aria-label="Search chats" autocomplete="off"></label>' +
+            '<button type="button" class="bd-drawer__compose" data-bd="newchat" aria-label="New chat" title="New chat">' + mobileGlyph("newchat") + "</button>" +
+          "</div>" +
+        "</nav></aside>" +
+        '<div class="bd-pane-scrim" data-bd="pane-close" aria-hidden="true"></div>' +
       "</section>";
     var saved = restore();
     if (saved) { if([4400,2600,1500].includes(saved.pace))S.pace=saved.pace; S.msgs = cleanMsgs(saved.msgs); S.dsl = saved.dsl || ""; S.summary = saved.summary || "";
@@ -7364,14 +7420,14 @@
                  S.panePref = saved.pane !== false;
     } else { S.chatId = newChatId(); S.chatMeta = { t: "New chat", u: Date.now() }; }
     try { S.boardAI = localStorage.getItem("studylab:board-ai-v1") !== "0"; } catch (e) { S.boardAI = true; }
-    S.chatsOpen = innerWidth >= 1200 && S.panePref;
+    S.chatsOpen = false; // left drawer starts closed, opens on demand
     paintMsgs(); paintPanel(); paintPack(); paintChats(); paintApp(); paintAgenda();
     setPanel(false); // exact Excalidraw first: Assist sheet closed by default, phone + desktop
     // External-link guard: nothing in the board UI may send the user to
     // excalidraw.com / libraries / Plus / docs. Sign-in/up goes to OUR
     // login; other Excalidraw links are stopped with a status note.
     // (User-added element links to other sites are untouched.)
-    if(!window.__bdMobileResize){window.__bdMobileResize=true;window.addEventListener("resize",function(){if(S){if(S.mobileViewport!==mobileComposer()){S.mobilePage="";S.mobileHistory=false;S.mobileToolsOpen=false;S.mobileToolbarLift=0;S.chatsOpen=!mobileComposer()&&innerWidth>=1200&&S.panePref;paintChats();}paintMobileComposer();}});}
+    if(!window.__bdMobileResize){window.__bdMobileResize=true;window.addEventListener("resize",function(){if(S){if(S.mobileViewport!==mobileComposer()){S.mobilePage="";S.mobileHistory=false;S.mobileToolsOpen=false;S.mobileToolbarLift=0;paintChats();}paintMobileComposer();}});}
     if (window.visualViewport && !window.__bdVvh) { window.__bdVvh = 1;
       var setVvh = function () { document.documentElement.style.setProperty("--bd-vvh", window.visualViewport.height + "px"); };
       window.visualViewport.addEventListener("resize", setVvh); setVvh(); }
@@ -7422,6 +7478,7 @@
     elInner.addEventListener("input", function (e) {
       var keyField = e.target && e.target.getAttribute && e.target.getAttribute("data-api-key-input");
       if (keyField) { apiKeyDrafts[keyField] = e.target.value; return; }
+      if (S && e.target && e.target.id === "bdPaneSearch") { S.paneSearch = e.target.value; paintChats(); return; }
       if (S && e.target && e.target.id === "bdIn") { paintSlashPop(); paintCtx(); paintComposer(); saveNow(); }
     });
     elInner.addEventListener("keydown", function (e) {
@@ -7447,7 +7504,7 @@
       }
       if (e.key === "Escape" && S && S.packpop) { e.stopPropagation(); S.packpop = false; paintPack(); var pbtn = elInner.querySelector("#bdPackBtn"); if (pbtn) pbtn.focus(); return; }
       if (e.key === "Escape" && S && S.panel && S.controls && innerWidth < 1200) { e.stopPropagation(); S.controls = false; paintPanel(); return; }
-      if (e.key === "Escape" && S && S.panel && S.chatsOpen && innerWidth < 1200) { e.stopPropagation(); setPane(false, "toggle"); return; }
+      if (e.key === "Escape" && S && S.panel && S.chatsOpen && !S.mobilePage) { e.stopPropagation(); setPane(false, "toggle"); return; }
       if (e.key === "Escape" && S && S.panel) setPanel(false);
     });
     elInner.addEventListener("focusout", function (e) {
@@ -7687,7 +7744,12 @@
       else if (act === "mobile-history") { var next=!S.mobileHistory;mobilePage("");S.mobileHistory=next;paintMobileComposer();if(next){var hm=S.el.querySelector(".bd-msgs");if(hm)hm.scrollTop=hm.scrollHeight;}return; }
       else if (act === "mobile-web") { saveMetaSettings({web_search:!metaSettings(metaSel()).web_search});paintMetaSettings(true);paintMobileComposer();return; }
       else if (act === "panel") { setPanel(true); }
-      else if (act === "chats") { if (!S.chatsOpen && innerWidth < 1200 && S.controls) { S.controls = false; paintPanel(); } setPane(!S.chatsOpen, S.chatsOpen ? "toggle" : "pane"); }
+      else if (act === "chats") { if (mobileComposer() && S.mobilePage) mobilePage(""); if (!S.chatsOpen && innerWidth < 1200 && S.controls) { S.controls = false; paintPanel(); } setPane(!S.chatsOpen, S.chatsOpen ? "toggle" : "pane"); }
+      else if (act === "drawer-settings") {
+        if (mobileComposer()) { setPane(false); mobilePage("settings"); }
+        else { var dk = elInner.querySelector("#bdApiKeys");
+          if (dk && dk.scrollIntoView) dk.scrollIntoView({ block: "start", behavior: "smooth" }); }
+        return; }
       else if (act === "opts-close") { S.controls = false; paintPanel(); var teach=elInner.querySelector(".bd-composer-mode"); if(teach)teach.focus(); }
       else if (act === "pane-close") setPane(false, "toggle");
       else if (act === "newchat") { if(mobileComposer()&&!S.busy)mobilePage("");newBoardChat(); }
@@ -7725,7 +7787,7 @@
       else if (act === "sheet-mini") {
         S.sheetMini = !S.sheetMini;
         if (S.sheetMini) { S.chatsOpen = false; S.controls = false; } // mini = clean centre, drawers on demand
-        else if (innerWidth >= 1200) S.chatsOpen = S.panePref;
+        else S.chatsOpen = false;
         paintChats(); paintPanel(); setPanel(true); save(); refitCurrent();
       }
       else if (act === "overview") {

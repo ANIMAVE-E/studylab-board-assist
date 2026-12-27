@@ -3,11 +3,14 @@ import assert from 'node:assert';
 const css = fs.readFileSync(new URL('../../public/study/boardpage.css', import.meta.url), 'utf8');
 const js = fs.readFileSync(new URL('../../public/study/boardpage.js', import.meta.url), 'utf8');
 
-// Composer closes while the left pane is open (>=900px drawer/side pane;
-// phones keep the pane inside the settings sheet in the composer card).
-assert.ok(css.includes('.bd-chat.is-pane .bd-form{opacity:0;visibility:hidden;pointer-events:none'),
-  'composer hidden when pane open');
-assert.ok(js.includes('hideForm = !!S.chatsOpen && innerWidth >= 900'), 'hide only >=900px');
+// Composer closes while the left drawer is open at every width (draft
+// kept); inside the phone settings sheet the pane is a subpage and the
+// form stays mounted.
+assert.ok(css.includes('.bd.is-drawer .bd-form{opacity:0;visibility:hidden;pointer-events:none'),
+  'composer hidden when drawer open');
+assert.ok(js.includes('var hideForm = drawer;'), 'hide in drawer mode only');
+assert.ok(js.includes('var drawer = !!S.chatsOpen && !S.mobilePage;'),
+  'settings subpage is not drawer mode');
 assert.ok(js.includes('form.inert = hideForm'), 'hidden composer inert');
 assert.ok(js.includes('"is-pane-hidden"'), 'pane-hidden class toggled');
 

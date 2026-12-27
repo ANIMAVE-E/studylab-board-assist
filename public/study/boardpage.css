@@ -3289,3 +3289,140 @@ body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;m
   background:color-mix(in srgb,var(--ink) 6%,transparent);box-sizing:border-box}
 .bd-pane__x{width:34px}
 .bd-pane__b{padding-left:12px}
+
+/* Left drawer (2026-12-27, APK v1.44 parity): full-height overlay
+   sliding in from the screen's left edge over board + Assist, ~82%
+   wide on phones, AMOLED pure black at night, big Study Lab title,
+   muted section labels, 58px icon+label rows, active dark-grey pill,
+   bottom gear + Search pill + compose. Composer card design intact:
+   the whole form only hides while the drawer is open (draft kept).
+   Every handler/id/data-* unchanged; phone settings subpages keep
+   the grouped-card sheet (drawer-only bits hide inside it). */
+.bd > .bd-pane-scrim{position:fixed;inset:0;z-index:95;background:#000;
+  opacity:0;pointer-events:none;transition:opacity .28s ease}
+.bd.is-drawer > .bd-pane-scrim{opacity:.45;pointer-events:auto}
+.bd > .bd-pane{position:fixed;z-index:96;top:0;bottom:0;left:0;
+  width:min(82vw,360px);height:100dvh;display:flex;flex-direction:column;
+  visibility:hidden;transform:translateX(-105%);
+  transition:transform .28s cubic-bezier(.32,.72,.24,1),visibility 0s .28s;
+  background:var(--bd-ui-pop,var(--surface));color:var(--bd-ui-ink,var(--ink));
+  border-right:1px solid var(--bd-ui-edge,var(--border-soft));
+  border-radius:0 24px 24px 0;box-shadow:24px 0 60px rgba(0,0,0,.45);
+  pointer-events:auto;--ink:var(--bd-ui-ink);--ink-muted:var(--bd-ui-muted);
+  --surface:var(--bd-ui-pop);--paper:var(--bd-ui-shelf);--hover:var(--bd-ui-hover);
+  --border:var(--bd-ui-edge);--border-soft:var(--bd-ui-edge);
+  --accent:var(--bd-ui-accent);--accent-text:var(--bd-ui-accent)}
+.bd.is-drawer > .bd-pane{visibility:visible;transform:translateX(0);
+  transition:transform .28s cubic-bezier(.32,.72,.24,1),visibility 0s}
+[data-theme="dark"] .bd > .bd-pane{background:#000;color:#f0f0f0;
+  border-right-color:#262626;--ink:#f0f0f0;--ink-muted:#a8a8a8;
+  --surface:#0a0a0a;--paper:#050505;--border:#262626;--border-soft:#1c1c1c;
+  --hover:#1c1c1c;--accent:#b8a2f1;--accent-text:#cbb8f7}
+.bd > .bd-pane > nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:thin;
+  padding:calc(14px + env(safe-area-inset-top,0px)) 14px 0;gap:6px}
+.bd > .bd-pane .bd-pane__head{min-height:52px;padding:0 2px 4px}
+.bd > .bd-pane .bd-pane__head b{font-size:27px;font-weight:750;letter-spacing:-.02em;
+  color:inherit;padding-left:6px}
+.bd > .bd-pane .bd-pane__close{display:grid;width:40px;height:40px;border-radius:12px;
+  color:var(--ink-muted)}
+.bd > .bd-pane .bd-pane__sec,.bd > .bd-pane .bd-pane__g{margin:16px 8px 4px;
+  font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--ink-muted)}
+.bd > .bd-pane .bd-pane__new,.bd > .bd-pane .bd-pane__nav{min-height:58px;
+  border:0;border-radius:16px;background:transparent;box-shadow:none;
+  justify-content:flex-start;gap:14px;padding:0 14px;font-size:16px;
+  font-weight:600;color:inherit;width:100%}
+.bd > .bd-pane .bd-pane__new:hover:not(:disabled),
+.bd > .bd-pane .bd-pane__nav:hover{background:var(--hover)}
+.bd > .bd-pane .bd-pane__new .bd-mobile-glyph,
+.bd > .bd-pane .bd-pane__nav .bd-mobile-glyph{width:23px;height:23px;flex:none}
+.bd > .bd-pane .bd-pane__list{display:flex;flex-direction:column;gap:2px;padding:0}
+.bd > .bd-pane .bd-pane__i{min-height:58px;border:0;border-radius:16px;
+  background:transparent;box-shadow:none;align-items:center;padding:2px 4px 2px 0}
+.bd > .bd-pane .bd-pane__i:hover{background:var(--hover)}
+.bd > .bd-pane .bd-pane__i.is-on{background:#26262b;box-shadow:none;border:0}
+[data-theme="dark"] .bd > .bd-pane .bd-pane__i.is-on{background:#232323}
+.bd:not(:has(.bd-board .excalidraw.theme--dark)) > .bd-pane .bd-pane__i.is-on{
+  background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.bd > .bd-pane .bd-pane__b{display:flex;flex-direction:row;align-items:center;
+  gap:14px;padding:6px 4px 6px 14px;min-width:0;text-align:left}
+.bd > .bd-pane .bd-pane__ico{display:grid;place-items:center;flex:none;
+  width:23px;height:23px;color:inherit}
+.bd > .bd-pane .bd-pane__ico .ico{width:21px;height:21px;fill:none;
+  stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bd > .bd-pane .bd-pane__txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.bd > .bd-pane .bd-pane__b b{font-size:15.5px;font-weight:600}
+.bd > .bd-pane .bd-pane__b small{font-size:12px;color:var(--ink-muted)}
+.bd > .bd-pane .bd-pane__x{width:36px;height:40px;border-radius:11px;opacity:.65}
+.bd > .bd-pane .bd-pane__storage{margin:8px 2px;border-radius:18px}
+.bd > .bd-pane .bd-pane__foot{display:grid;grid-template-columns:1fr;gap:2px;margin-top:6px}
+.bd-drawer__bottom{position:sticky;bottom:0;margin-top:auto;flex:none;
+  display:flex;align-items:center;gap:10px;
+  padding:12px 2px calc(14px + env(safe-area-inset-bottom,0px));
+  background:inherit}
+.bd > .bd-pane .bd-drawer__bottom{background:var(--bd-ui-pop,var(--surface))}
+[data-theme="dark"] .bd > .bd-pane .bd-drawer__bottom{background:#000}
+.bd-drawer__gear,.bd-drawer__compose{flex:none;width:48px;height:48px;
+  display:grid;place-items:center;border:0;border-radius:50%;
+  background:transparent;color:inherit;cursor:pointer}
+.bd-drawer__gear:hover,.bd-drawer__compose:hover{background:var(--hover)}
+.bd-drawer__gear .bd-mobile-glyph,.bd-drawer__compose .bd-mobile-glyph{
+  width:24px;height:24px}
+.bd-drawer__search{flex:1;min-width:0;display:flex;align-items:center;gap:9px;
+  min-height:48px;padding:0 16px;border-radius:999px;cursor:text;
+  background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink-muted)}
+.bd-drawer__search .bd-mobile-glyph{width:19px;height:19px;flex:none}
+.bd-drawer__search input{flex:1;min-width:0;border:0;outline:0;background:transparent;
+  color:var(--ink);font:inherit;font-size:15.5px;padding:0}
+.bd-drawer__search input::placeholder{color:var(--ink-muted)}
+.bd-drawer__search:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+/* drawer-only chrome never shows inside the phone settings sheet */
+#bdMobileBody .bd-drawer-only{display:none!important}
+/* composer closes while the drawer is open (all widths, draft kept) */
+.bd .bd-form{transition:opacity .22s ease,transform .22s ease,visibility .22s ease}
+.bd.is-drawer .bd-form{opacity:0;visibility:hidden;pointer-events:none;
+  transform:translateY(10px)}
+/* Assist sheet no longer widens for the pane: drawer slides over it */
+@media (min-width:900px) and (max-width:1023.98px){
+  .bd-chat.is-pane{width:min(640px,72vw)}}
+@media (min-width:1024px){.bd-chat.is-pane{width:380px}}
+@media (min-width:1024px) and (max-width:1360px){.bd-chat.is-pane{width:356px}}
+@media (min-width:1700px){.bd-chat.is-pane{width:420px}}
+@media (prefers-reduced-motion:reduce){
+  .bd > .bd-pane,.bd > .bd-pane-scrim,.bd .bd-form{transition:none}}
+/* phone shelf drawer trigger: same chip size as gear/web beside it */
+@media (max-width:899.98px){
+  .bd-form .bd-mobile-drawer{display:grid!important;place-items:center;
+    width:33px;min-width:33px;min-height:26px;padding:2px}
+  .bd-mobile-drawer[aria-expanded="true"]{color:var(--accent-text,#c3a7fa)}
+  /* Top overlap fix: settings sheet + Assist card stay below the
+     native top bar (hamburger left, library right); the Kaju Stop
+     pill in the sheet head can never clip or be covered. */
+  .bd-form .bd-card.is-mobile-settings .bd-mobile-settings{
+    height:min(88dvh,720px,calc(100dvh - 140px - env(safe-area-inset-top,0px)))}
+  .bd-chat .bd-msgs{margin-top:calc(62px + env(safe-area-inset-top,0px))}
+  .bd-mobile-settings-head{min-width:0}
+  .bd-mobile-settings-head b{min-width:0;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .bd-mobile-settings-head button{flex:none}
+  .bd-mobile-settings-head #bdMobileStop{flex:none;white-space:nowrap;
+    min-width:max-content}
+}
+/* drawer polish from phone screenshot check */
+.bd > .bd-pane:focus{outline:none}
+.bd > .bd-pane .bd-pane__head{background:transparent;border:0}
+.bd > .bd-pane .bd-pane__i.is-on .bd-pane__b{color:inherit}
+.bd > .bd-pane [data-bd-sync]{background:transparent;padding:0;
+  color:var(--ink-muted);font-weight:600}
+.bd > .bd-pane .bd-pane__storage-acts{display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.bd > .bd-pane .bd-pane__storage-acts .bd-chip{width:100%;justify-content:center}
+.bd > .bd-pane .bd-pane__i.is-on .bd-pane__b b{color:inherit}
+.bd > .bd-pane .bd-pane__storage > .bd-chip{width:100%;justify-content:center}
+/* chat rows keep icon+label side by side in the settings sheet too */
+#bdMobileBody .bd-pane__b{flex-direction:row;align-items:center;gap:12px}
+#bdMobileBody .bd-pane__ico{display:grid;place-items:center;flex:none;width:22px;height:22px}
+#bdMobileBody .bd-pane__ico .ico{width:20px;height:20px;fill:none;stroke:currentColor;
+  stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#bdMobileBody .bd-pane__txt{flex:1;min-width:0;display:flex;flex-direction:column}
