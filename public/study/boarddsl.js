@@ -237,7 +237,7 @@
           /^step\s*\d*\s*(?:::|:\s*::)/i.test(line) ||
           /^step\s*\d*\s*[:\-]?\s*[\[{]/i.test(line) ||
           /^(?:highlight|hl|laser|point|zoom|group|front|back|erase|eraser|lasso|select)\s*:\s*[\w,\s]*$/i.test(line) ||
-          /^clear\s*:?\s*$/i.test(line) ||
+          /^(?:clear|reset|clear-board|reset-canvas|clear-all)\s*:?\s*(?:all|board|canvas|everything)?\s*$/i.test(line) ||
           /^frame\s+\w+\s*(?:\[[^\]]*\]|\{[^}]*\})?\s*(?:\{[^}]*\})?\s*;?$/i.test(line) ||
           /^[A-Za-z][\w-]*\s*(?:\(\([^)]*\)\)|\[[^\]]*\]|\{[^}]*\}|\([^)]*\))\s*(?:\{[^}]*\})?\s*;?$/.test(line) ||
           // arrow between bare ids / node decls, no sentence around it
@@ -1120,7 +1120,7 @@
         var ln = rawStmt && rawStmt.line ? rawStmt.line : 0;
         if (stmt && stmt.node) { if (stmt.node.type === "frame") frames.push({ node: stmt.node, step: si }); declare(stmt.node, si, true); return; }
         stmt = String(stmt);
-        var am = /^(highlight|hl|laser|point|zoom|clear|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
+        var am = /^(highlight|hl|laser|point|zoom|clear|clear-board|clear-all|reset|reset-canvas|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
                  (/^clear$/i.test(stmt.trim()) ? [stmt, "clear", ""] : null);
         if (am) {
           var ids = String(am[2] || "").split(/[\s,]+/).map(function (x) { return x.trim(); })
@@ -1133,8 +1133,14 @@
           if (atype === "front" || atype === "back") {
             ids.forEach(function (id) { layerRank[id] = atype === "front" ? 1 : -1; }); return;
           }
+          var isClear = /^(?:clear|clear-board|clear-all|reset|reset-canvas)$/.test(atype);
           actions[si].push({ type: atype === "point" ? "laser" : atype === "hl" ? "highlight"
-            : atype === "eraser" ? "erase" : atype === "select" ? "lasso" : atype, ids: ids, line: ln });
+            : atype === "eraser" ? "erase" : atype === "select" ? "lasso"
+            : isClear ? "clear" : atype,
+            // clear:/reset: scope words are not element ids
+            ids: isClear ? ids.filter(function (id) {
+              return !/^(?:all|board|canvas|everything)$/i.test(id); }) : ids,
+            line: ln });
           return;
         }
         var trimmed = stmt.trim();
@@ -1763,7 +1769,17 @@
           return { u: cu + (side === "out" ? half : -half), v: cv + dv };
         }
         var du = Math.max(-g.mu / 2 + 12, Math.min(g.mu / 2 - 12, off));
-        return { u: cu + du, v: side === "down" ? g.v + g.mv : g.v };
+        // up/down ports sit on the actual boundary too: a diamond's
+        // top/bottom is a vertex, so an offset port lies on the slanted
+        // face below/above the bounding-box edge; an ellipse port lies
+        // on the curve. Bounding-box ports floated disconnected.
+        var inset = 0;
+        if (t === "diamond") inset = (g.mv / 2) * Math.abs(du) / Math.max(1, g.mu / 2);
+        else if (t === "ellipse")
+          inset = (g.mv / 2) * (1 - Math.sqrt(Math.max(0,
+            1 - Math.pow(du / Math.max(1, g.mu / 2), 2))));
+        return { u: cu + du,
+                 v: side === "down" ? g.v + g.mv - inset : g.v + inset };
       }
       function gapV(bi, layerIdx, wantV) { // a v in a cross-gap of that layer
         var bb = L.blockBox[bi], row = (bb.byLayer[layerIdx] || []).filter(function (x) { return geom[x]; });
@@ -1795,9 +1811,20 @@
         var ga = geom[e.from], gb = geom[e.to];
         if (e.cls === "self") { // curved loop above the node, in the cross gap
           var cx = ga.u + ga.mu / 2, top = ga.v, lift = 34;
+          // Loop feet on the real boundary: diamond feet sit on the
+          // slanted faces, ellipse feet on the curve (bounding-box top
+          // floated above both, disconnected).
+          var footInset = 0, selfType = nodes[e.from] && nodes[e.from].type;
+          if (selfType === "diamond")
+            footInset = (ga.mv / 2) * 22 / Math.max(1, ga.mu / 2);
+          else if (selfType === "ellipse")
+            footInset = (ga.mv / 2) * (1 - Math.sqrt(Math.max(0,
+              1 - Math.pow(22 / Math.max(1, ga.mu / 2), 2))));
           e.route = "curved";
-          e.pts = [{ u: cx - 22, v: top }, { u: cx - 22, v: top - lift },
-                   { u: cx + 22, v: top - lift }, { u: cx + 22, v: top }];
+          e.pts = [{ u: cx - 22, v: top + footInset },
+                   { u: cx - 22, v: top - lift },
+                   { u: cx + 22, v: top - lift },
+                   { u: cx + 22, v: top + footInset }];
           return;
         }
         if (e.cls === "pointer") {
@@ -2123,7 +2150,8 @@
           // return/chapter/below/pointer routes (and would move the
           // shaft away from its standalone label): preserve those
           // exact routes. Ordinary forward elbows stay native.
-          if(xy.length>4||(e.label&&e.label.length>6)||e.cls!=="forward"){sk.elbowed=false;sk.customData.slPreserveRoute=true;}
+          var curvedFace=[nodes[e.from],nodes[e.to]].some(function(n){return n&&(n.type==="diamond"||n.type==="ellipse");});
+          if(xy.length>4||(e.label&&e.label.length>6)||e.cls!=="forward"||curvedFace){sk.elbowed=false;sk.customData.slPreserveRoute=true;}
           else sk.elbowed=true;
         }
         if (e.route === "curved") sk.roundness = { type: 2 };
@@ -2500,6 +2528,40 @@
       if (needH > usableH + 2)
         issues.push("label does not fit height: " + e.id + " (" + needH + " > " + Math.round(usableH) + ")");
     });
+    // Never empty, never disconnected: a diagram shape carries its
+    // label inside, and every arrow endpoint sits on the boundary of
+    // the shape it names (diamond faces/vertices, ellipse curve).
+    nodesEls.forEach(function (e) {
+      if (e.customData && e.customData.slSketch) return;
+      var t = e.label && e.label.text;
+      if (!String(t || "").trim())
+        issues.push("empty label: " + e.id + " (" + e.type + ")");
+    });
+    els.filter(function (e) {
+      return e.type === "arrow" || e.type === "line";
+    }).forEach(function (e) {
+      var pts = (e.points || []).map(function (p) {
+        return [e.x + p[0], e.y + p[1]]; });
+      if (pts.length < 2) return;
+      [["start", pts[0]], ["end", pts[pts.length - 1]]].forEach(function (spec) {
+        var target = byId[e[spec[0]] && e[spec[0]].id];
+        if (!target || ["rectangle", "diamond", "ellipse"].indexOf(target.type) < 0)
+          return;
+        var cx = target.x + target.width / 2, cy = target.y + target.height / 2;
+        var dx = spec[1][0] - cx, dy = spec[1][1] - cy, err;
+        if (target.type === "diamond")
+          err = Math.abs(Math.abs(dx) / (target.width / 2) +
+                         Math.abs(dy) / (target.height / 2) - 1);
+        else if (target.type === "ellipse")
+          err = Math.abs(Math.hypot(dx / (target.width / 2),
+                                    dy / (target.height / 2)) - 1);
+        else err = Math.min(Math.abs(Math.abs(dx) - target.width / 2),
+                            Math.abs(Math.abs(dy) - target.height / 2)) / 50;
+        if (err > 0.06)
+          issues.push("disconnected " + spec[0] + ": " + e.id + " -> " +
+            target.id + " (" + target.type + ")");
+      });
+    });
     var frameEls = els.filter(function (e) { return e.type === "frame"; });
     frameEls.forEach(function (f, fi) {
       frameEls.forEach(function (g, gi) {
@@ -2588,7 +2650,7 @@
     var dslLine = function (line) {
       var t = line.trim();
       if (/^\[\[|^\[\//.test(t)) return false; // draw markers are not DSL lines
-      return /^(?:title|layout|direction|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|group|front|back|subgraph|participant|actor|graph|flowchart)\b/.test(t) ||
+      return /^(?:title|layout|direction|step\d*|note|sticky|text|frame|image|sketch|highlight|laser|zoom|erase|clear|reset|group|front|back|subgraph|participant|actor|graph|flowchart)\b/.test(t) ||
         /^(?:path|curve|poly|polygon|blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+\S+\b[^\n]*(?::|\bat\s+-?\d)/.test(t) ||
         /^\S+\s*(?:\(\(|\[|\{|\()/.test(t) ||
         /^(?:arrow|line)\s+\S+\s*(?:->|--|to)\s*\S/.test(t) ||
@@ -2854,7 +2916,8 @@
     if (op === "erase" && p.scope != null && (p.scope !== "board" || p.id != null)) return "Invalid erase scope";
     if (op === "group" && !p.members?.length) return "Group requires members";
     if (op === "update" && Object.keys(p).length < 2) return "Update requires at least one property";
-    if ((op === "annotate" || op === "add" && !["line","arrow","freedraw","sketch"].includes(p.type)) && !sk && !p.sketch && !String(p.text || p.label || "").trim()) return "A label or text is required";
+    // No label requirement: a shape added without text renders its id
+    // inside (never rejected, never empty); annotate falls back likewise.
     return null;
   }
   function boundsOfEl(e) {
@@ -3004,6 +3067,50 @@
             issues.push({code:"geometry_label_overlap",id:l.id,other:ob.id,
               message:"Native relation label covers "+ob.id,fix:"Move the exact label into an adjacent clear lane"});
         });
+      });
+    });
+    // Teacher shapes are never empty and teacher arrows never float
+    // off their shape boundary (student work is left alone).
+    solids.forEach(function (e) {
+      if (["rectangle", "diamond", "ellipse"].indexOf(e.type) < 0) return;
+      if (!e.customData || e.customData.slOwner !== "teacher" ||
+          e.customData.slSketch) return;
+      if (focus && !focus[e.id]) return;
+      var text = boundText[e.id] || (e.label && e.label.text) || "";
+      if (!String(text).trim())
+        issues.push({ code: "empty_label", id: e.id,
+          message: "empty label: " + e.id + " (" + e.type + ") has no text inside",
+          fix: "update " + e.id + " with its label text" });
+    });
+    live.forEach(function (edge) {
+      if (edge.type !== "arrow" && edge.type !== "line") return;
+      if (!edge.customData || edge.customData.slOwner !== "teacher") return;
+      if (focus && !focus[edge.id]) return;
+      var pts = (edge.points || []).map(function (p) {
+        return [(edge.x || 0) + p[0], (edge.y || 0) + p[1]]; });
+      if (pts.length < 2) return;
+      [["startBinding", "start", pts[0]],
+       ["endBinding", "end", pts[pts.length - 1]]].forEach(function (spec) {
+        var targetId = (edge[spec[0]] && edge[spec[0]].elementId) ||
+          (edge[spec[1]] && edge[spec[1]].id);
+        var target = targetId && byId[targetId];
+        if (!target || ["rectangle", "diamond", "ellipse"].indexOf(target.type) < 0)
+          return;
+        var cx = target.x + target.width / 2, cy = target.y + target.height / 2;
+        var dx = spec[2][0] - cx, dy = spec[2][1] - cy, err;
+        if (target.type === "diamond")
+          err = Math.abs(Math.abs(dx) / (target.width / 2) +
+                         Math.abs(dy) / (target.height / 2) - 1);
+        else if (target.type === "ellipse")
+          err = Math.abs(Math.hypot(dx / (target.width / 2),
+                                    dy / (target.height / 2)) - 1);
+        else err = Math.min(Math.abs(Math.abs(dx) - target.width / 2),
+                            Math.abs(Math.abs(dy) - target.height / 2)) / 50;
+        if (err > 0.08)
+          issues.push({ code: "disconnected_arrow", id: edge.id, other: targetId,
+            message: "disconnected arrow: " + edge.id + " endpoint is off " +
+              targetId + " (" + target.type + ") boundary",
+            fix: "reconnect " + edge.id + " pinned to " + targetId + " boundary" });
       });
     });
     live.forEach(function (e) {
@@ -3309,8 +3416,10 @@
           action.op === "pan" && !adapter.pan && !(p.id && adapter.focus) &&
             !(p.x != null && p.y != null && adapter.updateScene)))
         err = nativeError("tool_unavailable", "Camera or highlight control is unavailable");
+      // Label update on a shape with no bound text yet is allowed:
+      // upsert creates the bound text inside (empty box/diamond fix).
       if (!err && action.op === "update" && live[p.id] && (p.label != null || p.text != null) &&
-          !["frame","text"].includes(live[p.id].type) && !live[p.id].label &&
+          !["frame","text","rectangle","diamond","ellipse","arrow","line"].includes(live[p.id].type) && !live[p.id].label &&
           !els.some(function (e) { return !e.isDeleted && e.type === "text" && e.containerId === p.id; }))
         err = nativeError("malformed_action", "Add a separate annotation for this element.");
       if (!err && action.op === "update" && live[p.id] && p.points &&
@@ -3392,11 +3501,106 @@
       return [Math.max(0, Math.min(1, (pt[0] - b[0]) / Math.max(1, b[2]))),
               Math.max(0, Math.min(1, (pt[1] - b[1]) / Math.max(1, b[3])))];
     }
+    // Model-facing shape aliases -> real Excalidraw element types.
+    // Leaking "box"/"circle"/"hexagon"/... into a skeleton made the
+    // converter drop or empty the shape (empty boxes/diamond).
+    function realShapeType(type) {
+      if (/^(box|card|component|cylinder|database|stadium|rounded|sticky|sketch|image)$/.test(type))
+        return "rectangle";
+      if (/^(circle|oval|cloud|actor)$/.test(type)) return "ellipse";
+      if (/^(hexagon|decision)$/.test(type)) return "diamond";
+      return type;
+    }
+    // A labelled shape skeleton must carry non-empty inscribed text:
+    // normalize alias type, accept a string label, fall back to the
+    // payload label / element id, and grow (never shrink/truncate)
+    // until the wrapped label fits inside the shape.
+    function ensureShapeLabel(skel, fallbackText) {
+      if (!skel || (skel.customData && skel.customData.slSketch)) return skel;
+      skel.type = realShapeType(skel.type || "rectangle");
+      if (skel.type === "frame") {
+        if (!String(skel.name || "").trim())
+          skel.name = String(fallbackText || skel.id || "Frame");
+        delete skel.label;
+        return skel;
+      }
+      if (["rectangle", "diamond", "ellipse"].indexOf(skel.type) < 0) {
+        if (skel.label && !String(skel.label.text || skel.label).trim())
+          delete skel.label;
+        return skel;
+      }
+      var text = typeof skel.label === "string" ? skel.label
+        : skel.label && skel.label.text;
+      if (!String(text || "").trim())
+        text = String(fallbackText || "").trim() || String(skel.id || "Node");
+      var sizeType = skel.customData && skel.customData.slSticky
+        ? "stickynote" : skel.type;
+      var sz = sizeNode({ type: sizeType, label: text });
+      var w = Math.max(skel.width || 0, sz.w), h = Math.max(skel.height || 0, sz.h);
+      if (w !== skel.width || h !== skel.height) {
+        skel.x = (skel.x || 0) - (w - (skel.width || 0)) / 2;
+        skel.y = (skel.y || 0) - (h - (skel.height || 0)) / 2;
+        skel.width = w; skel.height = h;
+        text = sz.text; // wrapped to the grown shape
+      }
+      skel.label = { text: text, fontSize: 20, strokeColor: "#1e1e1e",
+        textAlign: "center", verticalAlign: "middle" };
+      return skel;
+    }
+    // Re-pin a bound arrow/line endpoint onto its shape's current
+    // boundary after the shape moved or grew (updateScene does not
+    // recalculate bindings, so endpoints otherwise disconnect).
+    function repinArrow(e, byId) {
+      if (!e || (e.type !== "arrow" && e.type !== "line") || !e.points ||
+          e.points.length < 2) return e;
+      var pts = e.points.map(function (p) {
+        return [(e.x || 0) + p[0], (e.y || 0) + p[1]]; });
+      var changed = false, out = e;
+      [["start", "startBinding", 0], ["end", "endBinding", pts.length - 1]]
+        .forEach(function (spec) {
+          var bind = e[spec[1]], ref = e[spec[0]];
+          var targetId = (bind && bind.elementId) || (ref && ref.id);
+          var target = targetId && byId[targetId];
+          if (!target || target.isDeleted ||
+              ["rectangle", "diamond", "ellipse"].indexOf(target.type) < 0) return;
+          var b = boundsOfEl(target);
+          var toward = pts[spec[2] === 0 ? 1 : pts.length - 2];
+          var pt = boundaryPoint(target, b, toward[0], toward[1]);
+          var cur = pts[spec[2]];
+          var fp = fixedPointFor(b, pt);
+          var curFp = (bind && bind.fixedPoint) || (ref && ref.fixedPoint);
+          if (Math.hypot(pt[0] - cur[0], pt[1] - cur[1]) < 0.5 &&
+              curFp && Math.abs(curFp[0] - fp[0]) < 0.01 &&
+              Math.abs(curFp[1] - fp[1]) < 0.01) return;
+          pts[spec[2]] = pt; changed = true;
+          out = Object.assign({}, out);
+          out[spec[0]] = { id: targetId, fixedPoint: fp };
+          out[spec[1]] = Object.assign({}, bind || {},
+            { elementId: targetId, fixedPoint: fp,
+              focus: bind && bind.focus != null ? bind.focus : 0,
+              gap: bind && bind.gap != null ? bind.gap : 1 });
+        });
+      if (!changed) return e;
+      var xs = pts.map(function (p) { return p[0]; });
+      var ys = pts.map(function (p) { return p[1]; });
+      return touchEl(out, { x: pts[0][0], y: pts[0][1],
+        width: Math.max.apply(null, xs) - Math.min.apply(null, xs),
+        height: Math.max.apply(null, ys) - Math.min.apply(null, ys),
+        points: pts.map(function (p) { return [p[0] - pts[0][0], p[1] - pts[0][1]]; }) });
+    }
+    function repinAll(els) {
+      var byId = {};
+      els.forEach(function (e) { if (e && e.id) byId[e.id] = e; });
+      return els.map(function (e) { return repinArrow(e, byId); });
+    }
     function skeletonFor(action, place, live, declaredEls) {
       var p = action.payload || {};
-      if (p.skeleton) return stampTeacher(p.skeleton, context().region);
+      if (p.skeleton) return ensureShapeLabel(
+        stampTeacher(p.skeleton, context().region),
+        p.label || p.text || p.id);
       var label = String(p.label || p.text || "");
       if (action.op === "annotate") {
+        if (!label.trim()) label = String(p.id || "Note");
         var lines = wrapLabel(label, label.length > 160 ? 56 : 38, Infinity).lines;
         var w = Math.max(120,
           Math.max.apply(null, lines.map(function (l) { return measure(l, 20); })) + 8);
@@ -3518,10 +3722,10 @@
       // label by the same inscribed-fit sizer as the DSL compiler:
       // any label length fits inside its shape, never truncated.
       var type = p.type || "rectangle";
-      var sizeType = type === "sticky" ? "stickynote" : type === "rounded" ? "rectangle"
-        : /^(box|card|component|cylinder|database)$/.test(type) ? "rectangle"
-        : /^(circle|oval|cloud|actor)$/.test(type) ? "ellipse"
-        : /^(hexagon|decision)$/.test(type) ? "diamond" : type;
+      // A shape with no label text still renders its id, never empty.
+      if (!label.trim() && !/^(text|frame|sketch|line|arrow|freedraw)$/.test(type))
+        label = String(p.id || "Node");
+      var sizeType = type === "sticky" ? "stickynote" : realShapeType(type);
       var sized = sizeNode({ type: sizeType, label: label });
       var lines2 = sized.text.split("\n");
       var w2 = sized.w, h2 = sized.h;
@@ -3532,8 +3736,7 @@
         text: lines2.join("\n"), fontSize: 20, strokeColor: "#1e1e1e",
         customData: { slAnnotation: true } }, p), context().region);
       var skel = { id: p.id,
-        type: type === "sticky" || type === "sketch" || type === "image" || type === "rounded"
-          ? "rectangle" : type,
+        type: realShapeType(type),
         x: at2.x, y: at2.y, width: Math.round(w2), height: Math.round(h2),
         backgroundColor: type === "sticky" ? PALETTE.note.bg : pal.bg,
         strokeColor: type === "sticky" ? PALETTE.note.stroke : pal.stroke,
@@ -3542,6 +3745,7 @@
         label: { text: lines2.join("\n"), fontSize: 20, strokeColor: "#1e1e1e", textAlign: "center", verticalAlign: "middle" },
         customData: {} };
       if (p.kind) skel.customData.slKind = p.kind;
+      if (skel.type !== type) skel.customData.slShapeType = type;
       if (type === "sticky") { skel.customData.slSticky = true; skel.roundness = { type: 3 }; }
       if (type === "rounded") skel.roundness = { type: 3 };
       if (type === "image") skel.customData.slPlaceholder = "image";
@@ -3550,11 +3754,14 @@
         skel.points = [[0, h2], [w2 * 0.33, 0], [w2 * 0.66, h2 * 0.6], [w2, h2 * 0.2]];
         skel.backgroundColor = "transparent"; }
       if (["line","arrow","freedraw"].includes(skel.type)) {
-        if (!label) delete skel.label;
+        if (!label || skel.type === "freedraw") delete skel.label;
         skel.points = p.points || skel.points || [[0, 0], [p.width || w2, p.height || 0]];
         if (skel.type === "arrow") skel.endArrowhead = "arrow";
       }
-      return stampTeacher(applyPlacement(skel, p), context().region);
+      applyPlacement(skel, p);
+      // Explicit placement may move a shape, never shrink it below its
+      // inscribed label: grow to fit instead of spilling/emptying.
+      return ensureShapeLabel(stampTeacher(skel, context().region), label);
     }
     function touchEl(e, patch) {
       // Excalidraw history diffs by versionNonce: a mutation without a
@@ -3697,6 +3904,52 @@
         if (out !== e && applied.indexOf(e.id) < 0) applied.push(e.id);
         return out;
       });
+      // A label update on a shape with no bound text child (the empty
+      // box/diamond state) must create real bound text inside it;
+      // setting a `label` property on a live element renders nothing.
+      Object.keys(updates).forEach(function (id) {
+        var p = updates[id];
+        if (p.label == null && p.text == null) return;
+        var idx = next.findIndex(function (e) {
+          return e.id === id && !e.isDeleted; });
+        if (idx < 0) return;
+        var cont = next[idx];
+        if (["rectangle", "diamond", "ellipse", "arrow", "line"].indexOf(cont.type) < 0) return;
+        var hasBound = next.some(function (e) {
+          return e.type === "text" && e.containerId === id && !e.isDeleted; });
+        var rz = resize[id];
+        var text = rz ? rz.text
+          : String(p.label != null ? p.label : p.text);
+        if (cont.label) next[idx] = cont = touchEl(cont, {
+          label: Object.assign({}, cont.label, { text: text }) });
+        if (hasBound || !text.trim()) return;
+        var labelId = id + "-label", n = 2;
+        while (next.some(function (e) { return e.id === labelId; }))
+          labelId = id + "-label-" + n++;
+        var lines = text.split("\n");
+        var tw = Math.max(20, (cont.width || 0) - 20);
+        var th = lines.length * 26;
+        next.push({ id: labelId, type: "text", containerId: id,
+          x: (cont.x || 0) + 10,
+          y: (cont.y || 0) + Math.max(5, ((cont.height || 0) - th) / 2),
+          width: tw, height: th, text: text, originalText: text,
+          fontSize: 20, fontFamily: 1, lineHeight: 1.25,
+          textAlign: "center", verticalAlign: "middle",
+          strokeColor: "#1e1e1e", backgroundColor: "transparent",
+          fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid",
+          roughness: 1, opacity: 100, angle: 0, groupIds: [],
+          frameId: cont.frameId || null, roundness: null,
+          seed: Math.floor(Math.random() * 2147483647),
+          version: 1, versionNonce: Math.floor(Math.random() * 2147483647),
+          isDeleted: false, boundElements: null, link: null, locked: false,
+          customData: { slOwner: "teacher" } });
+        var bound = (cont.boundElements || []).slice();
+        bound.push({ id: labelId, type: "text" });
+        next[idx] = touchEl(cont, { boundElements: bound });
+        if (applied.indexOf(id) < 0) applied.push(id);
+      });
+      // Shapes that moved/grew above keep their arrows connected.
+      next = repinAll(next);
       // Layer update (front/back) reorders the exact element only.
       actions.forEach(function (a) {
         var p = a.payload || {};
@@ -3764,6 +4017,10 @@
         // verified as exact text (dog-sketch failure 2026-12-25).
         if (desiredText == null && !p.sketch && !(sk && sk.customData && sk.customData.slSketch))
           desiredText = p.text != null ? p.text : p.label;
+        // Empty label renders the element id inside (never empty).
+        if (desiredText != null && !String(desiredText).trim() &&
+            ["rectangle", "diamond", "ellipse", "text"].indexOf(item.type) >= 0)
+          desiredText = p.id;
         if (desiredText != null) {
           var bound = (readElements() || []).find(function (e) { return !e.isDeleted && e.containerId === item.id && e.type === "text"; });
           var actualText = bound ? bound.text : item.type === "frame" ? item.name :
@@ -3830,15 +4087,28 @@
           if (idx < 0) return;
           var before = next[idx];
           next[idx] = touchEl(before, geo);
-          // bound label follows a container move
+          // Bound label follows a container move and re-centres inside
+          // a grown container (text stays inscribed, never stranded
+          // against a slanted/curved face).
+          var contNow = next[idx];
           next = next.map(function (e) {
-            if (e.type === "text" && e.containerId === id &&
-                (geo.x != null || geo.y != null))
+            if (e.type !== "text" || e.containerId !== id) return e;
+            if (geo.width != null || geo.height != null) {
+              var tw = Math.min(e.width || 0, Math.max(20, (contNow.width || 0) - 20));
+              return touchEl(e, {
+                x: (contNow.x || 0) + ((contNow.width || 0) - tw) / 2,
+                y: (contNow.y || 0) +
+                  Math.max(5, ((contNow.height || 0) - (e.height || 0)) / 2),
+                width: tw });
+            }
+            if (geo.x != null || geo.y != null)
               return touchEl(e, {
                 x: (e.x || 0) + ((geo.x != null ? geo.x : before.x) - before.x),
                 y: (e.y || 0) + ((geo.y != null ? geo.y : before.y) - before.y) });
             return e;
           });
+          // Arrows bound to the moved/grown shape re-pin to its boundary.
+          next = repinAll(next);
           corrected.push(why + ": " + id);
           acted = true;
         }
@@ -3880,6 +4150,27 @@
             if (el.type !== "text") geometry.height = Math.ceil(Math.max(el.height || 0, growH));
             patch(el.id, geometry,
               "geometry corrected (grew to fit label)");
+          } else if (issue.code === "disconnected_arrow" &&
+                     isTeacher(issue.id)) {
+            var repinned = repinAll(next);
+            if (JSON.stringify(repinned) !== JSON.stringify(next)) {
+              next = repinned;
+              corrected.push("geometry corrected (re-pinned arrow): " + issue.id);
+              acted = true;
+            }
+          } else if (issue.code === "empty_label" && isTeacher(issue.id)) {
+            // Skeleton label survived conversion but no bound text was
+            // created: materialise it inside the shape.
+            var emptyEl = live[issue.id];
+            var labelText = emptyEl && emptyEl.label && emptyEl.label.text;
+            if (labelText && String(labelText).trim()) {
+              var up = upsertElements(next,
+                [{ op: "update", payload: { id: issue.id, label: labelText } }],
+                live);
+              next = up.elements;
+              corrected.push("geometry corrected (bound label created): " + issue.id);
+              acted = true;
+            }
           } else if (issue.code === "frame_title_clipped" &&
                      isTeacher(issue.id)) {
             var fr = live[issue.id];
@@ -4132,12 +4423,8 @@
         if(a.op==="focus") expect.present=expect.present.concat(p.ids||[p.id]);
         if (a.op === "pan" && p.id) expect.present.push(p.id);
         if (a.op === "erase" && p.scope !== "board") expect.absent.push(p.id);
-        if (a.op === "erase" && p.scope === "board") {
-          var after = observe();
-          expect.absent = after ? [] : [];
-          if (after && after.elements.length)
-            expect.absent = after.elements.map(function (e) { return e.id; });
-        }
+        if (a.op === "erase" && p.scope === "board")
+          expect.absent = killedIds.slice();
         var insp = postInspect(a, expect);
         if (!insp.error && a.op === "update" && insp.observation.revision === beforeRevision)
           insp.error = nativeError("no_effect", "The requested properties already match the scene.");
@@ -4366,19 +4653,34 @@
         // element far away must not drag the lesson with it (N5).
         var teacherIds0 = {};
         context().teacherIds.forEach(function (id) { teacherIds0[id] = 1; });
+        // Elements this very batch erases (clear/reset/erase) are not
+        // obstacles: a clear+redraw lands at the anchored visible area,
+        // not stepped below the work it just removed.
+        var erasedHere = {};
+        ((compiled && compiled.steps) || []).forEach(function (st) {
+          (st.actions || []).forEach(function (a) {
+            if (a.type === "clear") els.forEach(function (e) {
+              if (e && e.id && !e.isDeleted && !isPulseEl(e) &&
+                  (!applyOpts.clearTeacherOnly || teacherIds0[e.id] ||
+                   (e.customData && e.customData.slOwner === "teacher")))
+                erasedHere[e.id] = 1; });
+            else if (a.type === "erase")
+              (a.ids || []).forEach(function (id) { erasedHere[id] = 1; });
+          }); });
         var boundEls = els.filter(function (e) {
           return !e.isDeleted && !isPulseEl(e) && e.type !== "frame" &&
-            ownerOfEl(e, teacherIds0) === "teacher"; });
+            !erasedHere[e.id] && ownerOfEl(e, teacherIds0) === "teacher"; });
         if (!boundEls.length)
           boundEls = els.filter(function (e) {
-            return !e.isDeleted && !isPulseEl(e) && e.type !== "frame"; });
+            return !e.isDeleted && !isPulseEl(e) && e.type !== "frame" &&
+              !erasedHere[e.id]; });
         var liveBounds = boundEls.map(boundsOfEl);
         // Overlap is checked against ALL live content (student work
         // included), even though the below-scene anchor follows teacher
         // regions: a new page must never land on top of old content.
         var allLiveBounds = els.filter(function (e) {
           return e && !e.isDeleted && !isPulseEl(e) && e.type !== "frame" &&
-            !e.containerId;
+            !e.containerId && !erasedHere[e.id];
         }).map(boundsOfEl);
         if (placeable.length) {
           var nb = placeable.map(boundsOfEl);
@@ -4444,7 +4746,7 @@
             var obstacles = els.filter(function (e) {
               return e && e.id !== anchorId && e.containerId !== anchorId &&
                 !e.isDeleted && !isPulseEl(e) && e.type !== "frame" &&
-                e.type !== "arrow" && e.type !== "line";
+                !erasedHere[e.id] && e.type !== "arrow" && e.type !== "line";
             }).map(boundsOfEl);
             function intersects(a, b) {
               return a[0] < b[0] + b[2] + 12 && a[0] + a[2] + 12 > b[0] &&
