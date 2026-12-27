@@ -1262,7 +1262,7 @@
       (S.store?.legacyRecovery?.() ? '<button type="button" class="bd-chip" data-bd="export-legacy">Export verified older chats</button>' : '') +
       '</div>' + (S.store?.quarantineExists?.() ? '<p>Older local boards without verified ownership are retained on this device. Import an export you can verify belongs to you.</p>' : '') + '</div>';
     list.innerHTML = h;
-    paintApiKeys(); paintMetaSettings(); paintLog();
+    paintApiKeys(); paintMetaSettings(); paintLog(); fetchAllLiveModels();
     paintMobileComposer();
     var rep = S.el.querySelector(".bd-pane__replay");
     if (rep) rep.hidden = !S.replayMode;
@@ -5060,9 +5060,70 @@
     } catch (e) { return {}; }
   }
   function providerKey(id) { return apiKeys()[id] || ""; }
-  function providerOfModel(model) {
-    return PROVIDERS.filter(function (x) { return x.models.indexOf(model) >= 0; })[0] || null;
+  // Live model lists fetched from each provider with the user's own
+  // key (models endpoint only, no credits). Cached in localStorage;
+  // known models are the fallback when a fetch fails.
+  var LIVE_MODELS_KEY = "studylab:live-models-v1";
+  var liveModels = {}; // id -> {models:[], at, error, loading}
+  try { liveModels = JSON.parse(localStorage.getItem(LIVE_MODELS_KEY) || "{}") || {}; } catch (e) {}
+  function saveLiveModels() {
+    try { localStorage.setItem(LIVE_MODELS_KEY, JSON.stringify(liveModels)); } catch (e) {}
   }
+  function providerModels(prov) {
+    var live = (liveModels || {})[prov.id];
+    return live && live.models && live.models.length ? live.models : prov.models;
+  }
+  function providerOfModel(model) {
+    var hit = PROVIDERS.filter(function (x) {
+      return providerModels(x).indexOf(model) >= 0 || x.models.indexOf(model) >= 0;
+    })[0];
+    if (hit) return hit;
+    var m = String(model || "");
+    if (/^gemini[-_]/i.test(m)) return PROVIDERS[2];
+    if (/^claude[-_]/i.test(m)) return PROVIDERS[1];
+    if (/^muse[-_]/i.test(m)) return PROVIDERS[0];
+    if (/^(gpt[-_]|o[0-9]|chatgpt[-_])/i.test(m)) return PROVIDERS[3];
+    return null;
+  }
+  function fetchLiveModels(prov) {
+    var key = providerKey(prov.id), pc = window.SLProviderClient;
+    if (!key || !pc || !pc.modelsRequest) return;
+    liveModels = liveModels || {}; var cur = liveModels[prov.id] || {};
+    if (cur.loading) return;
+    if (cur.at && Date.now() - cur.at < 60000 && cur.models && cur.models.length) return;
+    liveModels[prov.id] = { models: cur.models || [], at: cur.at || 0, error: "", loading: true };
+    paintModel(); paintApiKeys(true);
+    function done(models, error) {
+      liveModels[prov.id] = { models: models && models.length ? models : (cur.models || []),
+        at: Date.now(), error: error || "", loading: false };
+      saveLiveModels();
+      blog("state", prov.label + " live models: " + (liveModels[prov.id].models.length || 0) +
+        (error ? " (fetch failed, known models shown)" : ""));
+      paintModel(); paintApiKeys(true);
+    }
+    function viaProxy() {
+      return fetch("/api/models", { headers: { "x-provider": prov.id, "x-user-api-key": key } })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error(j.message || (prov.label + " model list failed (HTTP " + r.status + ")"));
+          return j.models || [];
+        }); });
+    }
+    if (prov.id === "chatgpt") { viaProxy().then(function (m) { done(m, ""); },
+      function (e) { done(null, String(e && e.message || e)); }); return; }
+    var req = pc.modelsRequest(prov.id, key, { direct: true });
+    fetch(req.url, { headers: req.headers }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (!r.ok) throw new Error(pc.modelError(prov.id, r.status, j, t.slice(0, 300), key));
+        return pc.parseModels(prov.id, j);
+      });
+    }).then(function (m) { done(m, ""); }, function (e) {
+      // CORS/network block: one stateless proxy fallback, else real error.
+      viaProxy().then(function (m) { done(m, ""); },
+        function () { done(null, String(e && e.message || e)); });
+    });
+  }
+  function fetchAllLiveModels() { savedProviders().forEach(fetchLiveModels); }
   function savedProviders() {
     var keys = apiKeys();
     return PROVIDERS.filter(function (x) { return !!keys[x.id]; });
@@ -5084,7 +5145,7 @@
     // model. With no key at all the picker shows the enter-API row.
     if (!selectedKey()) {
       var first = savedProviders()[0];
-      if (first) saveMetaSel({ model: first.models[0] });
+      if (first) saveMetaSel({ model: providerModels(first)[0] });
     }
   }
   function paintApiKeys(force) {
@@ -5102,7 +5163,7 @@
         return '<div class="bd-apikey">' +
           '<div class="bd-apikey__head"><span class="bd-apikey__tile is-' + x.id + '" aria-hidden="true">' + E(x.tile) + '</span>' +
           '<span class="bd-apikey__txt"><b>' + E(x.label) + '</b>' +
-          '<small>' + E(x.models.join(" \u00b7 ")) + '</small>' +
+          '<small>' + E((function(){var l=liveModels[x.id];if(!saved)return x.models.join(" \u00b7 ");if(l&&l.loading)return "Loading live models\u2026";if(l&&l.models&&l.models.length)return l.models.length+" live models";if(l&&l.error)return "Live list failed: "+l.error+" \u2014 known models shown";return x.models.join(" \u00b7 ");})()) + '</small>' +
           '<small class="' + (saved ? "is-saved" : "is-missing") + '">' + (saved ? "Key saved" : "No key saved") + '</small></span></div>' +
           '<div class="bd-apikey__edit">' +
           '<input type="password" data-api-key-input="' + x.id + '" autocomplete="off" autocapitalize="off" spellcheck="false" ' +
@@ -5127,11 +5188,13 @@
     blog("state", "API key saved for " + prov.label + " (value not logged)");
     setStatus(prov.label + " API key saved in this browser. Its models are now in the picker.");
     paintApiKeys(true); paintModel(); paintMobileSettingsHome(); paintMetaSettings(true);
+    fetchLiveModels(prov);
   }
   function clearApiKey(id) {
     var prov = PROVIDERS.filter(function (x) { return x.id === id; })[0];
     if (!prov) return;
     delete apiKeyDrafts[id];
+    delete liveModels[id]; saveLiveModels();
     setApiKey(id, "");
     blog("state", "API key cleared for " + prov.label);
     setStatus(prov.label + " API key cleared from this browser.");
@@ -5142,7 +5205,7 @@
   function metaSel() {
     try {
       var v = JSON.parse(localStorage.getItem(META_SEL_KEY) || "null");
-      if (v && ALL_MODELS.indexOf(v.model) < 0) {
+      if (v && ALL_MODELS.indexOf(v.model) < 0 && !providerOfModel(v.model)) {
         // Saved model no longer exists (removed provider): fall back to
         // a Meta model, keeping the saved effort/settings.
         v = { model: "muse-spark-1.3", effort: v.effort || "low",
@@ -5885,8 +5948,12 @@
       return;
     }
     pop.innerHTML = saved.map(function (prov) {
-        return '<p class="bd-modelpop__sec">' + E(prov.label) + '</p>' +
-          prov.models.map(function (m) { var on = sel.model === m;
+        var live = liveModels[prov.id] || {};
+        var note = live.loading ? "Loading live models\u2026"
+          : live.error ? "Live list failed: " + live.error + " \u2014 known models shown"
+          : live.models && live.models.length ? live.models.length + " live models from your API key" : "";
+        return '<p class="bd-modelpop__sec">' + E(prov.label) + (note ? ' \u00b7 ' + E(note) : "") + '</p>' +
+          providerModels(prov).map(function (m) { var on = sel.model === m;
             return '<button type="button" role="option" aria-selected="' + on + '"' + (S.busy ? " disabled" : "") +
               ' class="bd-modelopt' + (on ? " is-on" : "") + '" data-bd-model-choice="' + E(m) + '"><b>' + E(m) +
               '</b><small>' + E(prov.label) + ' \u00b7 your API key</small></button>'; }).join("");
@@ -7911,7 +7978,7 @@
         try { rec.start(); } catch (err) { b.classList.remove("is-live"); }
       }
       else if (act === "effort-open") { S.packpop=false;paintPack();setPacePop(false,false);if(!b.disabled) { S.controls=false; paintPanel(); closeComposerMenu(); setBoardEffortOpen(!S.effortpop,true); } }
-      else if (act === "model") { if(mobileComposer()&&S.mobilePage)mobilePage(""); S.packpop=false;paintPack();setPacePop(false,false);setBoardEffortOpen(false,false); S.controls=false; paintPanel(); closeComposerMenu(); S.modelpop = !S.modelpop; if (S.modelpop) S.modelFetchedAt = 0; paintModel(); }
+      else if (act === "model") { if(mobileComposer()&&S.mobilePage)mobilePage(""); S.packpop=false;paintPack();setPacePop(false,false);setBoardEffortOpen(false,false); S.controls=false; paintPanel(); closeComposerMenu(); S.modelpop = !S.modelpop; if (S.modelpop) { S.modelFetchedAt = 0; fetchAllLiveModels(); } paintModel(); }
       else if(act==="pace"){S.controls=false;S.modelpop=false;S.packpop=false;setBoardEffortOpen(false,false);closeComposerMenu();paintPanel();paintModel();paintPack();setPacePop(!S.pacepop,true);}
       else if (act === "memory") { S.memoryOnly=true;
         S.controls = true; if (innerWidth < 1200 && S.chatsOpen) setPane(false); paintPanel(); paintMemory();
