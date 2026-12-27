@@ -1349,13 +1349,17 @@
     finally { S.rebuilding = false; }
     if (incoming && rawApi()) {
       var api = rawApi(), prior = sceneElementsAll(), ids = new Set((S.scene?.elements || []).map(function (el) { return el.id; }));
-      var removed = prior.filter(function (el) { return !ids.has(el.id) && !el.isDeleted && !isEphemeralEl(el); })
-        .map(function (el) { return Object.assign({}, el, { isDeleted: true, version: (el.version || 0) + 1,
-          versionNonce: Math.floor(Math.random() * 2147483647) }); });
+      // Union-merge, never delete on sync: a stale checkpoint saved
+      // mid-draw (shapes landed, text/arrows not yet) must not wipe the
+      // text/arrows that landed after it -- that was the repeated
+      // "whole text disappeared, empty boxes left" bug. Local live
+      // elements missing from the incoming scene are kept; explicit
+      // erase/clear still deletes through its own path.
+      var kept = prior.filter(function (el) { return !ids.has(el.id) && !el.isDeleted && !isEphemeralEl(el); });
       S.rebuilding = true; S.expectInternalEmpty = true;
       try {
         api.addFiles?.(Object.values(S.scene?.files || {}));
-        api.updateScene({ elements: (S.scene?.elements || []).concat(removed), captureUpdate: "NEVER" });
+        api.updateScene({ elements: (S.scene?.elements || []).concat(kept), captureUpdate: "NEVER" });
       } finally { S.rebuilding = false; S.expectInternalEmpty = false; }
       return;
     }
