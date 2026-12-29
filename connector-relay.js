@@ -284,8 +284,9 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
         // Idempotent retry: same nonce + same DSL = same command.
         // A lost 202 (connection closed after queueing) must never
         // draw the diagram again on retry.
-        if (typeof prior === "object" && prior.sha256 === envelope.sha256)
-          return json({ ok: true, id: prior.id, expiresAt: prior.expiresAt,
+        if ((typeof prior === "object" && prior.sha256 === envelope.sha256) ||
+            envelope.nonce === envelope.sha256.slice(0, 32))
+          return json({ ok: true, id: prior.id || envelope.nonce, expiresAt: prior.expiresAt || now + CMD_TTL,
             deduped: true, serverAt: Date.now() }, 202);
         return err("nonce_reused", 409);
       }
