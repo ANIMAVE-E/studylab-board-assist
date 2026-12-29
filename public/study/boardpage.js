@@ -5884,7 +5884,11 @@
       if(box.textContent!==txt)box.textContent=txt;
       var ur=S.el.querySelector(".undo-redo-buttons");
       if(ur){var r=ur.getBoundingClientRect(),host=S.el.getBoundingClientRect();
-        box.style.top=Math.round(r.bottom-host.top+6)+"px";box.style.bottom="auto";
+        var top=Math.round(r.bottom-host.top+6);
+        var bar=S.el.querySelector(".App-bottom-bar,.App-toolbar");
+        if(bar){var br=bar.getBoundingClientRect();
+          if(top+24>br.top-host.top)top=Math.max(8,Math.round(r.top-host.top-30));}
+        box.style.top=top+"px";box.style.bottom="auto";
         box.style.right=Math.max(10,Math.round(host.right-r.right))+"px";}
     }catch(e){}
   }
