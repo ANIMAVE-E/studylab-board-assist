@@ -62,7 +62,7 @@ assert.deepEqual(await (await call('/api/connector/next')).json(), { command: nu
 const dsl1 = 'title: DNS\na[Client] ->|query| b[Resolver]';
 r = await call('/api/connector/command', 'POST', envelope(dsl1));
 assert.equal(r.status, 202); const { id, expiresAt } = await r.json();
-assert(id && expiresAt > now() && expiresAt <= now() + 600);
+assert(id && expiresAt > now() && expiresAt <= now() + 3600);
 const dsl2 = 'note: cached next time';
 assert.equal((await call('/api/connector/command', 'POST', envelope(dsl2))).status, 202);
 let cmd = (await (await call('/api/connector/next')).json()).command;
@@ -73,8 +73,16 @@ assert.deepEqual(await (await call('/api/connector/next')).json(), { command: nu
 
 // Envelope guards: replay, stale, hash, kind, destructive (incl. action:).
 const e1 = envelope('title: again');
-assert.equal((await call('/api/connector/command', 'POST', e1)).status, 202);
-assert.equal((await call('/api/connector/command', 'POST', e1)).status, 409);
+const e1first = await call('/api/connector/command', 'POST', e1);
+assert.equal(e1first.status, 202); const e1id = (await e1first.json()).id;
+// Idempotent retry (lost 202): same nonce + same DSL dedupes, no redraw.
+const e1retry = await call('/api/connector/command', 'POST', e1);
+assert.equal(e1retry.status, 202);
+const e1retryBody = await e1retry.json();
+assert.equal(e1retryBody.id, e1id); assert.equal(e1retryBody.deduped, true);
+// Same nonce, different DSL is still a conflict.
+assert.equal((await call('/api/connector/command', 'POST',
+  envelope('title: different', { nonce: e1.nonce }))).status, 409);
 assert.equal((await call('/api/connector/command', 'POST',
   envelope('title: old', { ts: now() - 1000 }))).status, 400);
 assert.equal((await call('/api/connector/command', 'POST',

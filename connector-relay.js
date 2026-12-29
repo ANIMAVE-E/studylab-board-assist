@@ -52,6 +52,13 @@ function pageState(state, searchParams) {
     out.live = { ...live };
     delete out.live.allElements;
     if (full) out.live.allElements = all;
+    else { // elementsPage below is the element list; sending
+      // live.elements + recentElements too doubled the payload and
+      // strict readers truncated it (IncompleteRead).
+      delete out.live.elements;
+      if (Array.isArray(out.live.recentElements))
+        out.live.recentElements = out.live.recentElements.slice(0, 6);
+    }
   }
   out.elementsPage = { cursor: full ? 0 : cursor, limit: full ? all.length : limit,
     total: all.length, elements: page,
@@ -269,16 +276,26 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
     if (u.pathname === "/api/connector/unpair") { wipe(); return json({ ok: true, revoked: true }); }
 
     if (u.pathname === "/api/connector/command") {
-      for (const [h, exp] of Object.entries(meta.nonces))
-        if (exp <= now) delete meta.nonces[h];
-      if (meta.nonces[envelope.nonceHash]) { kv.put(metaKey, meta); return err("nonce_reused", 409); }
+      for (const [h, v] of Object.entries(meta.nonces))
+        if ((typeof v === "object" ? v.exp : v) <= now) delete meta.nonces[h];
+      const prior = meta.nonces[envelope.nonceHash];
+      if (prior) {
+        kv.put(metaKey, meta);
+        // Idempotent retry: same nonce + same DSL = same command.
+        // A lost 202 (connection closed after queueing) must never
+        // draw the diagram again on retry.
+        if (typeof prior === "object" && prior.sha256 === envelope.sha256)
+          return json({ ok: true, id: prior.id, expiresAt: prior.expiresAt,
+            deduped: true, serverAt: Date.now() }, 202);
+        return err("nonce_reused", 409);
+      }
       if (pruneQueue().length >= QUEUE_MAX) { kv.put(metaKey, meta); return err("queue_full", 429); }
       const id = crypto.randomUUID(), expiresAt = now + CMD_TTL;
       const { nonceHash, ...cmd } = envelope;
       const queued = { id, ...cmd, receivedAt: now, receivedAtMs: Date.now(), expiresAt };
       const qKey = queuePrefix + String(++meta.seq).padStart(12, "0");
       kv.put(qKey, queued);
-      meta.nonces[nonceHash] = now + CMD_TTL;
+      meta.nonces[nonceHash] = { id, expiresAt, sha256: envelope.sha256, exp: now + CMD_TTL };
       kv.put(metaKey, meta);
       pushTarget = { qKey, queued };
       return json({ ok: true, id, expiresAt, serverAt: Date.now() }, 202);
