@@ -5567,25 +5567,39 @@
   // so a new circle can never be truncated out of the summary.
   function kajuRound(n){return Math.round(Number(n)||0);}
   function kajuElSig(e){return [e.version||0,e.isDeleted?1:0,kajuRound(e.x),kajuRound(e.y),kajuRound(e.width),kajuRound(e.height),String(e.text||"").slice(0,60)].join("|");}
-  function kajuCompactEl(e,full){
+  function kajuElText(e,ctx){
+    if(!e)return "";
+    var t=e.text||(e.label&&e.label.text)||e.name||"";
+    if(!t&&ctx&&ctx.labelByContainer&&ctx.labelByContainer[e.id])t=ctx.labelByContainer[e.id];
+    if(!t&&e.customData&&e.customData.slLabel)t=e.customData.slLabel;
+    return String(t||"");
+  }
+  function kajuCompactEl(e,full,ctx){
     var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height),
       cx:kajuRound((e.x||0)+(e.width||0)/2),cy:kajuRound((e.y||0)+(e.height||0)/2)};
     if(e.points&&e.points.length){var lp=e.points[e.points.length-1];
       o.startX=kajuRound((e.x||0)+e.points[0][0]);o.startY=kajuRound((e.y||0)+e.points[0][1]);
       o.endX=kajuRound((e.x||0)+lp[0]);o.endY=kajuRound((e.y||0)+lp[1]);}
-    var t=e.text||(e.label&&e.label.text)||e.name||"";if(t)o.text=String(t).slice(0,full?80:48);
+    var t=kajuElText(e,ctx);if(t){o.text=t;o.label=t;}
     if(full&&e.version)o.version=e.version;
     if(full&&e.points&&e.points.length)o.points=e.points.slice(0,12).map(function(p){return [kajuRound(p[0]),kajuRound(p[1])];});
     if(e.containerId)o.containerId=e.containerId;
     if(e.frameId)o.frameId=e.frameId;
-    if(e.startBinding&&e.startBinding.elementId)o.from=e.startBinding.elementId;
-    if(e.endBinding&&e.endBinding.elementId)o.to=e.endBinding.elementId;
+    if(e.startBinding&&e.startBinding.elementId){o.from=e.startBinding.elementId;
+      if(ctx&&ctx.byId)o.fromName=kajuElText(ctx.byId[o.from],ctx)||o.from;}
+    if(e.endBinding&&e.endBinding.elementId){o.to=e.endBinding.elementId;
+      if(ctx&&ctx.byId)o.toName=kajuElText(ctx.byId[o.to],ctx)||o.to;}
     if(e.groupIds&&e.groupIds.length)o.groupIds=e.groupIds.slice(0,3);
     return o;
   }
   function kajuLiveState(){
     var st=boardAppState()||{}, els=sceneElementsAll()||[];
     var live=els.filter(function(e){return e&&e.id&&!e.isDeleted&&!(e.customData&&e.customData.slPulse);});
+    var byId={},labelByContainer={};
+    els.forEach(function(e){if(e&&e.id)byId[e.id]=e;
+      if(e&&e.containerId&&e.text)labelByContainer[e.containerId]=String(e.text);
+      if(e&&e.customData&&e.customData.slLabelFor&&e.text)labelByContainer[e.customData.slLabelFor]=String(e.text);});
+    var ctx={byId:byId,labelByContainer:labelByContainer};
     var v=null;try{v=awarenessViewport(st);}catch(e){}
     var zoom=v?v.zoom:((st.zoom&&st.zoom.value)||1), scrollX=v?v.scrollX:(st.scrollX||0), scrollY=v?v.scrollY:(st.scrollY||0);
     var usable=v?v.usable:{x:0,y:0,w:st.width||innerWidth,h:st.height||innerHeight};
@@ -5598,12 +5612,18 @@
     });
     Object.keys(prev).forEach(function(id){if(!(id in next))deleted.push(id);});
     S.kajuPrevEls=next;
-    var recent=live.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0)||(b.version||0)-(a.version||0);}).slice(0,12).map(function(e){return kajuCompactEl(e,true);});
+    var recent=live.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0)||(b.version||0)-(a.version||0);}).slice(0,12).map(function(e){return kajuCompactEl(e,true,ctx);});
     var pointer=S.kajuPointer||null, now=Date.now();
     var laser=null;
     if(pointer&&pointer.laserTrail&&pointer.laserTrail.length&&now-(pointer.laserAt||0)<6000)
       laser={active:!!pointer.down,at:pointer.laserAt,ageMs:now-pointer.laserAt,points:pointer.laserTrail.slice(-40)};
     var revision="";try{revision=window.SLBoardDSL.sceneRevision(els);}catch(e){}
+    if(revision&&revision!==S.kajuLastRevision){S.kajuLastRevision=revision;S.kajuRevSeq=(S.kajuRevSeq||0)+1;}
+    var revisionSeq=S.kajuRevSeq||0;
+    var changedElements=changed.map(function(id){return byId[id];}).filter(function(e){return e&&!e.isDeleted;})
+      .map(function(e){return kajuCompactEl(e,true,ctx);});
+    var delta={seq:revisionSeq,revision:revision,at:now,changedIds:changed.slice(),deletedIds:deleted.slice(),
+      changedElements:changedElements};
     var visibleScene={x:kajuRound(usable.x/zoom-scrollX),y:kajuRound(usable.y/zoom-scrollY),w:kajuRound(usable.w/zoom),h:kajuRound(usable.h/zoom)};
     // Visible/recent first, then the rest in scene order: the default
     // state page shows what the user is looking at, and cursor paging
@@ -5614,7 +5634,7 @@
     var ordered=live.map(function(e,i){return {e:e,i:i,rank:(changedSet[e.id]?0:inView(e)?1:2)};})
       .sort(function(a,b){return a.rank-b.rank||a.i-b.i;}).map(function(x){return x.e;});
     var liveObj={
-      at:now,revision:revision,
+      at:now,revision:revision,revisionSeq:revisionSeq,event:delta,delta:delta,
       viewport:{w:st.width||innerWidth,h:st.height||innerHeight,zoom:zoom,scrollX:kajuRound(scrollX),scrollY:kajuRound(scrollY),
         usable:{x:kajuRound(usable.x),y:kajuRound(usable.y),w:kajuRound(usable.w),h:kajuRound(usable.h)},
         visibleScene:visibleScene,
@@ -5649,15 +5669,15 @@
       visibleCount:live.filter(inView).length,
       library:(Array.isArray(S.library)?S.library:[]).slice(0,20).map(function(it,i){
         var nm="";try{nm=(it.elements||[]).map(elText).filter(Boolean)[0]||it.name||"";}catch(e){}
-        return {n:i+1,id:it.id||"",name:String(nm).slice(0,48),
+        return {n:i+1,id:it.id||"",name:String(nm),
           elements:(it.elements||[]).length};}),
       libraryCount:(Array.isArray(S.library)?S.library.length:0),
       lastAction:S.kajuLastAction||null,
       anchoredDrawing:S.kajuDrawing||null,
-      changedIds:changed.slice(0,40),deletedIds:deleted.slice(0,40),
+      changedIds:changed.slice(),deletedIds:deleted.slice(),
       recentElements:recent,
-      elements:ordered.slice(0,20).map(function(e){return kajuCompactEl(e,true);}),
-      allElements:ordered.slice(0,800).map(function(e){return kajuCompactEl(e,false);})
+      elements:ordered.slice(0,20).map(function(e){return kajuCompactEl(e,true,ctx);}),
+      allElements:ordered.slice(0,800).map(function(e){return kajuCompactEl(e,false,ctx);})
     };
     var lines=["live: tool="+(liveObj.activeTool||"?")+" zoom="+Math.round(zoom*100)+"% scroll="+kajuRound(scrollX)+","+kajuRound(scrollY)+
       " viewportSquare="+visibleScene.x+","+visibleScene.y+" "+visibleScene.w+"x"+visibleScene.h+" (user sees inside this square)"+
@@ -5669,7 +5689,7 @@
     if(deleted.length)lines.push("deleted: "+deleted.slice(0,20).join(","));
     lines.push("library: "+liveObj.libraryCount+" item(s)"+(liveObj.library.length?" -- "+liveObj.library.slice(0,12).map(function(it){return it.n+":"+(it.name||it.id);}).join("; ")+" (action: insert-library <n>)":""));
     if(S.kajuDrawing)lines.push("anchoredDrawing: nonce="+S.kajuDrawing.nonce+" anchor="+S.kajuDrawing.anchor.x+","+S.kajuDrawing.anchor.y+" bounds="+(S.kajuDrawing.bounds?S.kajuDrawing.bounds.x+","+S.kajuDrawing.bounds.y+" "+S.kajuDrawing.bounds.w+"x"+S.kajuDrawing.bounds.h:"pending")+" elements="+(S.kajuDrawing.elementIds||[]).length+" (agent monitors this area; user pan/zoom does not move it)");
-    if(recent.length)lines.push("recent: "+recent.slice(0,8).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," ").slice(0,40):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
+    if(recent.length)lines.push("recent: "+recent.slice(0,8).map(function(e){return e.id+":"+e.type+(e.text?"="+String(e.text).replace(/[;\n]/g," "):"")+" bounds "+e.x+","+e.y+","+e.w+","+e.h;}).join("; "));
     return {live:liveObj,text:lines.join("\n")};
   }
   function kajuSignature(){
@@ -5842,8 +5862,8 @@
             var bx2=Math.max.apply(null,fresh.map(function(e){return e.x+(e.width||0);})),by2=Math.max.apply(null,fresh.map(function(e){return e.y+(e.height||0);}));
             S.kajuDrawing.bounds={x:kajuRound(bx),y:kajuRound(by),w:kajuRound(bx2-bx),h:kajuRound(by2-by)};
             S.kajuDrawing.elementIds=fresh.slice(0,120).map(function(e){return e.id;});
-            S.kajuDrawing.arrows=fresh.filter(function(e){return e.type==="arrow"||e.type==="line";}).slice(0,60).map(function(e){return kajuCompactEl(e,true);});
-            S.kajuDrawing.elements=fresh.slice(0,120).map(function(e){return kajuCompactEl(e,true);});
+            S.kajuDrawing.arrows=fresh.filter(function(e){return e.type==="arrow"||e.type==="line";}).slice(0,60).map(function(e){return kajuCompactEl(e,true,ctx);});
+            S.kajuDrawing.elements=fresh.slice(0,120).map(function(e){return kajuCompactEl(e,true,ctx);});
           }
           S.kajuDrawing.finishedAt=Date.now();
         }catch(e){}

@@ -16,7 +16,7 @@ ok('viewport scroll/zoom in state', js.includes('visibleScene:visibleScene') && 
 ok('active tool + selection', js.includes('activeTool:(st.activeTool') && js.includes('selectedIds:selected.slice(0,40)'));
 ok('pointer tracking', js.includes('host.addEventListener("pointermove"') && js.includes('sceneX:sx,sceneY:sy'));
 ok('laser trail', js.includes('laserTrail') && js.includes('"laser: "'));
-ok('changed/deleted/recent first', js.includes('changedIds:changed.slice(0,40)') && js.includes('recentElements:recent') && js.includes('"changed: "'));
+ok('changed/deleted/recent first', js.includes('changedIds:changed.slice()') && js.includes('revisionSeq') && js.includes('fromName') && js.includes('recentElements:recent') && js.includes('"changed: "'));
 ok('resume on mount/refresh', js.includes('startBoardWatcher(); kajuPollStart();'));
 ok('relay rate allows live posts', relay.includes('statePost: 300') && relay.includes('stateGet: 300'));
 ok('state summary small + allElements paging source', js.includes('allElements:ordered.slice(0,800)') && js.includes('elements:ordered.slice(0,20)') && relay.includes('function pageState') && relay.includes('elementsPage'));
