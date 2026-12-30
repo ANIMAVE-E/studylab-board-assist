@@ -1,0 +1,175 @@
+namespace bloodlayout
+
+// Layer ordering for large board diagrams: exact replica of the JS
+// barycenter sweeps in public/study/boarddsl.js (8 sweeps, both ways,
+// keep best crossing score). Input is one flat u32 array:
+//   [n, layers, layerOf[n], decl[n], layerOff[layers+1], initOrder[n],
+//    downOff[n+1], downLen, downNbr[downLen],
+//    upOff[n+1], upLen, upNbr[upLen], crossLen, crossPairs[2*crossLen]]
+// Output: best order (node ids grouped by layer), length n.
+// Returns best crossing score, or 4294967295 on malformed input.
+@export("order_layers")
+pub fn order_layers(input: [u32], mut output: [u32]) -> u32 {
+    if input.len() < 2 { return 4294967295 }
+    let n: u64 = input[0].to_u64()
+    let layers: u64 = input[1].to_u64()
+    if n == 0 || layers == 0 || output.len() < n { return 4294967295 }
+    let layer_of_at: u64 = 2
+    let decl_at: u64 = layer_of_at + n
+    let layer_off_at: u64 = decl_at + n
+    let init_at: u64 = layer_off_at + layers + 1
+    let down_off_at: u64 = init_at + n
+    if input.len() < down_off_at + n + 2 { return 4294967295 }
+    let down_len: u64 = input[down_off_at + n + 1].to_u64()
+    let down_nbr_at: u64 = down_off_at + n + 2
+    let up_off_at: u64 = down_nbr_at + down_len
+    if input.len() < up_off_at + n + 2 { return 4294967295 }
+    let up_len: u64 = input[up_off_at + n + 1].to_u64()
+    let up_nbr_at: u64 = up_off_at + n + 2
+    let cross_at: u64 = up_nbr_at + up_len
+    if input.len() < cross_at + 1 { return 4294967295 }
+    let cross_len: u64 = input[cross_at].to_u64()
+    if input.len() < cross_at + 1 + cross_len * 2 { return 4294967295 }
+
+    let order = Vec.filled<u64>(n, 0)
+    let best = Vec.filled<u64>(n, 0)
+    let pos = Vec.filled<u64>(n, 0)
+    for i in 0..n {
+        order[i] = input[init_at + i].to_u64()
+        best[i] = order[i]
+        if order[i] >= n { return 4294967295 }
+    }
+
+    let best_score: u64 = crossings(input, order, mut pos, n, layer_of_at, layer_off_at, cross_at, cross_len)
+    for sweep in 0..8 {
+        let down: bool = sweep % 2 == 0
+        for step in 0..layers {
+            let l: u64 = if down { step } else { layers - 1 - step }
+            if down && l == 0 { continue }
+            if !down && l + 1 >= layers { continue }
+            let ref_l: u64 = if down { l - 1 } else { l + 1 }
+            // positions in reference layer
+            for i in input[layer_off_at + ref_l].to_u64()..input[layer_off_at + ref_l + 1].to_u64() {
+                pos[order[i]] = i - input[layer_off_at + ref_l].to_u64()
+            }
+            let start: u64 = input[layer_off_at + l].to_u64()
+            let end: u64 = input[layer_off_at + l + 1].to_u64()
+            let width: u64 = end - start
+            if width < 2 { continue }
+            let sums = Vec.filled<u64>(width, 0)
+            let cnts = Vec.filled<u64>(width, 0)
+            let decls = Vec.filled<u64>(width, 0)
+            for i in 0..width {
+                let node: u64 = order[start + i]
+                decls[i] = input[decl_at + node].to_u64()
+                let off_at: u64 = if down { down_off_at } else { up_off_at }
+                let nbr_at: u64 = if down { down_nbr_at } else { up_nbr_at }
+                let a: u64 = input[off_at + node].to_u64()
+                let b: u64 = input[off_at + node + 1].to_u64()
+                for k in a..b {
+                    sums[i] = sums[i] + pos[input[nbr_at + k].to_u64()]
+                    cnts[i] = cnts[i] + 1
+                }
+                if cnts[i] == 0 { sums[i] = i; cnts[i] = 1 }
+            }
+            // insertion sort indices by (barycenter, current index, decl)
+            let idx = Vec.filled<u64>(width, 0)
+            for i in 0..width { idx[i] = i }
+            for i in 1..width {
+                let cur: u64 = idx[i]
+                let j: u64 = i
+                loop {
+                    if j == 0 { break }
+                    let prev: u64 = idx[j - 1]
+                    let left: u64 = sums[cur] * cnts[prev]
+                    let right: u64 = sums[prev] * cnts[cur]
+                    let before: bool = left < right ||
+                        (left == right && (cur < prev ||
+                            (cur == prev && decls[cur] < decls[prev])))
+                    if before {
+                        idx[j] = prev
+                        j = j - 1
+                    } else { break }
+                }
+                idx[j] = cur
+            }
+            let sorted = Vec.filled<u64>(width, 0)
+            for i in 0..width { sorted[i] = order[start + idx[i]] }
+            for i in 0..width { order[start + i] = sorted[i] }
+        }
+        let score: u64 = crossings(input, order, mut pos, n, layer_of_at, layer_off_at, cross_at, cross_len)
+        if score < best_score {
+            best_score = score
+            for i in 0..n { best[i] = order[i] }
+        } else if sweep > 1 && score == best_score {
+            break
+        }
+    }
+    for i in 0..n { output[i] = best[i].to_u32() }
+    best_score.to_u32()
+}
+
+fn crossings(input: [u32], order: Vec<u64>, mut pos: Vec<u64>, n: u64,
+             layer_of_at: u64, layer_off_at: u64, cross_at: u64, cross_len: u64) -> u64 {
+    for i in 0..n {
+        let node: u64 = order[i]
+        let l: u64 = input[layer_of_at + node].to_u64()
+        pos[node] = i - input[layer_off_at + l].to_u64()
+    }
+    let total: u64 = 0
+    for a in 0..cross_len {
+        let a1: u64 = input[cross_at + 1 + a * 2].to_u64()
+        let b1: u64 = input[cross_at + 2 + a * 2].to_u64()
+        for b in (a + 1)..cross_len {
+            let a2: u64 = input[cross_at + 1 + b * 2].to_u64()
+            let b2: u64 = input[cross_at + 2 + b * 2].to_u64()
+            if input[layer_of_at + a1] == input[layer_of_at + a2] {
+                let da: i64 = pos[a1].to_i64() - pos[a2].to_i64()
+                let db: i64 = pos[b1].to_i64() - pos[b2].to_i64()
+                if da * db < 0 { total = total + 1 }
+            }
+        }
+    }
+    total
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("bloodlayout\n")?
+}
+
+test "order_layers keeps a chain" {
+    // n=3 layers=3, one node per layer, edges 0->1->2
+    let input: Vec<u32> = [3, 3, 0, 1, 2, 0, 1, 2, 0, 1, 2, 3, 0, 1, 2,
+                           0, 0, 1, 2, 2, 0, 1,
+                           0, 1, 2, 2, 2, 1, 2,
+                           2, 0, 1, 1, 2]
+    let out = Vec.filled<u32>(3, 0)
+    let score: u32 = order_layers(input, mut out)
+    assert score == 0
+    assert out[0] == 0 && out[1] == 1 && out[2] == 2
+}
+
+// Scene bounds for minimap/awareness: exact min/max over element rects.
+// Input flat i32 [x,y,w,h]*n, output [minX,minY,maxX,maxY]. 0 ok, -1 empty.
+@export("scene_bounds")
+pub fn scene_bounds(rects: [i32], mut out: [i32]) -> i32 {
+    if rects.len() < 4 || out.len() < 4 { return -1 }
+    let n: u64 = rects.len() / 4
+    let min_x: i64 = rects[0].to_i64()
+    let min_y: i64 = rects[1].to_i64()
+    let max_x: i64 = min_x + rects[2].to_i64()
+    let max_y: i64 = min_y + rects[3].to_i64()
+    for i in 1..n {
+        let x: i64 = rects[i * 4].to_i64()
+        let y: i64 = rects[i * 4 + 1].to_i64()
+        let x2: i64 = x + rects[i * 4 + 2].to_i64()
+        let y2: i64 = y + rects[i * 4 + 3].to_i64()
+        if x < min_x { min_x = x }
+        if y < min_y { min_y = y }
+        if x2 > max_x { max_x = x2 }
+        if y2 > max_y { max_y = y2 }
+    }
+    out[0] = min_x.to_i32(); out[1] = min_y.to_i32()
+    out[2] = max_x.to_i32(); out[3] = max_y.to_i32()
+    0
+}

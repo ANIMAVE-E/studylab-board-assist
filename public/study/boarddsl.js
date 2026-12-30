@@ -1498,7 +1498,70 @@
           }
           return total;
         }
-        if (!isArray) { // barycenter sweeps both ways, keep best ordering
+        // Blood WASM ordering for large diagrams only (>80 nodes incl.
+        // dummies): exact replica of the JS sweeps below, feature-flagged
+        // (bloodlayout.js), any failure falls through to JS unchanged.
+        var bloodDone = false;
+        if (!isArray && typeof globalThis !== "undefined" && globalThis.SLBloodLayout) {
+          try {
+            var flat = [];
+            byLayer.forEach(function (row) { row.forEach(function (x) { flat.push(x); }); });
+            if (flat.length > (globalThis.SLBloodLayout.threshold || 80) &&
+                globalThis.SLBloodLayout.isReady()) {
+              var idxOf = {}; flat.forEach(function (x, i) { idxOf[x] = i; });
+              var layerOf = {}, inLayer = {};
+              byLayer.forEach(function (row, l) { row.forEach(function (x) { layerOf[x] = l; inLayer[x] = l; }); });
+              function csr(fn) {
+                var off = [0], nbr = [];
+                flat.forEach(function (x) {
+                  fn(x).forEach(function (y) { if (idxOf[y] != null) nbr.push(idxOf[y]); });
+                  off.push(nbr.length);
+                });
+                return { off: off, nbr: nbr };
+              }
+              var downC = csr(function (x) {
+                return predOf(x).filter(function (p) { return inLayer[p] === layerOf[x] - 1; });
+              });
+              var upC = csr(function (x) {
+                return succOf(x).filter(function (s) { return inLayer[s] === layerOf[x] + 1; });
+              });
+              var cross = [];
+              for (var cl = 0; cl < maxLayer; cl++) byLayer[cl].forEach(function (x) {
+                (dummySucc[x] || succs[x] || []).forEach(function (y) {
+                  if (inLayer[y] === cl + 1) cross.push(idxOf[x], idxOf[y]);
+                });
+              });
+              var layerOff = [0];
+              byLayer.forEach(function (row) { layerOff.push(layerOff[layerOff.length - 1] + row.length); });
+              var enc = [flat.length, byLayer.length]
+                .concat(flat.map(function (x) { return layerOf[x]; }))
+                .concat(flat.map(function (x) { return declOf[x] || 1000000; }))
+                .concat(layerOff)
+                .concat(flat.map(function (_x, i) { return i; }))
+                .concat(downC.off, [downC.nbr.length], downC.nbr)
+                .concat(upC.off, [upC.nbr.length], upC.nbr)
+                .concat([cross.length / 2], cross);
+              var ordered = globalThis.SLBloodLayout.order(new Uint32Array(enc), flat.length);
+              if (ordered && ordered.length === flat.length) {
+                var seenIdx = {};
+                var okOrder = true;
+                for (var oi = 0; oi < ordered.length; oi++) {
+                  if (ordered[oi] >= flat.length || seenIdx[ordered[oi]]) { okOrder = false; break; }
+                  seenIdx[ordered[oi]] = 1;
+                  if (layerOf[flat[ordered[oi]]] !== layerOf[flat[oi]]) { okOrder = false; break; }
+                }
+                if (okOrder) {
+                  byLayer = byLayer.map(function (row, l) {
+                    return Array.prototype.slice.call(ordered, layerOff[l], layerOff[l + 1])
+                      .map(function (i) { return flat[i]; });
+                  });
+                  bloodDone = true;
+                }
+              }
+            }
+          } catch (e) { bloodDone = false; /* JS sweeps below */ }
+        }
+        if (!isArray && !bloodDone) { // barycenter sweeps both ways, keep best ordering
           var best = byLayer.map(function (r) { return r.slice(); }), bestScore = crossings();
           for (var sweep = 0; sweep < 8; sweep++) {
             var down = sweep % 2 === 0;

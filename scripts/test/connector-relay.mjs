@@ -185,6 +185,30 @@ const secret3 = randomBytes(32).toString('hex');
 assert.equal((await call('/api/connector/pair', 'POST',
   { pairingId, secret: secret3 }, {})).status, 200);
 
+
+// Awareness: full text, arrow names, monotonic seq, delta merge, stale guard.
+{
+  const auth3={...auth,authorization:'Bearer '+secret3};
+  const long='x'.repeat(200);
+  const mk=(seq,els,delta)=>({state:{status:'web',live:{revision:'r'+seq,revisionSeq:seq,elementCount:els?els.length:2,
+    ...(els?{allElements:els}:{}),delta,event:delta}}});
+  let els=[{id:'a',type:'rectangle',text:long},{id:'arr',type:'arrow',text:'calls api',label:'calls api',from:'a',to:'b',fromName:long,toName:'Lambda'}];
+  assert.equal((await call('/api/connector/state','POST',mk(1,els,{seq:1,changedIds:['a','arr'],deletedIds:[],changedElements:els}),auth3)).status,200);
+  // delta-only post: update a, delete arr, no allElements -> relay merges
+  const d2={seq:2,changedIds:['a'],deletedIds:['arr'],changedElements:[{id:'a',type:'rectangle',text:'updated '+long}]};
+  assert.equal((await call('/api/connector/state','POST',mk(2,null,d2),auth3)).status,200);
+  let st=(await (await call('/api/connector/state?full=1','GET',undefined,auth3)).json()).state;
+  assert.equal(st.live.revisionSeq,2); assert.equal(st.live.allElements.length,1);
+  assert.equal(st.live.allElements[0].text,'updated '+long);
+  assert.equal(st.live.events.length,2); assert.equal(st.live.events[1].deletedIds[0],'arr');
+  // stale seq must not overwrite newer content
+  assert.equal((await call('/api/connector/state','POST',mk(1,[{id:'z',type:'text',text:'stale'}],{seq:1,changedIds:['z'],deletedIds:[],changedElements:[]}),auth3)).status,200);
+  st=(await (await call('/api/connector/state?full=1','GET',undefined,auth3)).json()).state;
+  assert.equal(st.live.revisionSeq,2); assert.equal(st.live.allElements[0].id,'a');
+  const src=await import('node:fs').then(fs=>fs.readFileSync(new URL('../../public/study/boardpage.js',import.meta.url),'utf8'));
+  assert(!src.includes('slice(0,full?80:48)')); assert(src.includes('fromName')); assert(src.includes('revisionSeq'));
+}
+
 // Chat store instance untouched by relay traffic.
 assert.equal([...chat.kv.list()].length, 0);
 console.log('PASS connector relay: pair/hash-only, auth, FIFO deliver-once, nonce/stale/hash/kind guards, destructive refusal, state, isolation, queue cap, unpair');

@@ -65,6 +65,38 @@ function pageState(state, searchParams) {
     nextCursor: !full && cursor + limit < all.length ? cursor + limit : null };
   return out;
 }
+
+// Preserve last readable board content across summary/WS delta posts:
+// full text elements, monotonic revisionSeq, event stream, delta merge.
+function mergeLive(prevLive, newLive) {
+  if (!newLive || typeof newLive !== "object") return prevLive;
+  const prev = prevLive && typeof prevLive === "object" ? prevLive : {};
+  const out = { ...prev, ...newLive };
+  const prevSeq = Number(prev.revisionSeq || prev.delta?.seq || 0);
+  const newSeq = Number(newLive.revisionSeq || newLive.delta?.seq || 0);
+  out.revisionSeq = Math.max(prevSeq, newSeq);
+  if (newSeq && newSeq < prevSeq) { // stale delta: keep newer content
+    for (const k of ["revision","allElements","elements","recentElements","changedIds","deletedIds","delta","event","elementCount","boardBounds"])
+      if (prev[k] !== undefined) out[k] = prev[k];
+    return out;
+  }
+  let all = Array.isArray(newLive.allElements) ? newLive.allElements
+    : Array.isArray(prev.allElements) ? prev.allElements.slice() : null;
+  const d = newLive.delta || newLive.event;
+  if (all && d && !Array.isArray(newLive.allElements)) {
+    const byId = new Map(all.map(e => [e.id, e]));
+    for (const id of d.deletedIds || []) byId.delete(id);
+    for (const e of d.changedElements || []) if (e && e.id) byId.set(e.id, e);
+    all = [...byId.values()];
+  }
+  if (all) out.allElements = all;
+  const events = Array.isArray(prev.events) ? prev.events.slice() : [];
+  if (d && newSeq > prevSeq) events.push(d);
+  out.events = events.slice(-100);
+  if (!out.delta && prev.delta) out.delta = prev.delta;
+  if (!out.event && prev.event) out.event = prev.event;
+  return out;
+}
 const err = (error, status, extra = {}) => json({ error, ...extra }, status);
 async function sha256(t) {
   const buf = await crypto.subtle.digest("SHA-256", encoder.encode(t));
@@ -312,11 +344,10 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
       // Summary posts omit allElements when the revision is unchanged;
       // keep the last full copy so cursor paging stays complete.
       const prev = kv.get(stateKey);
-      if (stateBody.live && !Array.isArray(stateBody.live.allElements) &&
-          prev?.state?.live?.allElements &&
-          prev.state.live.revision === stateBody.live.revision)
-        stateBody = { ...stateBody, live: { ...stateBody.live,
-          allElements: prev.state.live.allElements } };
+      if (stateBody.live)
+        stateBody = { ...stateBody, live: mergeLive(prev?.state?.live, stateBody.live) };
+      else if (prev?.state?.live)
+        stateBody = { ...stateBody, live: prev.state.live };
       kv.put(stateKey, { state: stateBody, updatedAt: now, updatedAtMs: Date.now() });
       kv.put(metaKey, meta);
       return json({ ok: true, updatedAt: now, serverAt: Date.now() });
@@ -329,10 +360,7 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
       let updatedAtMs = s.updatedAtMs || s.updatedAt * 1000;
       const cached = liveCache.get(pairingId);
       if (cached && cached.at > updatedAtMs) {
-        const prevAll = state.live?.allElements;
-        state.live = { ...cached.live }; updatedAtMs = cached.at;
-        if (!Array.isArray(state.live.allElements) && prevAll)
-          state.live.allElements = prevAll;
+        state.live = mergeLive(state.live, cached.live); updatedAtMs = cached.at;
         if (cached.ackNonce !== undefined) state.ackNonce = cached.ackNonce;
         if (cached.userMessage !== undefined) state.userMessage = cached.userMessage;
       }
@@ -424,7 +452,7 @@ export async function connectorWsMessage(ws, message, storage, ctx) {
   try { ws.serializeAttachment(att); } catch {}
   if (m.type === "state" && m.live && typeof m.live === "object") {
     const prev = liveCache.get(pairingId) || {};
-    const entry = { live: m.live, at: nowMs,
+    const entry = { live: mergeLive(prev.live, m.live), at: nowMs,
       ackNonce: typeof m.ackNonce === "string" ? m.ackNonce : prev.ackNonce,
       userMessage: typeof m.userMessage === "string" ? m.userMessage : prev.userMessage,
       persistedAt: prev.persistedAt || 0 };
@@ -433,9 +461,7 @@ export async function connectorWsMessage(ws, message, storage, ctx) {
     if (urgent || nowMs - entry.persistedAt > 1000) {
       entry.persistedAt = nowMs;
       const sKey = "s:" + pairingId, cur = kv.get(sKey);
-      const live = { ...m.live };
-      if (!Array.isArray(live.allElements) && cur?.state?.live?.allElements)
-        live.allElements = cur.state.live.allElements;
+      const live = mergeLive(cur?.state?.live, entry.live);
       const state = { ...(cur?.state || {}), live, status: cur?.state?.status || "web" };
       if (entry.ackNonce !== undefined) state.ackNonce = entry.ackNonce;
       if (entry.userMessage !== undefined) state.userMessage = entry.userMessage;
