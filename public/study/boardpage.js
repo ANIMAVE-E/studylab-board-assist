@@ -5568,7 +5568,11 @@
   function kajuRound(n){return Math.round(Number(n)||0);}
   function kajuElSig(e){return [e.version||0,e.isDeleted?1:0,kajuRound(e.x),kajuRound(e.y),kajuRound(e.width),kajuRound(e.height),String(e.text||"").slice(0,60)].join("|");}
   function kajuCompactEl(e,full){
-    var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height)};
+    var o={id:e.id,type:e.type,x:kajuRound(e.x),y:kajuRound(e.y),w:kajuRound(e.width),h:kajuRound(e.height),
+      cx:kajuRound((e.x||0)+(e.width||0)/2),cy:kajuRound((e.y||0)+(e.height||0)/2)};
+    if(e.points&&e.points.length){var lp=e.points[e.points.length-1];
+      o.startX=kajuRound((e.x||0)+e.points[0][0]);o.startY=kajuRound((e.y||0)+e.points[0][1]);
+      o.endX=kajuRound((e.x||0)+lp[0]);o.endY=kajuRound((e.y||0)+lp[1]);}
     var t=e.text||(e.label&&e.label.text)||e.name||"";if(t)o.text=String(t).slice(0,full?80:48);
     if(full&&e.version)o.version=e.version;
     if(full&&e.points&&e.points.length)o.points=e.points.slice(0,12).map(function(p){return [kajuRound(p[0]),kajuRound(p[1])];});
@@ -5628,6 +5632,20 @@
         down:!!pointer.down,pointerType:pointer.pointerType||"",at:pointer.at,ageMs:now-pointer.at}:null,
       laser:laser,
       elementCount:live.length,
+      boardBounds:(function(){try{
+        var rects=new Int32Array(Math.max(4,live.length*4));
+        live.forEach(function(e,i){rects[i*4]=kajuRound(e.x);rects[i*4+1]=kajuRound(e.y);
+          rects[i*4+2]=kajuRound(e.width);rects[i*4+3]=kajuRound(e.height);});
+        var b=(live.length>80&&globalThis.SLBloodLayout&&globalThis.SLBloodLayout.isReady())
+          ?globalThis.SLBloodLayout.bounds(rects):null;
+        if(!b&&live.length){b=[1e18,1e18,-1e18,-1e18];live.forEach(function(e){
+          b[0]=Math.min(b[0],e.x||0);b[1]=Math.min(b[1],e.y||0);
+          b[2]=Math.max(b[2],(e.x||0)+(e.width||0));b[3]=Math.max(b[3],(e.y||0)+(e.height||0));});}
+        return b?{minX:kajuRound(b[0]),minY:kajuRound(b[1]),maxX:kajuRound(b[2]),maxY:kajuRound(b[3]),
+          w:kajuRound(b[2]-b[0]),h:kajuRound(b[3]-b[1])}:null;
+      }catch(e){return null;}})(),
+      axes:{origin:"scene 0,0",xRight:true,yDown:true,
+        note:"x increases right, y increases down; element x,y is top-left, cx,cy centre, arrows startX/startY -> endX/endY absolute scene coords"},
       visibleCount:live.filter(inView).length,
       library:(Array.isArray(S.library)?S.library:[]).slice(0,20).map(function(it,i){
         var nm="";try{nm=(it.elements||[]).map(elText).filter(Boolean)[0]||it.name||"";}catch(e){}
@@ -5880,6 +5898,7 @@
       var avp=awarenessViewport(boardAppState());
       var x=kajuRound(avp.usable.x/avp.zoom-avp.scrollX),y=kajuRound(avp.usable.y/avp.zoom-avp.scrollY);
       var w=kajuRound(avp.usable.w/avp.zoom),h=kajuRound(avp.usable.h/avp.zoom);
+      paintMinimap(avp);
       var txt="x "+x+"  y "+y+" \u00b7 "+w+"\u00d7"+h+" \u00b7 "+Math.round(avp.zoom*100)+"%";
       if(box.textContent!==txt)box.textContent=txt;
       var ur=S.el.querySelector(".undo-redo-buttons");
@@ -5890,6 +5909,72 @@
           if(top+24>br.top-host.top)top=Math.max(8,Math.round(r.top-host.top-30));}
         box.style.top=top+"px";box.style.bottom="auto";
         box.style.right=Math.max(10,Math.round(host.right-r.right))+"px";}
+    }catch(e){}
+  }
+  // Minimap: whole board + user viewport + Assist/Kaju drawing spot.
+  // Tap/drag on it moves camera there. It only handles its own pointer
+  // events, so board pan/zoom/drawing/connector are never disturbed.
+  function paintMinimap(avp){
+    if(!S||!S.el)return;
+    var cv=S.el.querySelector("#bdMinimap");
+    if(!cv){cv=document.createElement("canvas");cv.id="bdMinimap";cv.className="bd-minimap";
+      cv.width=264;cv.height=176;cv.title="Board minimap — tap to go there";
+      cv.setAttribute("aria-label","Board minimap, tap to go there");
+      S.el.appendChild(cv);
+      var go=function(e){
+        try{
+          var r=cv.getBoundingClientRect(),m=cv._map;if(!m)return;
+          var sx=m.minX+((e.clientX-r.left)/r.width)*m.w;
+          var sy=m.minY+((e.clientY-r.top)/r.height)*m.h;
+          var st=boardAppState(),z=(st.zoom&&st.zoom.value)||1;
+          var host=S.el.getBoundingClientRect();
+          S.api.updateScene({captureUpdate:"NEVER",appState:{
+            scrollX:host.width/2/z-sx,scrollY:host.height/2/z-sy}});
+        }catch(err){}
+      };
+      cv.addEventListener("pointerdown",function(e){e.stopPropagation();cv._drag=1;go(e);});
+      cv.addEventListener("pointermove",function(e){if(cv._drag){e.stopPropagation();go(e);}});
+      ["pointerup","pointercancel","pointerleave"].forEach(function(t){
+        cv.addEventListener(t,function(){cv._drag=0;});});
+    }
+    try{
+      var els=sceneElements().filter(function(e){return e&&!e.isDeleted;});
+      var vx=avp.usable.x/avp.zoom-avp.scrollX,vy=avp.usable.y/avp.zoom-avp.scrollY;
+      var vw=avp.usable.w/avp.zoom,vh=avp.usable.h/avp.zoom;
+      var rects=new Int32Array(Math.max(4,els.length*4));
+      els.forEach(function(e,i){rects[i*4]=Math.round(e.x||0);rects[i*4+1]=Math.round(e.y||0);
+        rects[i*4+2]=Math.round(e.width||0);rects[i*4+3]=Math.round(e.height||0);});
+      var b=null;
+      if(els.length>80&&globalThis.SLBloodLayout&&globalThis.SLBloodLayout.isReady())
+        b=globalThis.SLBloodLayout.bounds(rects);
+      if(!b){b=[vx,vy,vx+vw,vy+vh];
+        els.forEach(function(e){b[0]=Math.min(b[0],e.x||0);b[1]=Math.min(b[1],e.y||0);
+          b[2]=Math.max(b[2],(e.x||0)+(e.width||0));b[3]=Math.max(b[3],(e.y||0)+(e.height||0));});}
+      var pad=Math.max(80,(b[2]-b[0])*0.08,(b[3]-b[1])*0.08);
+      var minX=Math.min(b[0],vx)-pad,minY=Math.min(b[1],vy)-pad;
+      var w=Math.max(b[2],vx+vw)+pad-minX,h=Math.max(b[3],vy+vh)+pad-minY;
+      cv._map={minX:minX,minY:minY,w:w,h:h};
+      var ctx=cv.getContext("2d");if(!ctx)return;
+      var dark=document.documentElement.classList.contains("dark")||
+        (S.el.classList&&S.el.classList.contains("theme--dark"));
+      ctx.clearRect(0,0,cv.width,cv.height);
+      ctx.fillStyle=dark?"rgba(20,20,28,.88)":"rgba(255,255,255,.9)";
+      ctx.fillRect(0,0,cv.width,cv.height);
+      var X=function(x){return (x-minX)/w*cv.width;},Y=function(y){return (y-minY)/h*cv.height;};
+      ctx.fillStyle=dark?"rgba(200,200,220,.75)":"rgba(60,60,90,.7)";
+      els.forEach(function(e){
+        ctx.fillRect(X(e.x||0),Y(e.y||0),
+          Math.max(2,(e.width||0)/w*cv.width),Math.max(2,(e.height||0)/h*cv.height));});
+      // drawing location (Assist/Kaju anchor or bounds)
+      var d=S.kajuDrawing;
+      if(d&&(d.bounds||d.anchor)){
+        ctx.strokeStyle="#22c55e";ctx.lineWidth=3;
+        if(d.bounds)ctx.strokeRect(X(d.bounds.x),Y(d.bounds.y),
+          Math.max(6,d.bounds.w/w*cv.width),Math.max(6,d.bounds.h/h*cv.height));
+        else{ctx.beginPath();ctx.arc(X(d.anchor.x),Y(d.anchor.y),7,0,7);ctx.stroke();}
+      }
+      ctx.strokeStyle="#7c5cff";ctx.lineWidth=3;
+      ctx.strokeRect(X(vx),Y(vy),vw/w*cv.width,vh/h*cv.height);
     }catch(e){}
   }
   function kajuPollStart(){

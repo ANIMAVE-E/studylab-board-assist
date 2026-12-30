@@ -3442,3 +3442,8 @@ body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;m
   font-family:var(--font-mono,monospace);font-size:10.5px;line-height:1.5;white-space:nowrap;
   backdrop-filter:blur(8px)}
 .bd.is-sheet .bd-coords{display:none}
+.bd-minimap{position:absolute;left:calc(10px + env(safe-area-inset-left,0px));
+  bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:29;
+  width:132px;height:88px;border-radius:12px;border:1px solid var(--border-soft);
+  box-shadow:0 6px 24px rgba(0,0,0,.18);cursor:pointer;touch-action:none}
+.bd.is-sheet .bd-minimap{display:none}

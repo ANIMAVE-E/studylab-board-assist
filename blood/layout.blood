@@ -148,3 +148,28 @@ test "order_layers keeps a chain" {
     assert score == 0
     assert out[0] == 0 && out[1] == 1 && out[2] == 2
 }
+
+// Scene bounds for minimap/awareness: exact min/max over element rects.
+// Input flat i32 [x,y,w,h]*n, output [minX,minY,maxX,maxY]. 0 ok, -1 empty.
+@export("scene_bounds")
+pub fn scene_bounds(rects: [i32], mut out: [i32]) -> i32 {
+    if rects.len() < 4 || out.len() < 4 { return -1 }
+    let n: u64 = rects.len() / 4
+    let min_x: i64 = rects[0].to_i64()
+    let min_y: i64 = rects[1].to_i64()
+    let max_x: i64 = min_x + rects[2].to_i64()
+    let max_y: i64 = min_y + rects[3].to_i64()
+    for i in 1..n {
+        let x: i64 = rects[i * 4].to_i64()
+        let y: i64 = rects[i * 4 + 1].to_i64()
+        let x2: i64 = x + rects[i * 4 + 2].to_i64()
+        let y2: i64 = y + rects[i * 4 + 3].to_i64()
+        if x < min_x { min_x = x }
+        if y < min_y { min_y = y }
+        if x2 > max_x { max_x = x2 }
+        if y2 > max_y { max_y = y2 }
+    }
+    out[0] = min_x.to_i32(); out[1] = min_y.to_i32()
+    out[2] = max_x.to_i32(); out[3] = max_y.to_i32()
+    0
+}

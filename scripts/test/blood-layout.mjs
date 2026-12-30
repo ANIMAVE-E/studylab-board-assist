@@ -47,5 +47,16 @@ const small = DSL.compile('title: S\nlayout: lr\na[Alpha|client]\nb[Beta|service
 check('small diagram compiles', small.errors.length === 0 && small.all.length > 0)
 // malformed input -> null fallback, never throws
 check('malformed input falls back', Blood.order(new Uint32Array([1]), 1) === null)
+// scene_bounds identical + benchmark (bridge core compute)
+{
+  const n = 5000, rects = new Int32Array(n * 4)
+  let seed = 99; const rnd = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; return seed }
+  for (let i = 0; i < n; i++) { rects[i*4] = rnd() % 20000 - 10000; rects[i*4+1] = rnd() % 20000 - 10000; rects[i*4+2] = rnd() % 300; rects[i*4+3] = rnd() % 200 }
+  const jsB = () => { let b = [1e18,1e18,-1e18,-1e18]; for (let i=0;i<n;i++){b[0]=Math.min(b[0],rects[i*4]);b[1]=Math.min(b[1],rects[i*4+1]);b[2]=Math.max(b[2],rects[i*4]+rects[i*4+2]);b[3]=Math.max(b[3],rects[i*4+1]+rects[i*4+3])} return b }
+  check('scene_bounds identical', JSON.stringify(Blood.bounds(rects)) === JSON.stringify(jsB()))
+  let t = Date.now(); for (let i=0;i<200;i++) jsB(); const jsMs = Date.now()-t
+  t = Date.now(); for (let i=0;i<200;i++) Blood.bounds(rects); const blMs = Date.now()-t
+  console.log(`     bounds 5000 rects x200: js=${jsMs}ms blood=${blMs}ms`)
+}
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

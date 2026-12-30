@@ -2,5 +2,5 @@ Package {
     name: "bloodlayout",
     version: "0.1.0",
     entry: "bloodlayout.main",
-    ffi: Ffi { symbols: ["order_layers"] },
+    ffi: Ffi { symbols: ["order_layers", "scene_bounds"] },
 }
