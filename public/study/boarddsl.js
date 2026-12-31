@@ -23,6 +23,11 @@
      sketch curve[Growth curve]              freedraw (curve/underline/circle, max 1)
      path/curve/poly id #color w4 fill #color: x,y x,y ...   free sketch stroke
        (1000x700 canvas; curve=smooth, poly=closed filled shape)
+     pencil/pen/stroke id ...: x,y ...  pencil aliases (tapered pressure)
+     line id ...: x,y ...   straight connector   arrow id ...: x,y x,y
+       (free arrow; `both` = two heads, `smooth` = curved shaft)
+     star/hexagon/pentagon id ... at cx,cy 120x120   generated shapes
+     stroke modifiers: dotted, closed, smooth, rough0|1|2, flat (no taper)
      ellipse/circle/rect/diamond/triangle id #color fill #color at cx,cy 120x80
      text id #color at x,y size28: words     free sketch label
      image shot[Login screen]                image placeholder (dashed box)
@@ -828,8 +833,8 @@
   // "unparsed sketch line" failure (2026-12-26). A shape word is a
   // sketch only with explicit `at cx,cy` coordinates; path/curve/
   // poly/polygon/blob/triangle keep their coordinate forms.
-  var SKETCH_LINE_RE = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
-  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_LINE_RE = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
+  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle|star|hexagon|pentagon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_RE = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_LABEL_RE = /^text\s+\S+\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   function isSketchLine(line) {
@@ -838,16 +843,23 @@
       SKETCH_TEXT_RE.test(t) || SKETCH_TEXT_LABEL_RE.test(t);
   }
   function parseSketchStyle(rest) {
-    var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false };
+    var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false,
+      dotted: false, closed: false, smooth: false, both: false, flat: false, roughness: 1 };
     var toks = String(rest || "").split(/\s+/).filter(Boolean);
     for (var i = 0; i < toks.length; i++) {
       var tok = toks[i], low = tok.toLowerCase();
       if (low === "fill" && toks[i + 1]) { st.fill = sketchColor(toks[++i]); continue; }
       if (/^fill[:=]/.test(low)) { st.fill = sketchColor(low.slice(5)); continue; }
-      if (/^w\d+(?:\.\d+)?$/.test(low)) { st.width = Number(low.slice(1)); continue; }
+      if (/^w\d+(?:\.\d+)?$/.test(low)) { st.width = Math.max(0.5, Math.min(32, Number(low.slice(1)))); continue; }
       if (/^opacity[:=]?\d{1,3}$/.test(low)) { st.opacity = Math.min(100, Number(low.replace(/\D/g, ""))); continue; }
       if (/^rot-?\d+(?:\.\d+)?$/.test(low)) { st.angle = Number(low.slice(3)) * Math.PI / 180; continue; }
       if (low === "dashed") { st.dashed = true; continue; }
+      if (low === "dotted") { st.dotted = true; continue; }
+      if (low === "closed" || low === "close") { st.closed = true; continue; }
+      if (low === "smooth") { st.smooth = true; continue; }
+      if (low === "both") { st.both = true; continue; }
+      if (low === "flat") { st.flat = true; continue; }
+      if (/^rough[0-2]$/.test(low)) { st.roughness = Number(low.slice(5)); continue; }
       var c = sketchColor(tok);
       if (c && !st.stroke) st.stroke = c;
     }
@@ -879,6 +891,30 @@
     }
     return out;
   }
+  // Pencil handling: drop jitter duplicates, simplify straight strokes
+  // (Ramer-Douglas-Peucker), resample curves evenly, and give freedraw
+  // real tapered pressures so a stroke starts/ends like a hand lifted
+  // the pencil instead of a uniform tube.
+  function cleanStrokePoints(pts) {
+    var out = [];
+    pts.forEach(function (pt) {
+      var last = out[out.length - 1];
+      if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 0.01) out.push(pt);
+    });
+    if (out.length < 2 && pts.length) out.push(pts[pts.length - 1]);
+    return out;
+  }
+  function strokePressures(pts) {
+    var n = pts.length, out = [];
+    for (var i = 0; i < n; i++) {
+      var edge = Math.min(i, n - 1 - i);
+      var taper = Math.min(1, 0.25 + edge / 4); // lift-off taper
+      var seg = i ? Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) : 8;
+      var speed = Math.max(0.55, Math.min(1, 14 / (seg + 6))); // fast = lighter
+      out.push(Math.round(Math.max(0.08, Math.min(1, taper * speed)) * 100) / 100);
+    }
+    return out;
+  }
   function sketchElement(line) {
     var t = String(line || "").trim().replace(/;+\s*$/, ""), m;
     if ((m = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t))) {
@@ -904,28 +940,43 @@
         angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
         groupIds: ["sl-sketch"] } };
     }
-    m = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
+    m = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
     if (m) {
       var kind = m[1].toLowerCase(), pts = sketchPoints(m[4]);
       if (!pts) pts = [[60, 60], [160, 60]]; // salvage a visible stroke
       var st = parseSketchStyle(m[3]);
-      if (kind === "curve") pts = smoothPoints(pts);
-      if (kind === "poly" || kind === "polygon") pts = pts.concat([pts[0]]);
+      var isPencil = /^(path|curve|pencil|pen|freedraw|stroke|spline)$/.test(kind);
+      var isArrow = kind === "arrow";
+      pts = cleanStrokePoints(pts);
+      // No point caps/simplification: every model point is kept whole
+      // (board-no-limits); smoothing only adds in-between points.
+      if (kind === "curve" || kind === "spline" || st.smooth)
+        pts = smoothPoints(pts);
+      if (kind === "poly" || kind === "polygon" || st.closed) {
+        var fp = pts[0], lp = pts[pts.length - 1];
+        if (Math.hypot(fp[0] - lp[0], fp[1] - lp[1]) > 0.75) pts = pts.concat([fp]);
+      }
       var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
       var x1 = Math.min.apply(null, xs), y1 = Math.min.apply(null, ys);
-      var isPencil = kind === "path" || kind === "curve";
-      return { el: { id: m[2], type: isPencil ? "freedraw" : "line", x: Math.round(x1), y: Math.round(y1),
+      var rel = pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; });
+      return { el: { id: m[2], type: isPencil ? "freedraw" : isArrow ? "arrow" : "line",
+        x: Math.round(x1), y: Math.round(y1),
         width: Math.round(Math.max.apply(null, xs) - x1), height: Math.round(Math.max.apply(null, ys) - y1),
-        points: pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; }),
+        points: rel,
         strokeColor: st.stroke || "#1e1e1e",
         backgroundColor: st.fill || "transparent", fillStyle: "solid",
-        strokeWidth: st.width, strokeStyle: st.dashed ? "dashed" : "solid",
-        roughness: 1, opacity: st.opacity, angle: st.angle,
-        roundness: kind === "curve" ? { type: 2 } : null,
-        pressures: isPencil ? [] : undefined, simulatePressure: isPencil ? true : undefined,
+        strokeWidth: st.width,
+        strokeStyle: st.dotted ? "dotted" : st.dashed ? "dashed" : "solid",
+        roughness: st.roughness, opacity: st.opacity, angle: st.angle,
+        roundness: (kind === "curve" || kind === "spline" || st.smooth) ? { type: 2 } : null,
+        pressures: isPencil && !st.flat ? strokePressures(rel) : isPencil ? [] : undefined,
+        simulatePressure: isPencil ? !!st.flat : undefined,
+        startArrowhead: isArrow && st.both ? "arrow" : isArrow ? null : undefined,
+        endArrowhead: isArrow ? "arrow" : undefined,
+        elbowed: isArrow ? false : undefined,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
     }
-    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
+    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle|star|hexagon|pentagon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
     if (m) {
       var shape = m[1].toLowerCase(), cx = Number(m[4]), cy = Number(m[5]);
       var w = Number(m[7]), h = m[8] ? Number(m[8]) : w;
@@ -936,10 +987,20 @@
         width: Math.round(w), height: Math.round(h),
         strokeColor: ss.stroke || "#1e1e1e", backgroundColor: ss.fill || "transparent",
         fillStyle: "solid", strokeWidth: ss.width,
-        strokeStyle: ss.dashed ? "dashed" : "solid", roughness: 1,
+        strokeStyle: ss.dotted ? "dotted" : ss.dashed ? "dashed" : "solid",
+        roughness: ss.roughness,
         opacity: ss.opacity, angle: ss.angle,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] };
-      if (shape === "triangle") {
+      if (shape === "star" || shape === "hexagon" || shape === "pentagon") {
+        var sides = shape === "star" ? 10 : shape === "hexagon" ? 6 : 5, gp = [];
+        for (var gi = 0; gi <= sides; gi++) {
+          var ga = -Math.PI / 2 + gi * 2 * Math.PI / sides;
+          var gr = shape === "star" && gi % 2 ? 0.45 : 1;
+          gp.push([cx + Math.cos(ga) * w / 2 * gr, cy + Math.sin(ga) * h / 2 * gr]);
+        }
+        base.type = "line";
+        base.points = gp.map(function (p) { return [Math.round(p[0] - base.x), Math.round(p[1] - base.y)]; });
+      } else if (shape === "triangle") {
         var tp = [[cx, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2], [cx, cy - h / 2]];
         base.type = "line";
         base.points = tp.map(function (p) { return [Math.round(p[0] - base.x), Math.round(p[1] - base.y)]; });
@@ -983,8 +1044,21 @@
     if (bounds.x1 > bounds.x2) bounds = { x1: 0, y1: 0, x2: 0, y2: 0 };
     var narration = doc.steps.map(function (st) { return st.narration || ""; })
       .filter(Boolean).join(" ");
+    // Tool actions written with a sketch (laser:/erase:/zoom:/highlight:)
+    // execute after the strokes land, same shape as diagram actions.
+    var sketchActions = [];
+    String(src || "").split("\n").forEach(function (l) {
+      var am = /^\s*(highlight|hl|laser|point|zoom|erase|eraser|lasso|select|clear)\s*:\s*(.*)$/i.exec(l);
+      if (!am) return;
+      var at = am[1].toLowerCase();
+      sketchActions.push({ type: at === "point" ? "laser" : at === "hl" ? "highlight"
+          : at === "eraser" ? "erase" : at === "select" ? "lasso" : at,
+        ids: String(am[2] || "").split(/[\s,]+/).filter(function (x) {
+          return x === "all" || ID_RE.test(x); }) });
+    });
     var step = { narration: narration, skeletons: els,
-      ids: els.map(function (e) { return e.id; }), actions: [], units: [els.map(function (e) { return e.id; })] };
+      ids: els.map(function (e) { return e.id; }), actions: sketchActions,
+      units: [els.map(function (e) { return e.id; })] };
     return { title: doc.title, layout: "sketch", steps: [step], all: els,
       allIds: step.ids.slice(), declaredIds: step.ids.slice(),
       errors: errors, warnings: warnings,
@@ -1032,7 +1106,8 @@
       var otherLines = rawLines.filter(function (l) { return !isSketchLine(l); });
       var meaningful = otherLines.some(function (l) {
         var t = l.trim();
-        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0;
+        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0 &&
+          !/^(highlight|hl|laser|point|zoom|erase|eraser|lasso|select|clear)\s*:/i.test(t);
       });
       var sketch = compileSketch(src, sketchLines.map(function (l) { return l.trim(); }));
       if (!meaningful) return sketch;
