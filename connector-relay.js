@@ -199,6 +199,7 @@ export async function connectorRelay(request, env, url = new URL(request.url)) {
     "x-connector-relay": "1", "x-pairing-id": pairingId,
     "x-secret-hash": secretHash, "x-invite-expires": String(typeof inviteExpiresAt!=="undefined"?inviteExpiresAt:0), "content-type": "application/json",
     "accept-encoding": request.headers.get("accept-encoding") || "",
+    "x-known-updated-at-ms": request.headers.get("x-known-updated-at-ms") || "",
   });
   const stub = env.CHAT_STORE.get(env.CHAT_STORE.idFromName("connector-relay-v1"));
   return stub.fetch(new Request(url, {
@@ -303,7 +304,8 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
     if (!meta || !hashEq(meta.secretHash, secretHash)) return err("unauthorized", 401);
     if (now - meta.lastSeen > PAIR_TTL) { wipe(); return err("unauthorized", 401); }
     if (meta.inviteExpiresAt && !meta.claimedAt && now > meta.inviteExpiresAt) { wipe(); return err("invite_expired", 410); }
-    if (meta.rate.minute !== minute)
+    const rateRolled = meta.rate.minute !== minute;
+    if (rateRolled)
       meta.rate = { minute, command: 0, next: 0, statePost: 0, stateGet: 0 };
     const bucket = u.pathname === "/api/connector/command" ? "command"
       : u.pathname === "/api/connector/next" ? "next"
@@ -313,6 +315,7 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
       meta.rate[bucket]++;
       if (meta.rate[bucket] > RATE[bucket]) { kv.put(metaKey, meta); return err("rate_limited", 429); }
     }
+    const prevLastSeen = meta.lastSeen;
     meta.lastSeen = now;
 
     if (u.pathname === "/api/connector/claim") {
@@ -369,7 +372,11 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
     }
     if (u.pathname === "/api/connector/state") {
       const s = kv.get(stateKey);
-      kv.put(metaKey, meta);
+      // Speed: a state read used to write meta (rate+lastSeen) to DO
+      // storage on every poll. Persist only on minute roll or hourly
+      // lastSeen refresh; the in-memory rate count still gates this
+      // request, and board posts/commands persist meta as before.
+      if (rateRolled || now - prevLastSeen > 3600) kv.put(metaKey, meta);
       if (!s || now - s.updatedAt > STATE_TTL) return json({ state: null, updatedAt: null, serverAt: Date.now() });
       const state = { ...s.state };
       let updatedAtMs = s.updatedAtMs || s.updatedAt * 1000;
@@ -379,6 +386,11 @@ export async function connectorStoreFetch(request, storage, ctx = null) {
         if (cached.ackNonce !== undefined) state.ackNonce = cached.ackNonce;
         if (cached.userMessage !== undefined) state.userMessage = cached.userMessage;
       }
+      // Poller already holds this exact revision: tiny unchanged
+      // reply instead of re-sending + re-gzipping the whole state.
+      const knownMs = Number(request.headers.get("x-known-updated-at-ms") || 0);
+      if (knownMs && knownMs >= updatedAtMs)
+        return json({ unchanged: true, updatedAtMs, serverAt: Date.now() });
       // Marker for the async gzip/paging wrapper below (transactionSync
       // cannot await compression).
       return { __statePage: { state, updatedAt: s.updatedAt, updatedAtMs } };
