@@ -837,12 +837,16 @@
   // sketch only with explicit `at cx,cy` coordinates; path/curve/
   // poly/polygon/blob/triangle keep their coordinate forms.
   var SKETCH_LINE_RE = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
+  // Bare pencil forms models also write (live 2026-12-31: numbers landed
+  // as text): `pencil 0,100 80,20 ...`, `freedraw: 0,100 ...`,
+  // `pencil blue w3: 0,100 ...` -- no id. Still a stroke, never text.
+  var SKETCH_BARE_RE = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)(?:\s+(?:#[0-9a-f]{3,6}|[a-z]+|w\d+(?:\.\d+)?|fill\s+\S+|dashed|dotted|closed|smooth|both|flat|rough[0-2]))*\s*:?\s*-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle|star|hexagon|pentagon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_RE = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_LABEL_RE = /^text\s+\S+\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   function isSketchLine(line) {
     var t = String(line || "").trim().replace(/;+\s*$/, "");
-    return SKETCH_LINE_RE.test(t) || SKETCH_SHAPE_RE.test(t) ||
+    return SKETCH_LINE_RE.test(t) || SKETCH_BARE_RE.test(t) || SKETCH_SHAPE_RE.test(t) ||
       SKETCH_TEXT_RE.test(t) || SKETCH_TEXT_LABEL_RE.test(t);
   }
   function parseSketchStyle(rest) {
@@ -942,6 +946,13 @@
         fontSize: fs, strokeColor: stt.stroke || "#1e1e1e", opacity: stt.opacity,
         angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
         groupIds: ["sl-sketch"] } };
+    }
+    var styleId = /^(?:path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+(#[0-9a-f]{3,6}|black|white|gray|grey|red|orange|yellow|gold|green|darkgreen|lightgreen|blue|sky|purple|pink|brown|darkbrown|tan|cream|teal|dashed|dotted|closed|smooth|both|flat|rough[0-2]|w\d+(?:\.\d+)?)\b/i.test(t);
+    if ((styleId || !/^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i.test(t)) && SKETCH_BARE_RE.test(t)) {
+      // Bare form: synthesise an id from the geometry so the stroke
+      // compiles as freedraw instead of salvaging to text numbers.
+      var bm = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\b([^0-9-]*):?\s*(-?\d[\s\S]*)$/i.exec(t);
+      if (bm) t = bm[1] + " " + slugId(t, bm[1].toLowerCase()) + bm[2].replace(/:\s*$/, " ") + ": " + bm[3];
     }
     m = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
     if (m) {
@@ -1083,6 +1094,7 @@
     var rawLines = [];
     String(src == null ? "" : src).split("\n").forEach(function (l) {
       var t = l.trim();
+      if (/^sketch\s*:?\s*$/i.test(t)) return; // bare header, not content
       // One line may carry several statements separated by semicolons
       // (ellipse a((Start)); rectangle b[Work: x, y; retry]; a -> b).
       // Semicolons inside [labels] are data (surfaceSplit is bracket
@@ -1109,7 +1121,7 @@
       var otherLines = rawLines.filter(function (l) { return !isSketchLine(l); });
       var meaningful = otherLines.some(function (l) {
         var t = l.trim();
-        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0 &&
+        return t && !/^(title|layout|step\d*|sketch)\s*:/i.test(t) && t.indexOf("//") !== 0 &&
           !/^(highlight|hl|laser|point|zoom|erase|eraser|lasso|select|clear)\s*:/i.test(t);
       });
       var sketch = compileSketch(src, sketchLines.map(function (l) { return l.trim(); }));

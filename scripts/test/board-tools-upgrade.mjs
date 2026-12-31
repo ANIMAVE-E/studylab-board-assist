@@ -46,3 +46,16 @@ assert.deepEqual(acts.map(a => a.type), ['laser', 'erase', 'zoom'])
 assert.deepEqual(acts[0].ids, ['sig']); assert.deepEqual(acts[1].ids, ['divider'])
 assert(D.decisionFromCompiled(d).ok, 'native decision accepts upgraded tools')
 console.log('board-tools-upgrade: all pass')
+
+// Bare pencil forms (live 2026-12-31 numbers-as-text bug): no id, or
+// style-only, under a bare `sketch:` header -- strokes, never text.
+const bare = D.compile(['title: Pencil Sketch Test', 'sketch:',
+  'pencil 0,100 80,20 160,100 240,20 320,100',
+  'freedraw: 0,160 320,160',
+  'pencil blue w3: 0,200 160,140 320,200'].join('\n'))
+const bareStrokes = bare.all.filter(e => e.type === 'freedraw')
+assert.equal(bareStrokes.length, 3, JSON.stringify(bare.all.map(e => e.id + ':' + e.type)))
+assert(!bare.all.some(e => e.type === 'text' && /0,100|sketch:/.test(e.text || '')),
+  'pencil numbers must not land as text')
+assert.equal(bareStrokes[2].strokeColor, '#1971c2', 'bare style colour kept')
+console.log('PASS bare pencil forms compile to freedraw, not text')
