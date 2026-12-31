@@ -47,6 +47,7 @@
      erase: a, b       eraser: remove wrong/outdated elements (host)
      lasso: a, b, c    lasso-select a subset to compare/move (host)
      clear:            wipe the board before this step (undoable, host)
+     dedupe:           remove duplicate copies, keep first of each
    Every tool by need, never forced (clarity wins): frame=section,
    rectangle=component, diamond=decision, ellipse=person/state,
    arrow=flow, line=undirected, freedraw sketch=curve/emphasis only,
@@ -236,7 +237,7 @@
       if (/^(?:title|layout)\s*:/i.test(line) ||
           /^step\s*\d*\s*(?:::|:\s*::)/i.test(line) ||
           /^step\s*\d*\s*[:\-]?\s*[\[{]/i.test(line) ||
-          /^(?:highlight|hl|laser|point|zoom|group|front|back|erase|eraser|lasso|select)\s*:\s*[\w,\s]*$/i.test(line) ||
+          /^(?:highlight|hl|laser|point|zoom|group|front|back|erase|eraser|lasso|select|dedupe)\s*:\s*[\w,\s]*$/i.test(line) ||
           /^(?:clear|reset|clear-board|reset-canvas|clear-all)\s*:?\s*(?:all|board|canvas|everything)?\s*$/i.test(line) ||
           /^frame\s+\w+\s*(?:\[[^\]]*\]|\{[^}]*\})?\s*(?:\{[^}]*\})?\s*;?$/i.test(line) ||
           /^[A-Za-z][\w-]*\s*(?:\(\([^)]*\)\)|\[[^\]]*\]|\{[^}]*\}|\([^)]*\))\s*(?:\{[^}]*\})?\s*;?$/.test(line) ||
@@ -1120,7 +1121,7 @@
         var ln = rawStmt && rawStmt.line ? rawStmt.line : 0;
         if (stmt && stmt.node) { if (stmt.node.type === "frame") frames.push({ node: stmt.node, step: si }); declare(stmt.node, si, true); return; }
         stmt = String(stmt);
-        var am = /^(highlight|hl|laser|point|zoom|clear|clear-board|clear-all|reset|reset-canvas|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
+        var am = /^(highlight|hl|laser|point|zoom|clear|clear-board|clear-all|reset|reset-canvas|group|front|back|erase|eraser|lasso|select|dedupe)\s*:\s*(.*)$/i.exec(stmt) ||
                  (/^clear$/i.test(stmt.trim()) ? [stmt, "clear", ""] : null);
         if (am) {
           var ids = String(am[2] || "").split(/[\s,]+/).map(function (x) { return x.trim(); })
@@ -4631,6 +4632,42 @@
           if (declared[sk.id]) return true;
           return !live[sk.id]; // bare missing auto-creates; bare live references
         });
+        // ---- duplicate guard: a redraw/retry of a diagram already on
+        // the board must reuse it, not append a renamed copy (the
+        // 722-element duplicate pile-up). Signature = type + label;
+        // arrows = endpoint labels + label. Only when most of the
+        // batch already exists is it a redraw; a new diagram reusing
+        // a few labels (client/server) still gets fresh copies below.
+        function normSig(t){return String(t||"").toLowerCase().replace(/\s+/g," ").trim();}
+        function labelMapOf(list){var m={};list.forEach(function(e){
+          if(!e)return;var cd=e.customData||{};
+          if(e.type==="text"&&(cd.slLabelFor||e.containerId))
+            m[cd.slLabelFor||e.containerId]=e.text||"";
+          else if(e.label&&e.label.text)m[e.id]=e.label.text;
+          else if(e.type==="text"&&e.text)m[e.id]=e.text;});return m;}
+        var liveLabels=labelMapOf(els);
+        function sigOf(e,labels){
+          if(!e||e.type==="freedraw"||e.type==="image")return null;
+          var cd=e.customData||{};
+          if(cd.slLabelFor||cd.slIndexFor)return null;
+          var lab=normSig((e.label&&e.label.text)||labels[e.id]||e.text||"");
+          if(e.type==="arrow"||e.type==="line"){
+            var f=e.start&&e.start.id,t=e.end&&e.end.id;
+            if(!f||!t)return null;
+            return e.type+"|"+normSig(labels[f]||f)+"->"+normSig(labels[t]||t)+"|"+lab;}
+          if(!lab)return null;
+          return e.type+"|"+lab;}
+        var liveBySig={};
+        els.forEach(function(e){ if(!e||e.isDeleted||isPulseEl(e))return;
+          var sg=sigOf(e,liveLabels); if(sg&&!liveBySig[sg])liveBySig[sg]=e.id; });
+        var batchLabels=labelMapOf(rawAll);
+        var primaries=rawAll.filter(function(sk,i){return creation[i]&&!subParent(sk);});
+        var matched=primaries.filter(function(sk){var sg=sigOf(sk,batchLabels);return sg&&liveBySig[sg];});
+        var isRedraw=primaries.length>0&&matched.length>0&&
+          (primaries.length===1||matched.length/primaries.length>=0.6);
+        var dedupedIds={};
+        if(isRedraw) matched.forEach(function(sk){
+          dedupedIds[sk.id]=liveBySig[sigOf(sk,batchLabels)]; });
         var batchIds = {}, batchGroupIds = {};
         rawAll.forEach(function (sk) {
           batchIds[sk.id] = 1;
@@ -4646,6 +4683,9 @@
         var newIds = rawAll.map(function () { return null; });
         rawAll.forEach(function (sk, i) { // primary ids first
           if (!creation[i] || subParent(sk)) return;
+          if (dedupedIds[sk.id]) { // redraw: reuse existing, add nothing
+            creation[i] = false; newIds[i] = dedupedIds[sk.id];
+            rename[sk.id] = dedupedIds[sk.id]; return; }
           var id = sk.id;
           if (used[id] || (sk.label && used[id + "-t"])) {
             id = freshId(sk.id);
@@ -4654,7 +4694,9 @@
           used[id] = 1; newIds[i] = id;
         });
         rawAll.forEach(function (sk, i) { // label/index sub-elements follow their parent
-          if (!creation[i]) { newIds[i] = sk.id; return; }
+          if (creation[i] && subParent(sk) && dedupedIds[subParent(sk)]) {
+            creation[i] = false; newIds[i] = sk.id; return; }
+          if (!creation[i]) { newIds[i] = newIds[i] || sk.id; return; }
           if (newIds[i]) return;
           var parent = subParent(sk), id = sk.id;
           if (parent && rename[parent] && id.indexOf(parent) === 0)
@@ -4983,6 +5025,20 @@
               ids.forEach(function (id) { push("highlight", { id: rid(id), kind: a.type }); });
             else if (a.type === "erase")
               ids.forEach(function (id) { push("erase", { id: id }); });
+            else if (a.type === "dedupe") {
+              var seenSig = {}, dupIds = [];
+              els.forEach(function (e) {
+                if (!e || e.isDeleted || isPulseEl(e)) return;
+                var sg = sigOf(e, liveLabels); if (!sg) return;
+                if (seenSig[sg]) dupIds.push(e.id); else seenSig[sg] = e.id; });
+              // also erase label sub-elements of removed copies
+              els.forEach(function (e) { var cd = (e && e.customData) || {};
+                var par = cd.slLabelFor || cd.slIndexFor || e.containerId;
+                if (par && dupIds.indexOf(par) >= 0 && dupIds.indexOf(e.id) < 0)
+                  dupIds.push(e.id); });
+              dupIds.forEach(function (id) { push("erase", { id: id }); });
+              planWarnings.push("dedupe: removed " + dupIds.length + " duplicate element(s)");
+            }
             else if (a.type === "zoom")
               { if (ids.indexOf("all") >= 0) push("pan", { scope: "all" });
               else if (ids.length===1) push("focus", {id:rid(ids[0])});
