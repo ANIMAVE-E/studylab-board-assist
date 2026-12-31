@@ -3447,3 +3447,47 @@ body.is-board .bd-board .excalidraw .context-menu-item-separator{flex:0 0 auto;m
   width:132px;height:88px;border-radius:12px;border:1px solid var(--border-soft);
   box-shadow:0 6px 24px rgba(0,0,0,.18);cursor:pointer;touch-action:none}
 .bd.is-sheet .bd-minimap{display:none}
+
+/* Minimap: top-left corner below native menu, always visible incl.
+   mobile + Assist sheet open (was bottom, covered/hidden on mobile). */
+.bd .bd-minimap{top:calc(64px + env(safe-area-inset-top,0px));bottom:auto;
+  left:calc(10px + env(safe-area-inset-left,0px));z-index:95;
+  width:116px;height:78px;background:var(--surface)}
+.bd.is-sheet .bd-minimap{display:block}
+.bd .bd-coords{z-index:95}
+/* Settings: separate left pane, not in composer card. */
+.bd > .bd-mobile-settings{position:absolute;left:0;top:0;bottom:0;z-index:97;
+  width:min(330px,90vw);display:flex;flex-direction:column;gap:6px;
+  padding:14px 14px calc(14px + env(safe-area-inset-bottom,0px));
+  background:var(--surface);color:var(--ink);border-right:1px solid var(--border);
+  box-shadow:var(--shadow-pop);overflow:hidden;border-radius:0}
+.bd > .bd-mobile-settings[hidden]{display:none!important}
+.bd > .bd-mobile-settings #bdMobileGrid,.bd > .bd-mobile-settings #bdMobileBody{overflow-y:auto;min-height:0}
+.bd > .bd-mobile-settings .bd-set-row{width:100%;min-height:56px;display:flex;align-items:center;gap:12px;
+  padding:10px 12px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.bd > .bd-mobile-settings .bd-set-txt{flex:1;display:flex;flex-direction:column}
+.bd > .bd-mobile-settings .bd-set-card{border:1px solid var(--border-soft);border-radius:16px;overflow:hidden;margin-bottom:12px}
+.bd > .bd-mobile-settings .bd-set-sec{text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--ink-muted);margin:10px 2px 6px}
+/* Arrange A-Z in left pane */
+.bd-arrange{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 12px}
+.bd-arrange__b{min-height:40px;padding:6px 4px;border:1px solid var(--border-soft);border-radius:10px;
+  background:var(--surface);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.bd-arrange__hint{padding:6px 12px 0;font-size:12px;color:var(--ink-muted)}
+#bdMobileBody .bd-arrange,#bdMobileBody .bd-arrange__hint{display:none}
+
+/* Glitch/alignment fix (2026-12-31): top-right buttons must not overlap,
+   minimap smaller with on/off toggle, toolbar shadow even. */
+body.is-board .bd-board .excalidraw .App-top-bar{gap:8px}
+body.is-board .bd-board .excalidraw .sidebar-trigger{margin-left:8px;flex:none}
+body.is-board .bd-board .excalidraw :is(.main-menu-trigger,.sidebar-trigger,.dropdown-menu-button){flex:none}
+.bd .bd-minimap{width:92px;height:62px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.14)}
+.bd-minimap-toggle{position:absolute;top:calc(64px + env(safe-area-inset-top,0px));
+  left:calc(110px + env(safe-area-inset-left,0px));z-index:96;min-width:44px;height:28px;
+  padding:0 10px;border-radius:999px;border:1px solid var(--border-soft);
+  background:var(--surface);color:var(--ink-muted);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.bd.minimap-off .bd-minimap{display:none!important}
+.bd.minimap-off .bd-minimap-toggle{left:calc(10px + env(safe-area-inset-left,0px))}
+@media (max-width:1023.98px){
+  body.is-board .bd-board .excalidraw .App-toolbar{box-shadow:0 8px 24px rgba(0,0,0,.18);margin:0 auto}
+  body.is-board .bd-board .excalidraw .App-toolbar .App-toolbar__extra-tools-trigger{box-shadow:none}
+}

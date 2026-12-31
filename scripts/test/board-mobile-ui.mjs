@@ -1,0 +1,12 @@
+import assert from 'node:assert';import fs from 'node:fs';
+const js=fs.readFileSync('public/study/boardpage.js','utf8'),css=fs.readFileSync('public/study/boardpage.css','utf8');
+assert(!js.includes('bd-mobile-gear'),'settings gear must not be in composer shelf');
+assert(js.includes('view.parentNode!==bdRoot'),'settings moves to separate left pane');
+assert(css.includes('.bd > .bd-mobile-settings'),'left pane css');
+assert(css.includes('.bd.is-sheet .bd-minimap{display:block}'),'minimap visible with sheet');
+assert(js.includes('querySelector(".bd")||S.el).appendChild(cv)'),'minimap inside .bd not covered');
+for(const m of['left','center','right','top','middle','bottom','dist-h','dist-v','grid','row','column','az','za'])assert(js.includes('"'+m+'"'),m);
+assert(js.includes('bdMinimapToggle'),'minimap on/off toggle');
+assert(css.includes('.bd.minimap-off .bd-minimap'),'minimap off hides');
+assert(css.includes('width:92px;height:62px'),'minimap smaller');
+console.log('board-mobile-ui: passed');
