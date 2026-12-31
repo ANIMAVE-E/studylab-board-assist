@@ -3493,8 +3493,7 @@ body.is-board .bd-board .excalidraw :is(.main-menu-trigger,.sidebar-trigger,.dro
 }
 
 /* Clean board (2026-12-31, user): empty board only. AI Assist UI,
-   hamburger, toolbar, tools, coords/axis readout all hidden; tools and
-   coordinates stay internal for Kaju via the connection bridge.
+   hamburger, coords/axis readout all hidden; coordinates stay internal for Kaju via the connection bridge.
    Only minimap + its on/off toggle (and a Connect chip while unpaired). */
 body.is-board .topbar{display:none!important}
 body.is-board .bd-fab,body.is-board .bd-chat,body.is-board .bd-pane,
@@ -3509,6 +3508,18 @@ body.is-board .bd-board .excalidraw :is(.App-top-bar,.App-toolbar,.App-bottom-ba
 body.is-board .bd .bd-minimap{top:calc(10px + env(safe-area-inset-top,0px))}
 body.is-board .bd-minimap-toggle{top:calc(10px + env(safe-area-inset-top,0px))}
 body.is-board .bd-connect-chip{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));
-  right:calc(10px + env(safe-area-inset-right,0px));z-index:96;min-height:28px;
-  padding:0 12px;border-radius:999px;border:1px solid var(--border-soft);
-  background:var(--surface);color:var(--ink-muted);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+  left:calc(10px + env(safe-area-inset-left,0px));z-index:97;min-height:22px;
+  padding:0 9px;border-radius:999px;border:1px solid var(--border-soft);
+  background:var(--surface);color:var(--ink-muted);font:inherit;font-size:10px;font-weight:700;cursor:pointer}
+body.is-board .bd .bd-minimap{top:calc(40px + env(safe-area-inset-top,0px))}
+body.is-board .bd-minimap-toggle{top:calc(40px + env(safe-area-inset-top,0px))}
+
+/* Bottom toolbar back (2026-12-31, user): only the bottom tool bar
+   returns; Assist, hamburger, top bar, coords stay removed. */
+body.is-board .bd-board .excalidraw .App-bottom-bar{display:flex!important}
+body.is-board .bd-board .excalidraw .App-bottom-bar>.Island,
+body.is-board .bd-board .excalidraw .App-bottom-bar .App-toolbar{display:flex!important}
+body.is-board .bd-board .excalidraw .App-bottom-bar .dropdown-menu{display:block!important}
+
+body.is-board .bd-board .excalidraw .App-bottom-bar .mobile-shape-actions{display:none!important}
+body.is-board .bd-board .excalidraw .App-bottom-bar .dropdown-menu-button{display:flex!important}

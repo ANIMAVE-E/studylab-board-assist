@@ -5538,14 +5538,14 @@
   function kajuPair(){try{return JSON.parse(localStorage.getItem(KAJU_KEY)||"null");}catch(e){return null;}}
   function kajuRand(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a).map(function(x){return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[x%64];}).join("");}
   function kajuHeaders(p){return {"x-pairing-id":p.id,"authorization":"Bearer "+p.secret,"content-type":"application/json"};}
-  async function kajuShare(){
+  async function kajuShare(copyOnly){
     var p={id:kajuRand(24),secret:kajuRand(48)};
     var r=await fetch("/api/connector/pair",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({pairingId:p.id,secret:p.secret,inviteExpiresAt:Math.floor(Date.now()/1000)+600})});
     if(!r.ok){setStatus("Connect failed ("+r.status+")");return;}
     localStorage.setItem(KAJU_KEY,JSON.stringify(p));
     var link=location.origin+"/connect#SLB1:"+p.id+":"+p.secret;
     try{await navigator.clipboard.writeText(link);}catch(e){}
-    if(navigator.share){try{await navigator.share({title:"Connect Kaju",text:link});}catch(e){}}
+    if(!copyOnly&&navigator.share){try{await navigator.share({title:"Connect Kaju",text:link});}catch(e){}}
     setStatus("Link copied — send it to Kaju (10 min, one-time)");paintKajuConnect();kajuPollStart();S.kajuLastSig="";kajuPostState(true);
   }
   async function kajuStop(){var p=kajuPair();localStorage.removeItem(KAJU_KEY);if(S){clearInterval(S.kajuTimer);clearInterval(S.kajuStateTimer);S.kajuTimer=0;S.kajuStateTimer=0;if(S.kajuWs){try{S.kajuWs.close();}catch(e){}S.kajuWs=null;S.kajuWsReady=false;}S.kajuDrawSeq=(S.kajuDrawSeq||0)+1;}if(p)fetch("/api/connector/unpair",{method:"POST",headers:kajuHeaders(p),body:"{}"}).catch(function(){});paintKajuConnect();}
@@ -5993,12 +5993,15 @@
         var off=bdRoot.classList.toggle("minimap-off");
         tg.setAttribute("aria-pressed",off?"false":"true");
         try{localStorage.setItem("bd-minimap",off?"off":"on");}catch(err){}});
-      bdRoot.appendChild(tg);
-      if(!kajuPair()&&!S.el.querySelector("#bdConnectChip")){
-        var cc=document.createElement("button");cc.id="bdConnectChip";cc.type="button";
-        cc.className="bd-connect-chip";cc.textContent="Connect Kaju";
-        cc.addEventListener("click",function(){kajuShare().then(function(){cc.remove();});});
-        bdRoot.appendChild(cc);}}
+      bdRoot.appendChild(tg);}
+    if(!S.el.querySelector("#bdConnectChip")){
+      var cc=document.createElement("button");cc.id="bdConnectChip";cc.type="button";
+      cc.className="bd-connect-chip";cc.textContent="Connect Kaju";
+      cc.title="Copy pairing link for Kaju";cc.setAttribute("aria-label","Connect Kaju, copy pairing link");
+      cc.addEventListener("click",function(e){e.stopPropagation();
+        kajuShare(true).then(function(){cc.textContent="Link copied";
+          setTimeout(function(){cc.textContent="Connect Kaju";},2000);});});
+      (S.el.querySelector(".bd")||S.el).appendChild(cc);}
     if(!cv){cv=document.createElement("canvas");cv.id="bdMinimap";cv.className="bd-minimap";
       cv.width=264;cv.height=176;cv.title="Board minimap — tap to go there";
       cv.setAttribute("aria-label","Board minimap, tap to go there");
