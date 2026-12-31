@@ -4342,6 +4342,9 @@
     paintMobileToolbar();
     var card=S.el.querySelector(".bd-card"), view=S.el.querySelector("#bdMobileSettings"), pane=S.el.querySelector("#bdChats"), chat=S.el.querySelector(".bd-chat");
     if(!card||!view||!pane||!chat)return;
+    // Settings is a separate left pane, never inside the composer card.
+    var bdRoot=S.el.querySelector(".bd");
+    if(bdRoot&&view.parentNode!==bdRoot)bdRoot.appendChild(view);
     var mobile=mobileComposer(), page=mobile?(S.mobilePage||""):"";
     S.mobileViewport=mobile;
     var body=S.el.querySelector("#bdMobileBody"), grid=S.el.querySelector("#bdMobileGrid"), head=S.el.querySelector("#bdMobileTitle");
@@ -4378,8 +4381,8 @@
     if(orb)orb.setAttribute("aria-expanded",String(!!S.mobileHistory));
     if(web){var on=!!metaSettings(metaSel()).web_search;web.setAttribute("aria-pressed",String(on));}
     var input=card.querySelector("#bdIn"), bar=card.querySelector(".bd-form__bar");
-    if(input)input.inert=!!page;
-    if(bar)bar.inert=!!page;
+    if(input)input.inert=false;
+    if(bar)bar.inert=false;
   }
   function mobilePage(page) {
     if(!S||!mobileComposer())return;
@@ -5909,11 +5912,53 @@
       return true;
     }catch(e){return false;}
   }
+
+  // Align / arrange A-Z: selected elements, else all top-level elements.
+  function arrangeElements(mode){
+    var api=rawApi();if(!api)return false;
+    var all=sceneElements(),st=boardAppState();
+    var sel=Object.keys(st.selectedElementIds||{}).filter(function(id){return st.selectedElementIds[id];});
+    var byId={};all.forEach(function(e){byId[e.id]=e;});
+    var label=function(e){if(e.text)return e.text;var t=(e.boundElements||[]).map(function(b){return byId[b.id];}).filter(function(x){return x&&x.type==="text";})[0];return t?t.text:(e.type||"");};
+    var targets=all.filter(function(e){return e.type!=="arrow"&&e.type!=="line"&&!e.containerId&&(sel.length>=2?sel.indexOf(e.id)>=0:true);});
+    if(targets.length<2){setStatus("Select at least 2 elements to arrange.");return false;}
+    var minX=Math.min.apply(null,targets.map(function(e){return e.x;})),maxX=Math.max.apply(null,targets.map(function(e){return e.x+e.width;}));
+    var minY=Math.min.apply(null,targets.map(function(e){return e.y;})),maxY=Math.max.apply(null,targets.map(function(e){return e.y+e.height;}));
+    var pos={};
+    var sorted=targets.slice();
+    if(mode==="az"||mode==="za")sorted.sort(function(a,b){return label(a).localeCompare(label(b))*(mode==="az"?1:-1);});
+    if(mode==="left")targets.forEach(function(e){pos[e.id]={x:minX,y:e.y};});
+    else if(mode==="right")targets.forEach(function(e){pos[e.id]={x:maxX-e.width,y:e.y};});
+    else if(mode==="center")targets.forEach(function(e){pos[e.id]={x:(minX+maxX)/2-e.width/2,y:e.y};});
+    else if(mode==="top")targets.forEach(function(e){pos[e.id]={x:e.x,y:minY};});
+    else if(mode==="bottom")targets.forEach(function(e){pos[e.id]={x:e.x,y:maxY-e.height};});
+    else if(mode==="middle")targets.forEach(function(e){pos[e.id]={x:e.x,y:(minY+maxY)/2-e.height/2};});
+    else if(mode==="dist-h"||mode==="dist-v"){
+      var horiz=mode==="dist-h";
+      sorted.sort(function(a,b){return horiz?a.x-b.x:a.y-b.y;});
+      var total=sorted.reduce(function(n,e){return n+(horiz?e.width:e.height);},0);
+      var span=horiz?maxX-minX:maxY-minY,gap=sorted.length>1?(span-total)/(sorted.length-1):0,cur=horiz?minX:minY;
+      sorted.forEach(function(e){pos[e.id]=horiz?{x:cur,y:e.y}:{x:e.x,y:cur};cur+=(horiz?e.width:e.height)+gap;});
+    }else{ // grid / row / column / az / za
+      var cols=mode==="row"?sorted.length:mode==="column"?1:Math.ceil(Math.sqrt(sorted.length));
+      var cw=Math.max.apply(null,sorted.map(function(e){return e.width;}))+40;
+      var ch=Math.max.apply(null,sorted.map(function(e){return e.height;}))+40;
+      sorted.forEach(function(e,i){pos[e.id]={x:minX+(i%cols)*cw,y:minY+Math.floor(i/cols)*ch};});
+    }
+    var next=sceneElementsAll().map(function(e){
+      var p=pos[e.id];
+      if(p)return Object.assign({},e,{x:p.x,y:p.y,version:(e.version||1)+1,versionNonce:Math.floor(Math.random()*1e9),updated:Date.now()});
+      if(e.containerId&&pos[e.containerId]){var c=byId[e.containerId],q=pos[e.containerId];return Object.assign({},e,{x:e.x+(q.x-c.x),y:e.y+(q.y-c.y),version:(e.version||1)+1,versionNonce:Math.floor(Math.random()*1e9),updated:Date.now()});}
+      return e;});
+    api.updateScene({elements:next,captureUpdate:"IMMEDIATELY"});
+    setStatus("Arranged "+targets.length+" elements ("+mode+").");
+    return true;
+  }
   function paintCoords(){
     if(!S||!S.el)return;
     var box=S.el.querySelector("#bdCoords");
     if(!box){box=document.createElement("div");box.id="bdCoords";box.className="bd-coords";
-      box.setAttribute("aria-hidden","true");S.el.appendChild(box);}
+      box.setAttribute("aria-hidden","true");(S.el.querySelector(".bd")||S.el).appendChild(box);}
     try{
       var avp=awarenessViewport(boardAppState());
       var x=kajuRound(avp.usable.x/avp.zoom-avp.scrollX),y=kajuRound(avp.usable.y/avp.zoom-avp.scrollY);
@@ -5937,10 +5982,22 @@
   function paintMinimap(avp){
     if(!S||!S.el)return;
     var cv=S.el.querySelector("#bdMinimap");
+    if(!S.el.querySelector("#bdMinimapToggle")){
+      var tg=document.createElement("button");tg.id="bdMinimapToggle";tg.type="button";
+      tg.className="bd-minimap-toggle";tg.textContent="Map";
+      tg.title="Minimap on/off";tg.setAttribute("aria-label","Minimap on/off");
+      var bdRoot=S.el.querySelector(".bd")||S.el;
+      try{if(localStorage.getItem("bd-minimap")==="off")bdRoot.classList.add("minimap-off");}catch(e){}
+      tg.setAttribute("aria-pressed",bdRoot.classList.contains("minimap-off")?"false":"true");
+      tg.addEventListener("click",function(e){e.stopPropagation();
+        var off=bdRoot.classList.toggle("minimap-off");
+        tg.setAttribute("aria-pressed",off?"false":"true");
+        try{localStorage.setItem("bd-minimap",off?"off":"on");}catch(err){}});
+      bdRoot.appendChild(tg);}
     if(!cv){cv=document.createElement("canvas");cv.id="bdMinimap";cv.className="bd-minimap";
       cv.width=264;cv.height=176;cv.title="Board minimap — tap to go there";
       cv.setAttribute("aria-label","Board minimap, tap to go there");
-      S.el.appendChild(cv);
+      (S.el.querySelector(".bd")||S.el).appendChild(cv);
       var go=function(e){
         try{
           var r=cv.getBoundingClientRect(),m=cv._map;if(!m)return;
@@ -7660,8 +7717,7 @@
             '<div id="bdQueued" class="bd-queued" hidden role="status"><span></span><button type="button" data-bd="composer-edit-queue">Edit</button><button type="button" data-bd="composer-cancel-queue" aria-label="Remove queued message">×</button></div>' +
               '<div class="bd-shelf">' +
                 '<span class="bd-shelf__separator" aria-hidden="true"></span><button type="button" class="bd-shelf__chip" data-bd="panel-close" title="Back to board">' + composerIcon("folder") + "<span>Board</span></button>" +
-                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-drawer" data-bd="chats" aria-expanded="false" aria-controls="bdChats" aria-label="Open navigation" title="Chats and navigation">'+mobileGlyph("sidebar")+'</button>' +
-                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-gear" data-bd="mobile-gear" aria-label="Settings" aria-expanded="false">'+mobileGlyph("gear")+'</button>'+
+                '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-drawer" data-bd="chats" aria-expanded="false" aria-controls="bdChats" aria-label="Open navigation" title="Chats and navigation">'+mobileGlyph("sidebar")+'</button>' +mobileGlyph("gear")+'</button>'+
                 '<button type="button" class="bd-mobile-only bd-shelf__chip bd-mobile-web" data-bd="mobile-web" aria-label="Web search" aria-pressed="false">'+mobileGlyph("web")+'</button>'+
                 '<span class="bd-shelf__sp"></span>' +
                 '<button type="button" class="bd-shelf__chip bd-boardai" data-bd="board-ai" aria-pressed="true" title="Board: AI can draw on the Excalidraw board with all tools">' + composerIcon("folder") + '<span>Board On</span></button>' +
@@ -7685,6 +7741,9 @@
           '<div class="bd-pane__head"><b>Study Lab</b>' +
           '<button type="button" class="bd-iconbtn bd-pane__close" data-bd="pane-close" aria-label="Close navigation">' + ico("x") + "</button></div>" +
           '<p class="bd-pane__sec bd-drawer-only">Board</p>' +
+          '<p class="bd-pane__sec">Arrange</p><div class="bd-arrange" role="group" aria-label="Align and arrange selected elements">' +
+          [["left","Align left"],["center","Align centre"],["right","Align right"],["top","Align top"],["middle","Align middle"],["bottom","Align bottom"],["dist-h","Distribute horizontally"],["dist-v","Distribute vertically"],["grid","Arrange grid"],["row","Arrange row"],["column","Arrange column"],["az","Sort A to Z"],["za","Sort Z to A"]].map(function(a){return '<button type="button" class="bd-arrange__b" data-bd="arrange" data-mode="'+a[0]+'" aria-label="'+a[1]+'" title="'+a[1]+'">'+a[1].replace("Align ","").replace("Distribute ","Dist. ").replace("Arrange ","")+'</button>';}).join("") +
+          '</div><p class="bd-arrange__hint">Select 2+ elements, or arrange all.</p>' +
           '<button type="button" class="bd-pane__new" data-bd="newchat">' + mobileGlyph("newchat") + "<span>New chat</span></button>" +
           '<p class="bd-pane__sec">Chats</p>' +
           '<div class="bd-pane__list" id="bdChatList"></div>' +
@@ -8048,6 +8107,7 @@
       }
       if (act === "composer-send") { e.preventDefault();if(!b.disabled)submitComposerInput();return; }
       else if (act === "mobile-tools") {toggleMobileToolbar();return;}
+      else if (act === "arrange") { arrangeElements(b.getAttribute("data-mode")); return; }
       else if (act === "mobile-gear") { mobilePage(S.mobilePage?"":"settings"); return; }
       else if (act === "mobile-back") { mobilePage(S.mobilePage==="settings"?"":"settings"); return; }
       else if (act === "mobile-chats") { mobilePage("chats"); return; }
