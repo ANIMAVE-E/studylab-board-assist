@@ -107,6 +107,9 @@ r = await call('/api/connector/state', 'POST',
   { state: { boardStateText: 'a -> b', ackNonce: e1.nonce, status: 'idle' } });
 assert.equal(r.status, 200);
 let s = await (await call('/api/connector/state')).json();
+const unchanged = await (await call('/api/connector/state', 'GET', undefined,
+  { ...auth, 'x-known-updated-at-ms': String(s.updatedAtMs || Date.now()) })).json();
+assert.equal(unchanged.unchanged, true, 'known revision -> tiny unchanged reply');
 assert.equal(s.state.boardStateText, 'a -> b'); assert(s.updatedAt >= now() - 2);
 assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).status, 400);
 
