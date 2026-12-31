@@ -173,3 +173,118 @@ pub fn scene_bounds(rects: [i32], mut out: [i32]) -> i32 {
     out[2] = max_x.to_i32(); out[3] = max_y.to_i32()
     0
 }
+
+// ---- Board tools core (PR51): routing, geometry, awareness, DSL hash.
+// All geometry is i32 fixed-point x100 so results are exact vs JS.
+
+// Gutter channel offset: replica of gutterOff() in boarddsl routeAll.
+@export("gutter_off")
+pub fn gutter_off(lane_off: i32) -> i32 {
+    let o: i64 = (lane_off.to_i64() + 3600) % 9000
+    if o < 0 { o = o + 9000 }
+    (2200 + o).to_i32()
+}
+
+// Channel clamp: max(lo, min(hi, want)) x100.
+@export("channel_clamp")
+pub fn channel_clamp(lo: i32, hi: i32, want: i32) -> i32 {
+    let v: i64 = want.to_i64()
+    if v > hi.to_i64() { v = hi.to_i64() }
+    if v < lo.to_i64() { v = lo.to_i64() }
+    v.to_i32()
+}
+
+// Port offsets for one side: replica of routeAll port spacing.
+// count ports, side_len/want x100; out offsets x100. 0 ok, -1 bad.
+@export("port_offsets")
+pub fn port_offsets(count: i32, side_len: i32, want: i32, mut out: [i32]) -> i32 {
+    if count < 0 || out.len() < count.to_u64() { return -1 }
+    if count < 2 {
+        for i in 0..count.to_u64() { out[i] = 0 }
+        return 0
+    }
+    let cap: i64 = (side_len.to_i64() - 3600) / (count.to_i64() - 1)
+    if cap < 1800 { cap = 1800 }
+    let spacing: i64 = want.to_i64()
+    if spacing > cap { spacing = cap }
+    for i in 0..count.to_u64() {
+        out[i] = ((2 * i.to_i64() - (count.to_i64() - 1)) * spacing / 2).to_i32()
+    }
+    0
+}
+
+// Geometry verify core: overlapping rect pairs (inflate x100 each side).
+// rects [x,y,w,h]*n x100, out pairs [i,j]*k. Returns k, -1 overflow/bad.
+@export("overlap_pairs")
+pub fn overlap_pairs(rects: [i32], inflate: i32, mut out: [u32]) -> i32 {
+    if rects.len() % 4 != 0 { return -1 }
+    let n: u64 = rects.len() / 4
+    let inf: i64 = inflate.to_i64()
+    let k: u64 = 0
+    for i in 0..n {
+        let ax1: i64 = rects[i * 4].to_i64() - inf
+        let ay1: i64 = rects[i * 4 + 1].to_i64() - inf
+        let ax2: i64 = rects[i * 4].to_i64() + rects[i * 4 + 2].to_i64() + inf
+        let ay2: i64 = rects[i * 4 + 1].to_i64() + rects[i * 4 + 3].to_i64() + inf
+        for j in (i + 1)..n {
+            let bx1: i64 = rects[j * 4].to_i64() - inf
+            let by1: i64 = rects[j * 4 + 1].to_i64() - inf
+            let bx2: i64 = rects[j * 4].to_i64() + rects[j * 4 + 2].to_i64() + inf
+            let by2: i64 = rects[j * 4 + 1].to_i64() + rects[j * 4 + 3].to_i64() + inf
+            if ax1 < bx2 && bx1 < ax2 && ay1 < by2 && by1 < ay2 {
+                if k * 2 + 2 > out.len() { return -1 }
+                out[k * 2] = i.to_u32(); out[k * 2 + 1] = j.to_u32()
+                k = k + 1
+            }
+        }
+    }
+    k.to_i32()
+}
+
+// Awareness centres: rects [x,y,w,h]*n x100 -> out [cx,cy]*n x200 (exact .5).
+@export("centres")
+pub fn centres(rects: [i32], mut out: [i32]) -> i32 {
+    if rects.len() % 4 != 0 || out.len() < rects.len() / 2 { return -1 }
+    let n: u64 = rects.len() / 4
+    for i in 0..n {
+        out[i * 2] = (2 * rects[i * 4].to_i64() + rects[i * 4 + 2].to_i64()).to_i32()
+        out[i * 2 + 1] = (2 * rects[i * 4 + 1].to_i64() + rects[i * 4 + 3].to_i64()).to_i32()
+    }
+    0
+}
+
+// DSL/scene revision hash: exact replica of sceneRevision feed().
+// Input u16 char codes, out [h1,h2] u32 continuing from seed in out.
+@export("revision_hash")
+pub fn revision_hash(codes: [u32], mut out: [u32]) -> i32 {
+    if out.len() < 2 { return -1 }
+    let h1: u64 = out[0].to_u64()
+    let h2: u64 = out[1].to_u64()
+    for i in 0..codes.len() {
+        let c: u64 = codes[i].to_u64() & 65535
+        h1 = ((h1 ^ c) * 16777619) & 4294967295
+        h2 = ((h2 + c) * 2246822507) & 4294967295
+    }
+    out[0] = h1.to_u32(); out[1] = h2.to_u32()
+    0
+}
+
+test "board tools core" {
+    assert gutter_off(0) == 5800
+    assert channel_clamp(100, 200, 999) == 200
+    let ports = Vec.filled<i32>(3, 0)
+    assert port_offsets(3, 20000, 2600, mut ports) == 0
+    assert ports[0] == -2600 && ports[1] == 0 && ports[2] == 2600
+    let rects: Vec<i32> = [0, 0, 10000, 10000, 5000, 5000, 10000, 10000, 50000, 0, 1000, 1000]
+    let pairs = Vec.filled<u32>(6, 0)
+    assert overlap_pairs(rects, 600, mut pairs) == 1
+    assert pairs[0] == 0 && pairs[1] == 1
+    let ctr = Vec.filled<i32>(6, 0)
+    assert centres(rects, mut ctr) == 0
+    assert ctr[0] == 10000 && ctr[1] == 10000
+    let codes: Vec<u32> = [97, 98, 99]
+    let h = Vec.filled<u32>(2, 0)
+    h[0] = 2166136261; h[1] = 16777619
+    assert revision_hash(codes, mut h) == 0
+    assert h[0] != 2166136261
+}

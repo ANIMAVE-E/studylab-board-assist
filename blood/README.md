@@ -1,4 +1,4 @@
-# Blood WASM layout
+# Blood WASM board-tools core
 
 `layout.blood` is an exact replica of the JS barycenter layer-ordering
 sweeps in `public/study/boarddsl.js`, compiled to WebAssembly and
@@ -14,3 +14,8 @@ cd blood && blood test && blood build --target wasm32-unknown-unknown --emit cdy
 ```
 then re-embed layout.wasm base64 into public/study/bloodlayout.js.
 Verify: `node scripts/test/blood-layout.mjs` (identical geometry).
+
+PR51 exports: `gutter_off`, `channel_clamp`, `port_offsets` (arrow routing),
+`overlap_pairs` (geometry verify), `centres` + `scene_bounds` (awareness/minimap),
+`revision_hash` (DSL/scene revision). Fixed-point x100, identical to JS,
+JS fallback on any failure. Tests: `node scripts/test/blood-layout.mjs` (13/13).

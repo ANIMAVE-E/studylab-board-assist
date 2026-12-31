@@ -95,7 +95,10 @@
 
   var MAX_ELEMENTS = Infinity, MAX_STEPS = Infinity, MAX_LABEL = Infinity, MAX_RECT_LABEL = Infinity, MAX_NARRATION = Infinity, MAX_NOTE = Infinity, MAX_TEXT = Infinity; // no limits: boxes/steps grow to fit
   var GAP_MAIN = 128, GAP_CROSS = 64; // wide channels: arrow shafts/labels never collide between boxes
-  var PORT_SPACING = 34, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
+  var PORT_SPACING = 34, EDGE_LABEL_FONT = 22;
+  function blood() { // Blood WASM board-tools core, JS fallback everywhere
+    try { var b = typeof globalThis !== "undefined" && globalThis.SLBloodLayout;
+      return b && b.isReady() && b.enabled() ? b : null; } catch (e) { return null; } } // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
   // (Excalidraw dark mode inverts colours; label text is pinned dark so
   // it inverts to light-on-dark-fill, never orange-on-brown).
@@ -1837,6 +1840,7 @@
       // edge through the Push box). The mapping keeps distinct lane
       // offsets distinct inside the band.
       function gutterOff(laneOff) {
+        var bl = blood(); if (bl && bl.gutterOff) { var gv = bl.gutterOff(laneOff || 0); if (gv != null) return gv; }
         var o = ((laneOff || 0) + 36) % 90;
         if (o < 0) o += 90;
         return 22 + o; // 22..111: clear of boxes both sides of gutter
@@ -1846,16 +1850,18 @@
         if (layerIdx >= bb.maxLayer) return bb.u2 + gutterOff(laneOff);
         var lo = bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + 16;
         var hi = bb.layerU[layerIdx + 1] - 16;
-        return Math.max(lo, Math.min(hi,
-          bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + (bb.gapMain / 2) + (laneOff || 0)));
+        var wantC = bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + (bb.gapMain / 2) + (laneOff || 0);
+        var bl2 = blood(); if (bl2 && bl2.channelClamp) { var cv = bl2.channelClamp(lo, hi, wantC); if (cv != null) return cv; }
+        return Math.max(lo, Math.min(hi, wantC));
       }
       function channelBefore(bi, layerIdx, laneOff) {
         var bb = L.blockBox[bi];
         if (layerIdx <= 0) return bb.u1 - gutterOff(laneOff);
         var lo = bb.layerU[layerIdx - 1] + bb.layerSpan[layerIdx - 1] + 16;
         var hi = bb.layerU[layerIdx] - 16;
-        return Math.max(lo, Math.min(hi,
-          bb.layerU[layerIdx] - bb.gapMain / 2 + (laneOff || 0)));
+        var wantB = bb.layerU[layerIdx] - bb.gapMain / 2 + (laneOff || 0);
+        var bl3 = blood(); if (bl3 && bl3.channelClamp) { var cv2 = bl3.channelClamp(lo, hi, wantB); if (cv2 != null) return cv2; }
+        return Math.max(lo, Math.min(hi, wantB));
       }
       // port slots: distinct points per side, ordered by neighbour centre
       var portReq = {}; // key id:side -> [{edge, end, sortV}]
@@ -1893,8 +1899,10 @@
             want = Math.max(want, pairLab2[k].h + 10);
         });
         var spacing = list.length < 2 ? 0 : Math.min(want, Math.max(18, (sideLen - 36) / (list.length - 1)));
+        var blp = blood(), offs = blp && blp.portOffsets ? blp.portOffsets(list.length, sideLen, want) : null;
         list.forEach(function (r, i) {
-          portOff[r.edge.id + ":" + r.end] = (i - (list.length - 1) / 2) * spacing;
+          portOff[r.edge.id + ":" + r.end] = offs && offs[i] != null ? offs[i]
+            : (i - (list.length - 1) / 2) * spacing;
         });
       });
       function portPoint(id, side, e, end) {
@@ -2541,7 +2549,15 @@
       return { x1: e.x - inflate, y1: e.y - inflate, x2: e.x + e.width + inflate, y2: e.y + e.height + inflate };
     }
     function overlap(a, b) { return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2; }
-    for (var i = 0; i < nodesEls.length; i++) for (var j = i + 1; j < nodesEls.length; j++)
+    var blv = blood(), bloodPairs = null;
+    if (blv && blv.overlapPairs && nodesEls.length > 80) {
+      var flatR = []; nodesEls.forEach(function (e) { flatR.push(e.x, e.y, e.width, e.height); });
+      bloodPairs = blv.overlapPairs(flatR, 6);
+    }
+    if (bloodPairs) bloodPairs.forEach(function (pr) {
+      issues.push("node overlap: " + nodesEls[pr[0]].id + " / " + nodesEls[pr[1]].id);
+    });
+    else for (var i = 0; i < nodesEls.length; i++) for (var j = i + 1; j < nodesEls.length; j++)
       if (overlap(rect(nodesEls[i], 6), rect(nodesEls[j], 6)))
         issues.push("node overlap: " + nodesEls[i].id + " / " + nodesEls[j].id);
     var ports = {}; // nodeId -> [[x,y],...]
@@ -3085,6 +3101,11 @@
     // move, delete or undo-to-different-state changes it).
     var h1 = 0x811c9dc5, h2 = 0x01000193;
     function feed(s) {
+      var blh = blood();
+      if (blh && blh.revisionHash && s.length > 4096) {
+        var hv = blh.revisionHash(s, [h1, h2]);
+        if (hv) { h1 = hv[0] >>> 0; h2 = hv[1] >>> 0; return; }
+      }
       for (var i = 0; i < s.length; i++) {
         h1 = Math.imul(h1 ^ s.charCodeAt(i), 0x01000193) >>> 0;
         h2 = Math.imul(h2 + s.charCodeAt(i), 0x85ebca6b) >>> 0;
