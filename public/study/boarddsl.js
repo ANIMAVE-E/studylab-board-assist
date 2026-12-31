@@ -94,7 +94,15 @@
   "use strict";
 
   var MAX_ELEMENTS = Infinity, MAX_STEPS = Infinity, MAX_LABEL = Infinity, MAX_RECT_LABEL = Infinity, MAX_NARRATION = Infinity, MAX_NOTE = Infinity, MAX_TEXT = Infinity; // no limits: boxes/steps grow to fit
-  var GAP_MAIN = 128, GAP_CROSS = 64; // wide channels: arrow shafts/labels never collide between boxes
+  var GAP_MAIN = 128, GAP_CROSS = 64;
+  // Fixed A4 pages (user 2026-12-31): board is pages, not infinite scatter.
+  // Page i at (0, i*(PAGE_H+PAGE_GAP)); all new work lands inside a page,
+  // page full -> next page. Minimap/camera/nav use the same bounds.
+  var PAGE_W = 1600, PAGE_H = 2263, PAGE_GAP = 140, PAGE_MARGIN = 56;
+  function pageOrigin(i){return {x:0,y:i*(PAGE_H+PAGE_GAP)};}
+  function pageOfPoint(x,y){ if(x<-PAGE_GAP||x>PAGE_W+PAGE_GAP||y<-PAGE_GAP) return -1;
+    var i=Math.floor(y/(PAGE_H+PAGE_GAP)); var o=pageOrigin(i);
+    return (y>=o.y-PAGE_GAP/2&&y<=o.y+PAGE_H+PAGE_GAP/2)?i:-1; } // wide channels: arrow shafts/labels never collide between boxes
   var PORT_SPACING = 34, EDGE_LABEL_FONT = 22;
   function blood() { // Blood WASM board-tools core, JS fallback everywhere
     try { var b = typeof globalThis !== "undefined" && globalThis.SLBloodLayout;
@@ -4913,7 +4921,7 @@
             }
           });
         }
-        var dx = 0, dy = 0;
+        var dx = 0, dy = 0, pageScale = 1, placedPage = 0;
         var placeable = newSkels.slice();
         // New concept lands below prior TEACHER regions; a student
         // element far away must not drag the lesson with it (N5).
@@ -4954,28 +4962,22 @@
           var nMinY = Math.min.apply(null, nb.map(function (b) { return b[1]; }));
           var nW = Math.max.apply(null, nb.map(function (b) { return b[0] + b[2]; })) - nMinX;
           var nH = Math.max.apply(null, nb.map(function (b) { return b[1] + b[3]; })) - nMinY;
-          var anchor = applyOpts.anchor;
-          if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
-            // A4 page anchored at the visible top-left where the user
-            // was looking. If that spot is occupied, step down past
-            // the overlap in the same column, keeping the page intact.
-            dx = anchor.x - nMinX; dy = anchor.y - nMinY;
-          } else if (liveBounds.length) {
-            var lMinX = Math.min.apply(null, liveBounds.map(function (b) { return b[0]; }));
-            var lMaxY = Math.max.apply(null, liveBounds.map(function (b) { return b[1] + b[3]; }));
-            dx = lMinX - nMinX; dy = (lMaxY + 88) - nMinY;
-          }
-          if (allLiveBounds.length && (dx || dy || liveBounds.length)) {
-            for (var guard = 0; guard < 60; guard++) {
-              var left = nMinX + dx, top = nMinY + dy;
-              var hit = allLiveBounds.filter(function (lb) {
-                return lb[0] < left + nW && lb[0] + lb[2] > left &&
-                       lb[1] < top + nH && lb[1] + lb[3] > top;
-              });
-              if (!hit.length) break;
-              dy = Math.max.apply(null, hit.map(function (lb) { return lb[1] + lb[3]; })) + 48 - nMinY;
-            }
-          }
+          // Fixed page placement: scale to fit one page if needed, put
+          // below existing work on the first page with room, else new page.
+          var usableW=PAGE_W-PAGE_MARGIN*2, usableH=PAGE_H-PAGE_MARGIN*2;
+          pageScale=Math.min(1,usableW/Math.max(1,nW),usableH/Math.max(1,nH));
+          var sw=nW*pageScale, sh=nH*pageScale;
+          var pageBottoms={};
+          els.forEach(function(e){ if(!e||e.isDeleted||isPulseEl(e))return;
+            if(e.customData&&e.customData.slPage)return;
+            var b=boundsOfEl(e), cx=b[0]+b[2]/2, cy=b[1]+b[3]/2;
+            var pi=pageOfPoint(cx,cy); if(pi<0)return;
+            var bot=b[1]+b[3]; if(pageBottoms[pi]==null||bot>pageBottoms[pi])pageBottoms[pi]=bot; });
+          for(var pi2=0;;pi2++){ var o=pageOrigin(pi2);
+            var topY=pageBottoms[pi2]==null?o.y+PAGE_MARGIN:pageBottoms[pi2]+64;
+            if(topY+sh<=o.y+PAGE_H-PAGE_MARGIN){
+              dx=o.x+PAGE_MARGIN-nMinX*pageScale; dy=topY-nMinY*pageScale;
+              placedPage=pi2; break; } }
         }
         // A simple relation extension (one new box and one mixed edge)
         // belongs beside the live anchor, not beneath the whole lesson.
@@ -4993,7 +4995,7 @@
             !(sk.customData && sk.customData.slTitle) &&
             !(sk.type === "text" && sk.customData && sk.customData.slLabelFor);
         });
-        if (!extraContent && freshBoxes.length === 1 && freshEdges.length === 1) {
+        if (!extraContent && freshBoxes.length === 1 && freshEdges.length === 1 && pageScale===1) {
           var edge = freshEdges[0], box = freshBoxes[0];
           var anchorId = edge.start.id === box.id ? edge.end.id :
             edge.end.id === box.id ? edge.start.id : null;
@@ -5028,6 +5030,7 @@
               if (obstacles.some(function (ob) {
                 return intersects(target, ob) || intersects(lane, ob);
               })) return false;
+              if(pageOfPoint(atX,atY)<0||pageOfPoint(atX+bb[2],atY+bb[3])!==pageOfPoint(atX,atY))return false;
               dx = atX - bb[0]; dy = atY - bb[1];
               localExtensions[edge.id] = { labelX: laneX + (gap - labelW) / 2,
                 labelY: centerY - (edgeLabel && edgeLabel.height || 24) - 8 };
@@ -5046,7 +5049,11 @@
           if (!creation[skIdx]) return; // bare reference to a live element:
           // it stays exactly in place; only the new material is added
           var moved = cloneJson(sk);
-          moved.x = (moved.x || 0) + dx; moved.y = (moved.y || 0) + dy;
+          moved.x = (moved.x || 0) * pageScale + dx; moved.y = (moved.y || 0) * pageScale + dy;
+          if(pageScale!==1){ moved.width=(moved.width||0)*pageScale; moved.height=(moved.height||0)*pageScale;
+            if(Array.isArray(moved.points))moved.points=moved.points.map(function(pt){return [pt[0]*pageScale,pt[1]*pageScale];});
+            if(moved.fontSize)moved.fontSize=Math.max(8,moved.fontSize*pageScale);
+            if(moved.label&&moved.label.fontSize)moved.label.fontSize=Math.max(8,moved.label.fontSize*pageScale); }
           var from = sk.start && sk.start.id, to = sk.end && sk.end.id;
           if ((sk.type === "arrow" || sk.type === "line") && from && to) {
             var fromLive = live[from], toLive = live[to];
@@ -5055,10 +5062,10 @@
               // element stays put, new element at its translated place).
               var fb = fromLive ? boundsOfEl(fromLive)
                 : boundsOfEl(Object.assign({}, bySkel[from],
-                    { x: (bySkel[from].x || 0) + dx, y: (bySkel[from].y || 0) + dy }));
+                    { x: (bySkel[from].x || 0) * pageScale + dx, y: (bySkel[from].y || 0) * pageScale + dy, width:(bySkel[from].width||0)*pageScale, height:(bySkel[from].height||0)*pageScale }));
               var tb = toLive ? boundsOfEl(toLive)
                 : boundsOfEl(Object.assign({}, bySkel[to],
-                    { x: (bySkel[to].x || 0) + dx, y: (bySkel[to].y || 0) + dy }));
+                    { x: (bySkel[to].x || 0) * pageScale + dx, y: (bySkel[to].y || 0) * pageScale + dy, width:(bySkel[to].width||0)*pageScale, height:(bySkel[to].height||0)*pageScale }));
               var x1 = fb[0] + fb[2] / 2, y1 = fb[1] + fb[3] / 2;
               var x2 = tb[0] + tb[2] / 2, y2 = tb[1] + tb[3] / 2;
               // Stop outside both shapes. Centre-to-centre arrows obscure
@@ -5096,7 +5103,7 @@
                   var bx = tb[0] + (side < 0 ? 0 : tb[2]);
                   var ay = fb[1] + fb[3] / 2, by = tb[1] + tb[3] / 2;
                   if (Math.abs(ay - by) < 60) return false;
-                  var lane = (side < 0 ? Math.min(ax, bx) : Math.max(ax, bx)) + side * 96;
+                  var lane = Math.max(24, Math.min(PAGE_W-24, (side < 0 ? Math.min(ax, bx) : Math.max(ax, bx)) + side * 96));
                   var candidate = [[ax, ay], [lane, ay], [lane, by], [bx, by]];
                   if (!clearPath(candidate)) return false;
                   path = candidate;
@@ -5144,6 +5151,8 @@
                  }
               }
             }
+            moved.x=Math.max(8,Math.min(PAGE_W-(moved.width||60)-8,moved.x));
+            moved.y=Math.max(8,moved.y);
             push("annotate", { id: sk.id, text: sk.text || "", skeleton: moved });
             return;
           }
@@ -5155,11 +5164,11 @@
               var mbs = members.map(function (id) {
                 return live[id] ? boundsOfEl(live[id])
                   : boundsOfEl(Object.assign({}, bySkel[id],
-                      { x: (bySkel[id].x || 0) + dx, y: (bySkel[id].y || 0) + dy })); });
-              moved.x = Math.min.apply(null, mbs.map(function (b) { return b[0]; })) - 36;
-              moved.y = Math.min.apply(null, mbs.map(function (b) { return b[1]; })) - 56;
-              moved.width = Math.max.apply(null, mbs.map(function (b) { return b[0] + b[2]; })) - moved.x + 36;
-              moved.height = Math.max.apply(null, mbs.map(function (b) { return b[1] + b[3]; })) - moved.y + 36;
+                      { x: (bySkel[id].x || 0) * pageScale + dx, y: (bySkel[id].y || 0) * pageScale + dy, width:(bySkel[id].width||0)*pageScale, height:(bySkel[id].height||0)*pageScale })); });
+              moved.x = Math.min.apply(null, mbs.map(function (b) { return b[0]; })) - 36*pageScale;
+              moved.y = Math.min.apply(null, mbs.map(function (b) { return b[1]; })) - 56*pageScale;
+              moved.width = Math.max.apply(null, mbs.map(function (b) { return b[0] + b[2]; })) - moved.x + 36*pageScale;
+              moved.height = Math.max.apply(null, mbs.map(function (b) { return b[1] + b[3]; })) - moved.y + 36*pageScale;
             }
             if(members.length)push("group",{id:sk.id,label:sk.name||"",members:members,skeleton:moved});
             else push("newRegion",{id:sk.id,label:sk.name||"",skeleton:moved});
@@ -5222,7 +5231,7 @@
           });
         });
         return { ok: true, actions: actions, revision: revision,
-          warnings: planWarnings, renamedIds: rename,
+          warnings: planWarnings, renamedIds: rename, page: placedPage, pageScale: pageScale,
           turnId: turnId, observation: observe() };
       },
       applyCompiled: function (compiled, applyOpts) {
@@ -5303,7 +5312,7 @@
               observeScene: observeScene, validateNativePayload: validateNativePayload, sceneRevision: sceneRevision, createNativeBoard: createNativeBoard,
               scrubLeaks: scrubLeaks, scrubPlain: scrubPlain, cleanNarration: cleanNarration,
               frameTitleW: frameTitleW, normLabel: normLabel, graphemes: graphemes,
-              GAP_MAIN: GAP_MAIN, GAP_CROSS: GAP_CROSS };
+              GAP_MAIN: GAP_MAIN, GAP_CROSS: GAP_CROSS, PAGE_W: PAGE_W, PAGE_H: PAGE_H, PAGE_GAP: PAGE_GAP, PAGE_MARGIN: PAGE_MARGIN, pageOrigin: pageOrigin, pageOfPoint: pageOfPoint };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.SLBoardDSL = api;
 })(typeof window !== "undefined" ? window : globalThis);
