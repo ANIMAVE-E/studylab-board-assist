@@ -6561,7 +6561,21 @@
         writer.style.left=origin.x+"px"; writer.style.top=origin.y+"px";
         writer.style.fontSize=fs+"px"; writer.style.lineHeight=lh+"px";
         if (opts.width) writer.style.width=opts.width*view.z+"px";
-        if (opts.color) writer.style.color=opts.color;
+        // Trace overlay is plain HTML: the dark-theme invert filter
+        // that lightens canvas ink does not reach it, so dark typing
+        // on the dark canvas was invisible (letters "missing" while
+        // drawing). Flip near-black ink to light in dark theme.
+        var ink=opts.color||"#1e1e1e";
+        try {
+          var dark=(boardAppState()||{}).theme==="dark";
+          var m=/^#([0-9a-f]{6})$/i.exec(String(ink));
+          if (dark&&m) {
+            var rgb=parseInt(m[1],16);
+            var lum=(0.299*(rgb>>16)+0.587*((rgb>>8)&255)+0.114*(rgb&255));
+            if (lum<90) ink="#f1f3f5";
+          }
+        } catch(e) {}
+        writer.style.color=ink;
         if (opts.center) writer.style.textAlign="center";
         var clusters=window.SLBoardDSL.graphemes(String(text)), prefix="";
         var interval=Math.max(3,Math.min(50,2500/Math.max(1,clusters.length)))/speed;
