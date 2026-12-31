@@ -5993,7 +5993,12 @@
         var off=bdRoot.classList.toggle("minimap-off");
         tg.setAttribute("aria-pressed",off?"false":"true");
         try{localStorage.setItem("bd-minimap",off?"off":"on");}catch(err){}});
-      bdRoot.appendChild(tg);}
+      bdRoot.appendChild(tg);
+      if(!kajuPair()&&!S.el.querySelector("#bdConnectChip")){
+        var cc=document.createElement("button");cc.id="bdConnectChip";cc.type="button";
+        cc.className="bd-connect-chip";cc.textContent="Connect Kaju";
+        cc.addEventListener("click",function(){kajuShare().then(function(){cc.remove();});});
+        bdRoot.appendChild(cc);}}
     if(!cv){cv=document.createElement("canvas");cv.id="bdMinimap";cv.className="bd-minimap";
       cv.width=264;cv.height=176;cv.title="Board minimap — tap to go there";
       cv.setAttribute("aria-label","Board minimap, tap to go there");
