@@ -150,16 +150,20 @@ assert.equal((await call('/api/connector/state', 'POST', { state: 'nope' })).sta
     '/api/connector/state?cursor=119&limit=1')).json();
   assert.equal(afterSummary.state.elementsPage.total, 120);
   assert.equal(afterSummary.state.elementsPage.elements[0].id, 'el119');
-  // No manual gzip (live PR#32 bug: edge rewrote encoding/length,
-  // helper saw gzip magic / IncompleteRead). Even when gzip is
-  // accepted: identity body, no content-encoding, exact length, JSON.
+  // Gzip when accepted (identity >~7KB truncated live, IncompleteRead):
+  // content-encoding gzip, NO content-length (PR#32 bug was a length
+  // that did not match the gzipped body), gunzips to the full state.
   const gz = await call('/api/connector/state?full=1', 'GET', undefined,
     { ...auth, 'accept-encoding': 'gzip' });
-  assert.equal(gz.headers.get('content-encoding'), null);
-  const gzText = await gz.text();
-  assert.equal(Number(gz.headers.get('content-length')),
-    new TextEncoder().encode(gzText).length);
-  assert.equal(JSON.parse(gzText).state.live.allElements.length, 120);
+  assert.equal(gz.headers.get('content-encoding'), 'gzip');
+  assert.equal(gz.headers.get('content-length'), null);
+  const gzBuf = Buffer.from(await gz.arrayBuffer());
+  assert.equal(gzBuf[0], 0x1f); assert.equal(gzBuf[1], 0x8b);
+  const { gunzipSync } = await import('node:zlib');
+  assert.equal(JSON.parse(gunzipSync(gzBuf)).state.live.allElements.length, 120);
+  // Default page carries no duplicated recentElements/events.
+  assert(!defJson.state.live.recentElements || defJson.state.live.recentElements.length <= 3);
+  assert.equal(defJson.state.live.events, undefined);
 }
 
 // Isolation: second pairing sees empty queue/state.
