@@ -3523,3 +3523,7 @@ body.is-board .bd-board .excalidraw .App-bottom-bar .dropdown-menu{display:block
 
 body.is-board .bd-board .excalidraw .App-bottom-bar .mobile-shape-actions{display:none!important}
 body.is-board .bd-board .excalidraw .App-bottom-bar .dropdown-menu-button{display:flex!important}
+
+/* Fixed A4 pages nav */
+.bd-pages{position:absolute;left:calc(10px + env(safe-area-inset-left,0px));top:calc(112px + env(safe-area-inset-top,0px));z-index:97;display:flex;align-items:center;gap:2px;background:var(--surface);border:1px solid var(--border-soft);border-radius:999px;padding:2px 4px;font-size:11px;font-weight:700;color:var(--ink-muted)}
+.bd-pages button{border:0;background:transparent;color:inherit;font:inherit;font-size:14px;min-width:24px;min-height:24px;cursor:pointer;border-radius:999px}

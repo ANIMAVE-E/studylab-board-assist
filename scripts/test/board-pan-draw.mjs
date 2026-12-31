@@ -19,8 +19,8 @@ const compiled = D.compile('title: New\nbox[Hello]');
 const plan = nb.planCompiled(compiled, { anchor:{x:5000,y:5000} });
 assert(plan.ok, JSON.stringify(plan.error||{}));
 const skels = plan.actions.map(a=>a.payload&&a.payload.skeleton).filter(Boolean);
-assert(skels.length && skels.every(e=>e.x>=4900 && e.y>=4900),
-  'anchored at ask-time visible area: '+JSON.stringify(skels.map(e=>[e.id,e.x,e.y])));
+assert(skels.length && skels.every(e=>e.x>=0 && e.y>=0 && e.x<1600 && e.y<2263),
+  'fixed page placement, anchor ignored: '+JSON.stringify(skels.map(e=>[e.id,e.x,e.y])));
 // ---- Zoom / hand-pan DURING live drawing must never stop the queue ----
 // Extract the real executor (same harness pattern as board-flow-pages).
 const execSource = bp.slice(bp.indexOf('  async function performNativeTools('),

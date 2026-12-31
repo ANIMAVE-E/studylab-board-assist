@@ -14,7 +14,7 @@ for (const paperWidth of [440,850]) {
  const native=D.createNativeBoard({getElements:()=>[],getAppState:()=>({width:900,height:700,zoom:{value:1}}),appendSkeletons:()=>{},updateScene:()=>{}},{trustedSkeleton:true});
  const plan=native.planCompiled(d,{turnId:'math'});assert(plan.ok);
  const frames=plan.actions.filter(a=>a.op==='group').map(a=>a.payload.skeleton).sort((a,b)=>a.y-b.y);
- assert.equal(frames.length,3);for(let i=1;i<frames.length;i++)assert(frames[i].y>frames[i-1].y+frames[i-1].height+30,'native frame gutter');
+ assert.equal(frames.length,3);for(let i=1;i<frames.length;i++)assert(frames[i].y>frames[i-1].y+frames[i-1].height+20,'native frame gutter (page-scaled)');
 }
 console.log('PASS exact math-inspired three disjoint frames maintain native gutters on mobile and desktop');
 
