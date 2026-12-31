@@ -24,13 +24,24 @@ const encoder = new TextEncoder();
 const json = (o, status = 200) => { const b = JSON.stringify(o);
   return new Response(b, { status, headers: { "content-type": "application/json",
     "cache-control": "no-store", "content-length": String(encoder.encode(b).length) } }); };
-// State reads: identity encoding only, exact content-length. Manual
-// gzip here broke live (PR #32): the edge rewrote/stripped
-// content-encoding and content-length no longer matched the body, so
-// strict readers saw gzip magic (bad_response) or truncated bodies
-// (IncompleteRead). Paged payloads are small; correctness wins.
-async function jsonMaybeGzip(o) {
+// State reads: gzip when the client accepts it, identity otherwise.
+// Measured live 2026-12-31: identity bodies over ~7KB truncated
+// (IncompleteRead, 9s after client retries) while the same payload
+// gzipped (~3.9KB) arrived whole in ~0.4s. The PR #32 gzip bug was
+// setting content-length to the UNcompressed size; here gzip
+// responses carry no content-length at all, identity keeps exact
+// length. Clients must gunzip by magic bytes, not trust the header.
+async function jsonMaybeGzip(o, acceptEncoding = "") {
   const bytes = encoder.encode(JSON.stringify(o));
+  if (bytes.length > 2048 && /\bgzip\b/.test(acceptEncoding || "") &&
+      typeof CompressionStream !== "undefined") {
+    const gz = new Uint8Array(await new Response(
+      new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))
+    ).arrayBuffer());
+    return new Response(gz, { headers: { "content-type": "application/json",
+      "cache-control": "no-store", "content-encoding": "gzip",
+      "vary": "accept-encoding" } });
+  }
   return new Response(bytes, { headers: { "content-type": "application/json",
     "cache-control": "no-store", "content-length": String(bytes.length) } });
 }
@@ -56,8 +67,12 @@ function pageState(state, searchParams) {
       // live.elements + recentElements too doubled the payload and
       // strict readers truncated it (IncompleteRead).
       delete out.live.elements;
+      // recentElements duplicated the page (~2.5KB live) and events
+      // duplicated delta/event; both pushed identity bodies past
+      // the truncation threshold. Page + delta carry the same data.
       if (Array.isArray(out.live.recentElements))
-        out.live.recentElements = out.live.recentElements.slice(0, 6);
+        out.live.recentElements = out.live.recentElements.slice(0, 3);
+      delete out.live.events;
     }
   }
   out.elementsPage = { cursor: full ? 0 : cursor, limit: full ? all.length : limit,
