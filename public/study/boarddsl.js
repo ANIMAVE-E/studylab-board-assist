@@ -101,7 +101,10 @@
       return b && b.isReady() && b.enabled() ? b : null; } catch (e) { return null; } } // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
   // (Excalidraw dark mode inverts colours; label text is pinned dark so
-  // it inverts to light-on-dark-fill, never orange-on-brown).
+  // it inverts to light-on-dark-fill, never orange-on-brown). Plain
+  // boxes also carry a light fill, never transparent: a transparent
+  // box's dark letters vanish on the dark canvas wherever the invert
+  // filter does not reach (trace overlay, exports, minimap).
   var PALETTE = {
     client:  { bg: "#a5d8ff", stroke: "#1971c2" },
     service: { bg: "#ffd8a8", stroke: "#d9480f" },
@@ -110,7 +113,7 @@
     queue:   { bg: "#fff3bf", stroke: "#e67700" },
     server:  { bg: "#ffc9c9", stroke: "#c92a2a" },
     note:    { bg: "#ffec99", stroke: "#f08c00" },
-    plain:   { bg: "transparent", stroke: "#1e1e1e" }
+    plain:   { bg: "#f1f3f5", stroke: "#343a40" }
   };
   var ID_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_.\-]*$/u; // any length, any alphabet, digits allowed
 
@@ -1963,7 +1966,27 @@
         return pairCount[k] > 1 ? (idx - 1 - (pairCount[k] - 1) / 2) * 18 : 0;
       }
       var returnChanSeen = {}, laneReturnSeen = 0;
-      var LANE_OFFS = [20, -20, 36, -36, 0]; // never the forward channel centre line
+      // Forward edges leaving the same layer used to share one channel
+      // line: their horizontal shafts overlapped collinearly (bus line
+      // hiding individual arrows). Give each a distinct lane in the
+      // channel, ordered by target position so lanes never cross.
+      var fwdChanTotal = {}, fwdChanSeen = {};
+      edges.filter(function (e) { return e.cls === "forward" && geom[e.from] && geom[e.to]; })
+        .sort(function (a, b) {
+          return (geom[a.to].v + geom[a.to].mv / 2) - (geom[b.to].v + geom[b.to].mv / 2);
+        })
+        .forEach(function (e) {
+          var k = geom[e.from].block + ":" + geom[e.from].layer;
+          e._fwdLaneIdx = fwdChanTotal[k] = (fwdChanTotal[k] || 0) + 1;
+          e._fwdLaneKey = k;
+        });
+      function fwdLaneOff(e) {
+        var total = fwdChanTotal[e._fwdLaneKey] || 1;
+        if (total < 2) return 0;
+        var spacing = Math.min(16, 48 / (total - 1)); // lanes stay within +-24 of channel centre
+        return (e._fwdLaneIdx - 1 - (total - 1) / 2) * spacing;
+      }
+      var LANE_OFFS = [42, -42, 34, -34]; // outside forward lanes (+-24): return shafts never share a forward line
       edges.forEach(function (e) {
         e.route = "elbow"; e.pts = [];
         if (!geom[e.from] || !geom[e.to]) return;
@@ -2043,7 +2066,7 @@
             } else { // elbow staircase through inter-layer channels
               var pts = [out], curV = out.v;
               for (var l = ga.layer; l < gb.layer; l++) {
-                var ch2 = channelAfter(bi, l, laneOff);
+                var ch2 = channelAfter(bi, l, laneOff || fwdLaneOff(e));
                 var nextV = l + 1 === gb.layer ? inn.v
                   : gapV(bi, l + 1, out.v + (inn.v - out.v) * (l + 1 - ga.layer) / (gb.layer - ga.layer));
                 pts.push({ u: ch2, v: curV }, { u: ch2, v: nextV });
@@ -2625,6 +2648,36 @@
         ports[pair[0]].push(pair[1]);
       });
     });
+    // Collinear overlapping arrow shafts: two arrows sharing one line
+    // read as a single line (bus overlap). Distinct lanes prevent it;
+    // flag any remaining overlap over 24px on the same line.
+    var shaftSegs = [];
+    els.filter(function (e) { return e.type === "arrow" || e.type === "line"; })
+      .forEach(function (e) {
+        var pts = (e.points || []).map(function (pt) { return [e.x + pt[0], e.y + pt[1]]; });
+        for (var si3 = 0; si3 + 1 < pts.length; si3++) {
+          var a3 = pts[si3], b3 = pts[si3 + 1];
+          if (Math.hypot(b3[0] - a3[0], b3[1] - a3[1]) < 24) continue;
+          shaftSegs.push({ id: e.id, a: a3, b: b3 });
+        }
+      });
+    for (var sgi = 0; sgi < shaftSegs.length; sgi++)
+      for (var sgj = sgi + 1; sgj < shaftSegs.length; sgj++) {
+        var g1 = shaftSegs[sgi], g2 = shaftSegs[sgj];
+        if (g1.id === g2.id) continue;
+        var horiz = Math.abs(g1.a[1] - g1.b[1]) < 2 && Math.abs(g2.a[1] - g2.b[1]) < 2 &&
+                    Math.abs(g1.a[1] - g2.a[1]) < 3;
+        var vert = Math.abs(g1.a[0] - g1.b[0]) < 2 && Math.abs(g2.a[0] - g2.b[0]) < 2 &&
+                   Math.abs(g1.a[0] - g2.a[0]) < 3;
+        var ov = 0;
+        if (horiz) ov = Math.min(Math.max(g1.a[0], g1.b[0]), Math.max(g2.a[0], g2.b[0])) -
+                       Math.max(Math.min(g1.a[0], g1.b[0]), Math.min(g2.a[0], g2.b[0]));
+        else if (vert) ov = Math.min(Math.max(g1.a[1], g1.b[1]), Math.max(g2.a[1], g2.b[1])) -
+                            Math.max(Math.min(g1.a[1], g1.b[1]), Math.min(g2.a[1], g2.b[1]));
+        if (ov > 24)
+          issues.push("overlapping arrow shafts: " + g1.id + " / " + g2.id +
+                      " (" + Math.round(ov) + "px shared line)");
+      }
     var labelEls = els.filter(function (e) {
       return e.type === "text" && e.customData && e.customData.slLabelFor;
     });
