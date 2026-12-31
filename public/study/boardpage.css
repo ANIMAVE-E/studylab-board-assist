@@ -3491,3 +3491,24 @@ body.is-board .bd-board .excalidraw :is(.main-menu-trigger,.sidebar-trigger,.dro
   body.is-board .bd-board .excalidraw .App-toolbar{box-shadow:0 8px 24px rgba(0,0,0,.18);margin:0 auto}
   body.is-board .bd-board .excalidraw .App-toolbar .App-toolbar__extra-tools-trigger{box-shadow:none}
 }
+
+/* Clean board (2026-12-31, user): empty board only. AI Assist UI,
+   hamburger, toolbar, tools, coords/axis readout all hidden; tools and
+   coordinates stay internal for Kaju via the connection bridge.
+   Only minimap + its on/off toggle (and a Connect chip while unpaired). */
+body.is-board .topbar{display:none!important}
+body.is-board .bd-fab,body.is-board .bd-chat,body.is-board .bd-pane,
+body.is-board .bd-pane-scrim,body.is-board .bd-scrim,body.is-board .bd-suggest,
+body.is-board .bd-status,body.is-board .bd-coords,body.is-board .bd-mobile-settings,
+body.is-board .bd-form{display:none!important}
+body.is-board .bd-board .excalidraw :is(.App-top-bar,.App-toolbar,.App-bottom-bar,
+  .layer-ui__wrapper__top-right,.layer-ui__wrapper__footer,.sidebar-trigger,
+  .main-menu-trigger,.dropdown-menu-button,.undo-redo-buttons,.zoom-actions,
+  .help-icon,.welcome-screen-center,.welcome-screen-decor,.Island,
+  .App-menu,.dropdown-menu,.sidebar,.layer-ui__wrapper__sidebar){display:none!important}
+body.is-board .bd .bd-minimap{top:calc(10px + env(safe-area-inset-top,0px))}
+body.is-board .bd-minimap-toggle{top:calc(10px + env(safe-area-inset-top,0px))}
+body.is-board .bd-connect-chip{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));
+  right:calc(10px + env(safe-area-inset-right,0px));z-index:96;min-height:28px;
+  padding:0 12px;border-radius:999px;border:1px solid var(--border-soft);
+  background:var(--surface);color:var(--ink-muted);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
