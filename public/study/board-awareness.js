@@ -46,6 +46,14 @@
   function intersects(a,b) { return a.x+a.w>=b.x && a.x<=b.x+b.w && a.y+a.h>=b.y && a.y<=b.y+b.h; }
   function union(rects) {
     if(!rects.length)return null;
+    try { var bl=root.SLBloodLayout;
+      if (bl && bl.isReady() && bl.enabled() && rects.length>80 && bl.bounds) {
+        var flat=new Int32Array(rects.length*4);
+        rects.forEach(function(v,i){flat[i*4]=Math.round(v.x);flat[i*4+1]=Math.round(v.y);
+          flat[i*4+2]=Math.round(v.w);flat[i*4+3]=Math.round(v.h);});
+        var bb=bl.bounds(flat);
+        if (bb) return {x:bb[0],y:bb[1],w:bb[2]-bb[0],h:bb[3]-bb[1]};
+      } } catch(e) {}
     var x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;
     rects.forEach(function(v){x=Math.min(x,v.x);y=Math.min(y,v.y);r=Math.max(r,v.x+v.w);b=Math.max(b,v.y+v.h);});
     return {x:x,y:y,w:r-x,h:b-y};
@@ -136,8 +144,15 @@
     var visScene={x:u.x/v.zoom-v.scrollX,y:u.y/v.zoom-v.scrollY,w:u.w/v.zoom,h:u.h/v.zoom};
     var centre={x:visScene.x+visScene.w/2,y:visScene.y+visScene.h/2};
     var on=[], fully=0, partly=0, off={left:0,right:0,above:0,below:0}, atCentre=null;
-    (records||[]).forEach(function(r){
-      var s=r.screen, mx=s.x+s.w/2, my=s.y+s.h/2;
+    var bloodCentres=null;
+    try { var blc=root.SLBloodLayout;
+      if (blc && blc.isReady() && blc.enabled() && (records||[]).length>80 && blc.centres) {
+        var flatC=[]; records.forEach(function(r){flatC.push(r.screen.x,r.screen.y,r.screen.w,r.screen.h);});
+        bloodCentres=blc.centres(flatC);
+      } } catch(e) {}
+    (records||[]).forEach(function(r,ri){
+      var s=r.screen, mx=bloodCentres?bloodCentres[ri][0]:s.x+s.w/2,
+          my=bloodCentres?bloodCentres[ri][1]:s.y+s.h/2;
       if(r.visible){
         var full=s.x>=u.x&&s.y>=u.y&&s.x+s.w<=u.x+u.w&&s.y+s.h<=u.y+u.h;
         if(full)fully++;else partly++;

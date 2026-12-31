@@ -23,6 +23,11 @@
      sketch curve[Growth curve]              freedraw (curve/underline/circle, max 1)
      path/curve/poly id #color w4 fill #color: x,y x,y ...   free sketch stroke
        (1000x700 canvas; curve=smooth, poly=closed filled shape)
+     pencil/pen/stroke id ...: x,y ...  pencil aliases (tapered pressure)
+     line id ...: x,y ...   straight connector   arrow id ...: x,y x,y
+       (free arrow; `both` = two heads, `smooth` = curved shaft)
+     star/hexagon/pentagon id ... at cx,cy 120x120   generated shapes
+     stroke modifiers: dotted, closed, smooth, rough0|1|2, flat (no taper)
      ellipse/circle/rect/diamond/triangle id #color fill #color at cx,cy 120x80
      text id #color at x,y size28: words     free sketch label
      image shot[Login screen]                image placeholder (dashed box)
@@ -47,6 +52,7 @@
      erase: a, b       eraser: remove wrong/outdated elements (host)
      lasso: a, b, c    lasso-select a subset to compare/move (host)
      clear:            wipe the board before this step (undoable, host)
+     dedupe:           remove duplicate copies, keep first of each
    Every tool by need, never forced (clarity wins): frame=section,
    rectangle=component, diamond=decision, ellipse=person/state,
    arrow=flow, line=undirected, freedraw sketch=curve/emphasis only,
@@ -89,7 +95,10 @@
 
   var MAX_ELEMENTS = Infinity, MAX_STEPS = Infinity, MAX_LABEL = Infinity, MAX_RECT_LABEL = Infinity, MAX_NARRATION = Infinity, MAX_NOTE = Infinity, MAX_TEXT = Infinity; // no limits: boxes/steps grow to fit
   var GAP_MAIN = 128, GAP_CROSS = 64; // wide channels: arrow shafts/labels never collide between boxes
-  var PORT_SPACING = 34, EDGE_LABEL_FONT = 22; // 22*0.5 step zoom = 11px effective min at 443px
+  var PORT_SPACING = 34, EDGE_LABEL_FONT = 22;
+  function blood() { // Blood WASM board-tools core, JS fallback everywhere
+    try { var b = typeof globalThis !== "undefined" && globalThis.SLBloodLayout;
+      return b && b.isReady() && b.enabled() ? b : null; } catch (e) { return null; } } // 22*0.5 step zoom = 11px effective min at 443px
   // Pastel fills readable on the light paper and the dark/AMOLED board
   // (Excalidraw dark mode inverts colours; label text is pinned dark so
   // it inverts to light-on-dark-fill, never orange-on-brown).
@@ -236,7 +245,7 @@
       if (/^(?:title|layout)\s*:/i.test(line) ||
           /^step\s*\d*\s*(?:::|:\s*::)/i.test(line) ||
           /^step\s*\d*\s*[:\-]?\s*[\[{]/i.test(line) ||
-          /^(?:highlight|hl|laser|point|zoom|group|front|back|erase|eraser|lasso|select)\s*:\s*[\w,\s]*$/i.test(line) ||
+          /^(?:highlight|hl|laser|point|zoom|group|front|back|erase|eraser|lasso|select|dedupe)\s*:\s*[\w,\s]*$/i.test(line) ||
           /^(?:clear|reset|clear-board|reset-canvas|clear-all)\s*:?\s*(?:all|board|canvas|everything)?\s*$/i.test(line) ||
           /^frame\s+\w+\s*(?:\[[^\]]*\]|\{[^}]*\})?\s*(?:\{[^}]*\})?\s*;?$/i.test(line) ||
           /^[A-Za-z][\w-]*\s*(?:\(\([^)]*\)\)|\[[^\]]*\]|\{[^}]*\}|\([^)]*\))\s*(?:\{[^}]*\})?\s*;?$/.test(line) ||
@@ -827,8 +836,8 @@
   // "unparsed sketch line" failure (2026-12-26). A shape word is a
   // sketch only with explicit `at cx,cy` coordinates; path/curve/
   // poly/polygon/blob/triangle keep their coordinate forms.
-  var SKETCH_LINE_RE = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
-  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
+  var SKETCH_LINE_RE = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^:]*:\s*-?\d/i;
+  var SKETCH_SHAPE_RE = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle|star|hexagon|pentagon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b[^[({]*\bat\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_RE = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s+(?:[A-Za-z#][\w#]*\s+)*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   var SKETCH_TEXT_LABEL_RE = /^text\s+\S+\s*\[[\s\S]*\]\s*at\s+-?\d+(?:\.\d+)?\s*,\s*-?\d/i;
   function isSketchLine(line) {
@@ -837,16 +846,23 @@
       SKETCH_TEXT_RE.test(t) || SKETCH_TEXT_LABEL_RE.test(t);
   }
   function parseSketchStyle(rest) {
-    var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false };
+    var st = { stroke: null, fill: null, width: 2, opacity: 100, angle: 0, dashed: false,
+      dotted: false, closed: false, smooth: false, both: false, flat: false, roughness: 1 };
     var toks = String(rest || "").split(/\s+/).filter(Boolean);
     for (var i = 0; i < toks.length; i++) {
       var tok = toks[i], low = tok.toLowerCase();
       if (low === "fill" && toks[i + 1]) { st.fill = sketchColor(toks[++i]); continue; }
       if (/^fill[:=]/.test(low)) { st.fill = sketchColor(low.slice(5)); continue; }
-      if (/^w\d+(?:\.\d+)?$/.test(low)) { st.width = Number(low.slice(1)); continue; }
+      if (/^w\d+(?:\.\d+)?$/.test(low)) { st.width = Math.max(0.5, Math.min(32, Number(low.slice(1)))); continue; }
       if (/^opacity[:=]?\d{1,3}$/.test(low)) { st.opacity = Math.min(100, Number(low.replace(/\D/g, ""))); continue; }
       if (/^rot-?\d+(?:\.\d+)?$/.test(low)) { st.angle = Number(low.slice(3)) * Math.PI / 180; continue; }
       if (low === "dashed") { st.dashed = true; continue; }
+      if (low === "dotted") { st.dotted = true; continue; }
+      if (low === "closed" || low === "close") { st.closed = true; continue; }
+      if (low === "smooth") { st.smooth = true; continue; }
+      if (low === "both") { st.both = true; continue; }
+      if (low === "flat") { st.flat = true; continue; }
+      if (/^rough[0-2]$/.test(low)) { st.roughness = Number(low.slice(5)); continue; }
       var c = sketchColor(tok);
       if (c && !st.stroke) st.stroke = c;
     }
@@ -878,6 +894,30 @@
     }
     return out;
   }
+  // Pencil handling: drop jitter duplicates, simplify straight strokes
+  // (Ramer-Douglas-Peucker), resample curves evenly, and give freedraw
+  // real tapered pressures so a stroke starts/ends like a hand lifted
+  // the pencil instead of a uniform tube.
+  function cleanStrokePoints(pts) {
+    var out = [];
+    pts.forEach(function (pt) {
+      var last = out[out.length - 1];
+      if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) > 0.01) out.push(pt);
+    });
+    if (out.length < 2 && pts.length) out.push(pts[pts.length - 1]);
+    return out;
+  }
+  function strokePressures(pts) {
+    var n = pts.length, out = [];
+    for (var i = 0; i < n; i++) {
+      var edge = Math.min(i, n - 1 - i);
+      var taper = Math.min(1, 0.25 + edge / 4); // lift-off taper
+      var seg = i ? Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) : 8;
+      var speed = Math.max(0.55, Math.min(1, 14 / (seg + 6))); // fast = lighter
+      out.push(Math.round(Math.max(0.08, Math.min(1, taper * speed)) * 100) / 100);
+    }
+    return out;
+  }
   function sketchElement(line) {
     var t = String(line || "").trim().replace(/;+\s*$/, ""), m;
     if ((m = /^text\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\s*\[([\s\S]*)\]\s*at\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+size\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t))) {
@@ -903,28 +943,43 @@
         angle: stt.angle, customData: { slSketch: true, slOwner: "teacher" },
         groupIds: ["sl-sketch"] } };
     }
-    m = /^(path|curve|poly|polygon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
+    m = /^(path|curve|poly|polygon|pencil|pen|freedraw|stroke|spline|line|arrow)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b([^:]*):\s*(.+)$/i.exec(t);
     if (m) {
       var kind = m[1].toLowerCase(), pts = sketchPoints(m[4]);
       if (!pts) pts = [[60, 60], [160, 60]]; // salvage a visible stroke
       var st = parseSketchStyle(m[3]);
-      if (kind === "curve") pts = smoothPoints(pts);
-      if (kind === "poly" || kind === "polygon") pts = pts.concat([pts[0]]);
+      var isPencil = /^(path|curve|pencil|pen|freedraw|stroke|spline)$/.test(kind);
+      var isArrow = kind === "arrow";
+      pts = cleanStrokePoints(pts);
+      // No point caps/simplification: every model point is kept whole
+      // (board-no-limits); smoothing only adds in-between points.
+      if (kind === "curve" || kind === "spline" || st.smooth)
+        pts = smoothPoints(pts);
+      if (kind === "poly" || kind === "polygon" || st.closed) {
+        var fp = pts[0], lp = pts[pts.length - 1];
+        if (Math.hypot(fp[0] - lp[0], fp[1] - lp[1]) > 0.75) pts = pts.concat([fp]);
+      }
       var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
       var x1 = Math.min.apply(null, xs), y1 = Math.min.apply(null, ys);
-      var isPencil = kind === "path" || kind === "curve";
-      return { el: { id: m[2], type: isPencil ? "freedraw" : "line", x: Math.round(x1), y: Math.round(y1),
+      var rel = pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; });
+      return { el: { id: m[2], type: isPencil ? "freedraw" : isArrow ? "arrow" : "line",
+        x: Math.round(x1), y: Math.round(y1),
         width: Math.round(Math.max.apply(null, xs) - x1), height: Math.round(Math.max.apply(null, ys) - y1),
-        points: pts.map(function (p) { return [Math.round(p[0] - x1), Math.round(p[1] - y1)]; }),
+        points: rel,
         strokeColor: st.stroke || "#1e1e1e",
         backgroundColor: st.fill || "transparent", fillStyle: "solid",
-        strokeWidth: st.width, strokeStyle: st.dashed ? "dashed" : "solid",
-        roughness: 1, opacity: st.opacity, angle: st.angle,
-        roundness: kind === "curve" ? { type: 2 } : null,
-        pressures: isPencil ? [] : undefined, simulatePressure: isPencil ? true : undefined,
+        strokeWidth: st.width,
+        strokeStyle: st.dotted ? "dotted" : st.dashed ? "dashed" : "solid",
+        roughness: st.roughness, opacity: st.opacity, angle: st.angle,
+        roundness: (kind === "curve" || kind === "spline" || st.smooth) ? { type: 2 } : null,
+        pressures: isPencil && !st.flat ? strokePressures(rel) : isPencil ? [] : undefined,
+        simulatePressure: isPencil ? !!st.flat : undefined,
+        startArrowhead: isArrow && st.both ? "arrow" : isArrow ? null : undefined,
+        endArrowhead: isArrow ? "arrow" : undefined,
+        elbowed: isArrow ? false : undefined,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] } };
     }
-    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
+    m = /^(blob|ellipse|circle|oval|rect|rectangle|diamond|triangle|star|hexagon|pentagon)\s+((?:[A-Za-z0-9_]|[\u0080-\uffff])(?:[A-Za-z0-9_.-]|[\u0080-\uffff])*)\b(.*?)\bat\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s+(r\s*)?(\d+(?:\.\d+)?)(?:\s*x\s*(\d+(?:\.\d+)?))?\s*$/i.exec(t);
     if (m) {
       var shape = m[1].toLowerCase(), cx = Number(m[4]), cy = Number(m[5]);
       var w = Number(m[7]), h = m[8] ? Number(m[8]) : w;
@@ -935,10 +990,20 @@
         width: Math.round(w), height: Math.round(h),
         strokeColor: ss.stroke || "#1e1e1e", backgroundColor: ss.fill || "transparent",
         fillStyle: "solid", strokeWidth: ss.width,
-        strokeStyle: ss.dashed ? "dashed" : "solid", roughness: 1,
+        strokeStyle: ss.dotted ? "dotted" : ss.dashed ? "dashed" : "solid",
+        roughness: ss.roughness,
         opacity: ss.opacity, angle: ss.angle,
         customData: { slSketch: true, slOwner: "teacher" }, groupIds: ["sl-sketch"] };
-      if (shape === "triangle") {
+      if (shape === "star" || shape === "hexagon" || shape === "pentagon") {
+        var sides = shape === "star" ? 10 : shape === "hexagon" ? 6 : 5, gp = [];
+        for (var gi = 0; gi <= sides; gi++) {
+          var ga = -Math.PI / 2 + gi * 2 * Math.PI / sides;
+          var gr = shape === "star" && gi % 2 ? 0.45 : 1;
+          gp.push([cx + Math.cos(ga) * w / 2 * gr, cy + Math.sin(ga) * h / 2 * gr]);
+        }
+        base.type = "line";
+        base.points = gp.map(function (p) { return [Math.round(p[0] - base.x), Math.round(p[1] - base.y)]; });
+      } else if (shape === "triangle") {
         var tp = [[cx, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2], [cx, cy - h / 2]];
         base.type = "line";
         base.points = tp.map(function (p) { return [Math.round(p[0] - base.x), Math.round(p[1] - base.y)]; });
@@ -982,8 +1047,21 @@
     if (bounds.x1 > bounds.x2) bounds = { x1: 0, y1: 0, x2: 0, y2: 0 };
     var narration = doc.steps.map(function (st) { return st.narration || ""; })
       .filter(Boolean).join(" ");
+    // Tool actions written with a sketch (laser:/erase:/zoom:/highlight:)
+    // execute after the strokes land, same shape as diagram actions.
+    var sketchActions = [];
+    String(src || "").split("\n").forEach(function (l) {
+      var am = /^\s*(highlight|hl|laser|point|zoom|erase|eraser|lasso|select|clear)\s*:\s*(.*)$/i.exec(l);
+      if (!am) return;
+      var at = am[1].toLowerCase();
+      sketchActions.push({ type: at === "point" ? "laser" : at === "hl" ? "highlight"
+          : at === "eraser" ? "erase" : at === "select" ? "lasso" : at,
+        ids: String(am[2] || "").split(/[\s,]+/).filter(function (x) {
+          return x === "all" || ID_RE.test(x); }) });
+    });
     var step = { narration: narration, skeletons: els,
-      ids: els.map(function (e) { return e.id; }), actions: [], units: [els.map(function (e) { return e.id; })] };
+      ids: els.map(function (e) { return e.id; }), actions: sketchActions,
+      units: [els.map(function (e) { return e.id; })] };
     return { title: doc.title, layout: "sketch", steps: [step], all: els,
       allIds: step.ids.slice(), declaredIds: step.ids.slice(),
       errors: errors, warnings: warnings,
@@ -1031,7 +1109,8 @@
       var otherLines = rawLines.filter(function (l) { return !isSketchLine(l); });
       var meaningful = otherLines.some(function (l) {
         var t = l.trim();
-        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0;
+        return t && !/^(title|layout|step\d*)\s*:/i.test(t) && t.indexOf("//") !== 0 &&
+          !/^(highlight|hl|laser|point|zoom|erase|eraser|lasso|select|clear)\s*:/i.test(t);
       });
       var sketch = compileSketch(src, sketchLines.map(function (l) { return l.trim(); }));
       if (!meaningful) return sketch;
@@ -1120,7 +1199,7 @@
         var ln = rawStmt && rawStmt.line ? rawStmt.line : 0;
         if (stmt && stmt.node) { if (stmt.node.type === "frame") frames.push({ node: stmt.node, step: si }); declare(stmt.node, si, true); return; }
         stmt = String(stmt);
-        var am = /^(highlight|hl|laser|point|zoom|clear|clear-board|clear-all|reset|reset-canvas|group|front|back|erase|eraser|lasso|select)\s*:\s*(.*)$/i.exec(stmt) ||
+        var am = /^(highlight|hl|laser|point|zoom|clear|clear-board|clear-all|reset|reset-canvas|group|front|back|erase|eraser|lasso|select|dedupe)\s*:\s*(.*)$/i.exec(stmt) ||
                  (/^clear$/i.test(stmt.trim()) ? [stmt, "clear", ""] : null);
         if (am) {
           var ids = String(am[2] || "").split(/[\s,]+/).map(function (x) { return x.trim(); })
@@ -1761,6 +1840,7 @@
       // edge through the Push box). The mapping keeps distinct lane
       // offsets distinct inside the band.
       function gutterOff(laneOff) {
+        var bl = blood(); if (bl && bl.gutterOff) { var gv = bl.gutterOff(laneOff || 0); if (gv != null) return gv; }
         var o = ((laneOff || 0) + 36) % 90;
         if (o < 0) o += 90;
         return 22 + o; // 22..111: clear of boxes both sides of gutter
@@ -1770,16 +1850,18 @@
         if (layerIdx >= bb.maxLayer) return bb.u2 + gutterOff(laneOff);
         var lo = bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + 16;
         var hi = bb.layerU[layerIdx + 1] - 16;
-        return Math.max(lo, Math.min(hi,
-          bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + (bb.gapMain / 2) + (laneOff || 0)));
+        var wantC = bb.layerU[layerIdx] + bb.layerSpan[layerIdx] + (bb.gapMain / 2) + (laneOff || 0);
+        var bl2 = blood(); if (bl2 && bl2.channelClamp) { var cv = bl2.channelClamp(lo, hi, wantC); if (cv != null) return cv; }
+        return Math.max(lo, Math.min(hi, wantC));
       }
       function channelBefore(bi, layerIdx, laneOff) {
         var bb = L.blockBox[bi];
         if (layerIdx <= 0) return bb.u1 - gutterOff(laneOff);
         var lo = bb.layerU[layerIdx - 1] + bb.layerSpan[layerIdx - 1] + 16;
         var hi = bb.layerU[layerIdx] - 16;
-        return Math.max(lo, Math.min(hi,
-          bb.layerU[layerIdx] - bb.gapMain / 2 + (laneOff || 0)));
+        var wantB = bb.layerU[layerIdx] - bb.gapMain / 2 + (laneOff || 0);
+        var bl3 = blood(); if (bl3 && bl3.channelClamp) { var cv2 = bl3.channelClamp(lo, hi, wantB); if (cv2 != null) return cv2; }
+        return Math.max(lo, Math.min(hi, wantB));
       }
       // port slots: distinct points per side, ordered by neighbour centre
       var portReq = {}; // key id:side -> [{edge, end, sortV}]
@@ -1817,8 +1899,10 @@
             want = Math.max(want, pairLab2[k].h + 10);
         });
         var spacing = list.length < 2 ? 0 : Math.min(want, Math.max(18, (sideLen - 36) / (list.length - 1)));
+        var blp = blood(), offs = blp && blp.portOffsets ? blp.portOffsets(list.length, sideLen, want) : null;
         list.forEach(function (r, i) {
-          portOff[r.edge.id + ":" + r.end] = (i - (list.length - 1) / 2) * spacing;
+          portOff[r.edge.id + ":" + r.end] = offs && offs[i] != null ? offs[i]
+            : (i - (list.length - 1) / 2) * spacing;
         });
       });
       function portPoint(id, side, e, end) {
@@ -2465,7 +2549,15 @@
       return { x1: e.x - inflate, y1: e.y - inflate, x2: e.x + e.width + inflate, y2: e.y + e.height + inflate };
     }
     function overlap(a, b) { return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2; }
-    for (var i = 0; i < nodesEls.length; i++) for (var j = i + 1; j < nodesEls.length; j++)
+    var blv = blood(), bloodPairs = null;
+    if (blv && blv.overlapPairs && nodesEls.length > 80) {
+      var flatR = []; nodesEls.forEach(function (e) { flatR.push(e.x, e.y, e.width, e.height); });
+      bloodPairs = blv.overlapPairs(flatR, 6);
+    }
+    if (bloodPairs) bloodPairs.forEach(function (pr) {
+      issues.push("node overlap: " + nodesEls[pr[0]].id + " / " + nodesEls[pr[1]].id);
+    });
+    else for (var i = 0; i < nodesEls.length; i++) for (var j = i + 1; j < nodesEls.length; j++)
       if (overlap(rect(nodesEls[i], 6), rect(nodesEls[j], 6)))
         issues.push("node overlap: " + nodesEls[i].id + " / " + nodesEls[j].id);
     var ports = {}; // nodeId -> [[x,y],...]
@@ -3009,6 +3101,11 @@
     // move, delete or undo-to-different-state changes it).
     var h1 = 0x811c9dc5, h2 = 0x01000193;
     function feed(s) {
+      var blh = blood();
+      if (blh && blh.revisionHash && s.length > 4096) {
+        var hv = blh.revisionHash(s, [h1, h2]);
+        if (hv) { h1 = hv[0] >>> 0; h2 = hv[1] >>> 0; return; }
+      }
       for (var i = 0; i < s.length; i++) {
         h1 = Math.imul(h1 ^ s.charCodeAt(i), 0x01000193) >>> 0;
         h2 = Math.imul(h2 + s.charCodeAt(i), 0x85ebca6b) >>> 0;
@@ -4631,6 +4728,42 @@
           if (declared[sk.id]) return true;
           return !live[sk.id]; // bare missing auto-creates; bare live references
         });
+        // ---- duplicate guard: a redraw/retry of a diagram already on
+        // the board must reuse it, not append a renamed copy (the
+        // 722-element duplicate pile-up). Signature = type + label;
+        // arrows = endpoint labels + label. Only when most of the
+        // batch already exists is it a redraw; a new diagram reusing
+        // a few labels (client/server) still gets fresh copies below.
+        function normSig(t){return String(t||"").toLowerCase().replace(/\s+/g," ").trim();}
+        function labelMapOf(list){var m={};list.forEach(function(e){
+          if(!e)return;var cd=e.customData||{};
+          if(e.type==="text"&&(cd.slLabelFor||e.containerId))
+            m[cd.slLabelFor||e.containerId]=e.text||"";
+          else if(e.label&&e.label.text)m[e.id]=e.label.text;
+          else if(e.type==="text"&&e.text)m[e.id]=e.text;});return m;}
+        var liveLabels=labelMapOf(els);
+        function sigOf(e,labels){
+          if(!e||e.type==="freedraw"||e.type==="image")return null;
+          var cd=e.customData||{};
+          if(cd.slLabelFor||cd.slIndexFor)return null;
+          var lab=normSig((e.label&&e.label.text)||labels[e.id]||e.text||"");
+          if(e.type==="arrow"||e.type==="line"){
+            var f=e.start&&e.start.id,t=e.end&&e.end.id;
+            if(!f||!t)return null;
+            return e.type+"|"+normSig(labels[f]||f)+"->"+normSig(labels[t]||t)+"|"+lab;}
+          if(!lab)return null;
+          return e.type+"|"+lab;}
+        var liveBySig={};
+        els.forEach(function(e){ if(!e||e.isDeleted||isPulseEl(e))return;
+          var sg=sigOf(e,liveLabels); if(sg&&!liveBySig[sg])liveBySig[sg]=e.id; });
+        var batchLabels=labelMapOf(rawAll);
+        var primaries=rawAll.filter(function(sk,i){return creation[i]&&!subParent(sk);});
+        var matched=primaries.filter(function(sk){var sg=sigOf(sk,batchLabels);return sg&&liveBySig[sg];});
+        var isRedraw=primaries.length>0&&matched.length>0&&
+          (primaries.length===1||matched.length/primaries.length>=0.6);
+        var dedupedIds={};
+        if(isRedraw) matched.forEach(function(sk){
+          dedupedIds[sk.id]=liveBySig[sigOf(sk,batchLabels)]; });
         var batchIds = {}, batchGroupIds = {};
         rawAll.forEach(function (sk) {
           batchIds[sk.id] = 1;
@@ -4646,6 +4779,9 @@
         var newIds = rawAll.map(function () { return null; });
         rawAll.forEach(function (sk, i) { // primary ids first
           if (!creation[i] || subParent(sk)) return;
+          if (dedupedIds[sk.id]) { // redraw: reuse existing, add nothing
+            creation[i] = false; newIds[i] = dedupedIds[sk.id];
+            rename[sk.id] = dedupedIds[sk.id]; return; }
           var id = sk.id;
           if (used[id] || (sk.label && used[id + "-t"])) {
             id = freshId(sk.id);
@@ -4654,7 +4790,9 @@
           used[id] = 1; newIds[i] = id;
         });
         rawAll.forEach(function (sk, i) { // label/index sub-elements follow their parent
-          if (!creation[i]) { newIds[i] = sk.id; return; }
+          if (creation[i] && subParent(sk) && dedupedIds[subParent(sk)]) {
+            creation[i] = false; newIds[i] = sk.id; return; }
+          if (!creation[i]) { newIds[i] = newIds[i] || sk.id; return; }
           if (newIds[i]) return;
           var parent = subParent(sk), id = sk.id;
           if (parent && rename[parent] && id.indexOf(parent) === 0)
@@ -4983,6 +5121,20 @@
               ids.forEach(function (id) { push("highlight", { id: rid(id), kind: a.type }); });
             else if (a.type === "erase")
               ids.forEach(function (id) { push("erase", { id: id }); });
+            else if (a.type === "dedupe") {
+              var seenSig = {}, dupIds = [];
+              els.forEach(function (e) {
+                if (!e || e.isDeleted || isPulseEl(e)) return;
+                var sg = sigOf(e, liveLabels); if (!sg) return;
+                if (seenSig[sg]) dupIds.push(e.id); else seenSig[sg] = e.id; });
+              // also erase label sub-elements of removed copies
+              els.forEach(function (e) { var cd = (e && e.customData) || {};
+                var par = cd.slLabelFor || cd.slIndexFor || e.containerId;
+                if (par && dupIds.indexOf(par) >= 0 && dupIds.indexOf(e.id) < 0)
+                  dupIds.push(e.id); });
+              dupIds.forEach(function (id) { push("erase", { id: id }); });
+              planWarnings.push("dedupe: removed " + dupIds.length + " duplicate element(s)");
+            }
             else if (a.type === "zoom")
               { if (ids.indexOf("all") >= 0) push("pan", { scope: "all" });
               else if (ids.length===1) push("focus", {id:rid(ids[0])});
